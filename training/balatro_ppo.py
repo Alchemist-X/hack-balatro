@@ -33,6 +33,21 @@ def select_device(spec: str) -> torch.device:
     return torch.device("cpu")
 
 
+def resolve_amp(device: torch.device, mode: str = "auto"):
+    """Return (amp_ctx, grad_scaler_or_None, use_amp_bool, label)."""
+    if mode == "none" or device.type == "cpu":
+        return torch.autocast(device_type="cpu", enabled=False), None, False, "fp32"
+    if device.type == "cuda":
+        if mode == "bf16" or (mode == "auto" and torch.cuda.is_bf16_supported()):
+            return torch.autocast(device_type="cuda", dtype=torch.bfloat16), None, True, "cuda-bf16"
+        scaler = torch.amp.GradScaler("cuda")
+        return torch.autocast(device_type="cuda", dtype=torch.float16), scaler, True, "cuda-fp16"
+    if device.type == "mps":
+        dt = torch.float16 if mode == "fp16" else torch.bfloat16
+        return torch.autocast(device_type="mps", dtype=dt), None, True, f"mps-{'fp16' if dt == torch.float16 else 'bf16'}"
+    return torch.autocast(device_type="cpu", enabled=False), None, False, "fp32"
+
+
 def compute_gae(
     rewards: torch.Tensor,
     dones: torch.Tensor,
@@ -88,12 +103,7 @@ def run_bc_warmstart(
     opt = torch.optim.AdamW(model.parameters(), lr=args.bc_lr, weight_decay=1e-4)
     n = env.num_envs
     t_len = args.rollout_len
-    use_bf16 = device.type == "cuda"
-    amp_ctx = (
-        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
-        if use_bf16
-        else torch.autocast(device_type="cpu", enabled=False)
-    )
+    amp_ctx, bc_scaler, _, _ = resolve_amp(device, getattr(args, "amp", "auto"))
 
     buf_sf = np.zeros((t_len, n, env.state_dim), dtype=np.float32)
     buf_si = np.zeros((t_len, n, env.state_ids_dim), dtype=np.int32)
@@ -168,9 +178,16 @@ def run_bc_warmstart(
                 vf = F.smooth_l1_loss(v_pred, f_ret[idx])
                 loss = ce + 0.5 * vf
                 opt.zero_grad(set_to_none=True)
-                loss.backward()
-                nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                opt.step()
+                if bc_scaler is not None:
+                    bc_scaler.scale(loss).backward()
+                    bc_scaler.unscale_(opt)
+                    nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    bc_scaler.step(opt)
+                    bc_scaler.update()
+                else:
+                    loss.backward()
+                    nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                    opt.step()
                 ce_sum += float(ce.item())
                 vf_sum += float(vf.item())
                 acc_sum += float((logits.argmax(dim=-1) == f_act[idx]).float().mean().item())
@@ -252,6 +269,7 @@ def main() -> int:
     ap.add_argument("--resume-weights-only", action="store_true", help="Load model weights & arch from --resume but reset step counter and LR/ent schedule")
     ap.add_argument("--reset-best", action="store_true", help="Reset best_dev_wr when resuming")
     ap.add_argument("--device", type=str, default="auto")
+    ap.add_argument("--amp", type=str, default="auto", choices=["auto", "bf16", "fp16", "none"])
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
 
@@ -262,7 +280,7 @@ def main() -> int:
         torch.backends.cudnn.allow_tf32 = True
 
     device = select_device(args.device)
-    use_bf16 = device.type == "cuda"
+    amp_ctx, ppo_scaler, use_bf16, amp_label = resolve_amp(device, args.amp)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "config.json").write_text(
         json.dumps({k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}, indent=2)
@@ -296,7 +314,7 @@ def main() -> int:
             model_cfg = dict(resumed_ck["model_cfg"])
     model = BalatroActorCritic(**model_cfg).to(device)
     print(
-        f"device={device} bf16={use_bf16} params={model.param_count():,} "
+        f"device={device} amp={amp_label} params={model.param_count():,} "
         f"cross_attn={model_cfg.get('use_joker_cross_attn', False)} drag={args.auto_hand_order} "
         f"envs={args.num_envs} threads={args.threads} rollout={args.rollout_len} "
         f"batch={args.num_envs * args.rollout_len:,}",
@@ -410,11 +428,7 @@ def main() -> int:
     buf_rew = np.zeros((t_len, n), dtype=np.float32)
     buf_done = np.zeros((t_len, n), dtype=np.float32)
 
-    amp_ctx = (
-        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
-        if use_bf16
-        else torch.autocast(device_type="cpu", enabled=False)
-    )
+    # amp_ctx & ppo_scaler resolved via resolve_amp above
 
     env.reset()
     recent_wins: deque[float] = deque(maxlen=512)
@@ -514,6 +528,23 @@ def main() -> int:
             f_ret = b_ret.view(batch_steps)
             f_adv = (f_adv - f_adv.mean()) / (f_adv.std() + 1e-8)
 
+            # Pre-compute reference policy log-probs once per rollout instead of every PPO epoch
+            f_ref_lp = None
+            if kl_coef > 0.0 and ref_model is not None:
+                f_ref_lp = torch.empty((batch_steps, env.max_cands), dtype=torch.float32, device=device)
+                with torch.no_grad():
+                    for r_start in range(0, batch_steps, args.minibatch_size):
+                        r_end = min(batch_steps, r_start + args.minibatch_size)
+                        with amp_ctx:
+                            rl, _ = ref_model(
+                                f_sf[r_start:r_end],
+                                f_si[r_start:r_end],
+                                f_cf[r_start:r_end],
+                                f_ci[r_start:r_end],
+                                f_cm[r_start:r_end],
+                            )
+                        f_ref_lp[r_start:r_end] = F.log_softmax(rl, dim=-1)
+
             model.train()
             mb = args.minibatch_size
             pg_l, vf_l, ent_l, kl_l, clip_f, bc_kl_l = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
@@ -553,19 +584,23 @@ def main() -> int:
                     entropy = -(probs * safe_lp).sum(dim=-1).mean()
 
                     loss = policy_loss + args.vf_coef * value_loss - ent_coef * entropy
-                    if kl_coef > 0.0 and ref_model is not None:
-                        with torch.no_grad(), amp_ctx:
-                            ref_logits, _ = ref_model(f_sf[idx], f_si[idx], f_cf[idx], f_ci[idx], f_cm[idx])
-                        ref_lp = F.log_softmax(ref_logits, dim=-1)
-                        safe_ref_lp = torch.where(valid, ref_lp, torch.zeros_like(ref_lp))
+                    if kl_coef > 0.0 and f_ref_lp is not None:
+                        safe_ref_lp = torch.where(valid, f_ref_lp[idx], torch.zeros_like(log_p))
                         bc_kl = (probs * (safe_lp - safe_ref_lp)).sum(dim=-1).mean()
                         loss = loss + kl_coef * bc_kl
                         bc_kl_l += float(bc_kl.item())
 
                     optimizer.zero_grad(set_to_none=True)
-                    loss.backward()
-                    nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
-                    optimizer.step()
+                    if ppo_scaler is not None:
+                        ppo_scaler.scale(loss).backward()
+                        ppo_scaler.unscale_(optimizer)
+                        nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
+                        ppo_scaler.step(optimizer)
+                        ppo_scaler.update()
+                    else:
+                        loss.backward()
+                        nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
+                        optimizer.step()
 
                     pg_l += float(policy_loss.item())
                     vf_l += float(value_loss.item())

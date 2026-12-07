@@ -81,11 +81,13 @@ def evaluate_policy(
 
     t0 = time.perf_counter()
     completed = 0
-    amp_ctx = (
-        torch.autocast(device_type="cuda", dtype=torch.bfloat16)
-        if (use_bf16 and device.type == "cuda")
-        else torch.autocast(device_type="cpu", enabled=False)
-    )
+    if use_bf16 and device.type == "cuda":
+        amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        amp_ctx = torch.autocast(device_type="cuda", dtype=amp_dtype)
+    elif use_bf16 and device.type == "mps":
+        amp_ctx = torch.autocast(device_type="mps", dtype=torch.bfloat16)
+    else:
+        amp_ctx = torch.autocast(device_type="cpu", enabled=False)
 
     try:
         while completed < num_seeds:
