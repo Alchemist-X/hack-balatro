@@ -443,6 +443,120 @@ impl Engine {
     pub fn can_fit_consumable_pub(&self, ed: Option<&str>) -> bool {
         self.can_fit_consumable(ed)
     }
+    #[inline]
+    pub fn boss_blind_disabled(&self) -> bool {
+        self.state.boss_blind_disabled
+    }
+    #[inline]
+    pub fn boss_blind_id(&self) -> &str {
+        &self.state.boss_blind.id
+    }
+    #[inline]
+    pub fn has_voucher(&self, id: &str) -> bool {
+        self.state.used_vouchers.contains(id)
+    }
+    #[inline]
+    pub fn owned_voucher_count(&self) -> usize {
+        self.state.used_vouchers.len()
+    }
+    #[inline]
+    pub fn tarot_used_total(&self) -> i32 {
+        self.state.tarot_used_total
+    }
+    #[inline]
+    pub fn last_tarot_planet_id(&self) -> Option<&str> {
+        self.state.last_tarot_planet.as_deref()
+    }
+    #[inline]
+    pub fn shop_reroll_count(&self) -> i32 {
+        self.state.shop_reroll_count
+    }
+    #[inline]
+    pub fn no_interest(&self) -> bool {
+        self.state.no_interest
+    }
+    #[inline]
+    pub fn small_blind_score_f64(&self) -> f64 {
+        self.required_score_for_slot(BlindSlot::Small)
+    }
+    #[inline]
+    pub fn big_blind_score_f64(&self) -> f64 {
+        self.required_score_for_slot(BlindSlot::Big)
+    }
+    #[inline]
+    pub fn boss_blind_score_f64(&self) -> f64 {
+        self.required_score_for_slot(BlindSlot::Boss)
+    }
+    #[inline]
+    pub fn most_played_hand_idx(&self) -> usize {
+        hand_key_to_idx(crate::types::hand_type_to_key(&self.state.most_played_poker_hand))
+    }
+    #[inline]
+    pub fn hand_played_this_round_by_idx(&self, idx: usize) -> i32 {
+        HAND_NAMES
+            .get(idx)
+            .and_then(|nm| self.state.hand_stats.get(*nm))
+            .map(|st| st.played_this_round)
+            .unwrap_or(0)
+    }
+    #[inline]
+    pub fn has_active_joker_pub(&self, id: &str) -> bool {
+        self.has_active_joker(id)
+    }
+    /// Unordered full-deck composition stats (visible via Balatro's "Deck Info" screen).
+    /// Returns `(suit_counts[4], rank_counts[13], enhanced, glass, steel, gold, lucky, stone, seals, nines, twos, faces)`.
+    pub fn master_deck_summary(&self) -> ([u16; 4], [u16; 13], [u16; 10]) {
+        let mut suits = [0_u16; 4];
+        let mut ranks = [0_u16; 13];
+        let mut ex = [0_u16; 10];
+        for c in &self.state.master_deck {
+            if c.is_stone() {
+                ex[5] += 1;
+                ex[0] += 1;
+            } else {
+                suits[c.suit.index()] += 1;
+                ranks[c.rank.index()] += 1;
+                if let Some(ref e) = c.enhancement {
+                    ex[0] += 1;
+                    match e.as_str() {
+                        "m_glass" => ex[1] += 1,
+                        "m_steel" => ex[2] += 1,
+                        "m_gold" => ex[3] += 1,
+                        "m_lucky" => ex[4] += 1,
+                        _ => {}
+                    }
+                }
+                if c.rank == Rank::Nine {
+                    ex[7] += 1;
+                }
+                if c.rank == Rank::Two {
+                    ex[8] += 1;
+                }
+                if c.is_face_card() {
+                    ex[9] += 1;
+                }
+            }
+            if c.seal.is_some() {
+                ex[6] += 1;
+            }
+        }
+        (suits, ranks, ex)
+    }
+    #[inline]
+    pub fn planet_target_hand_idx(&self, cons_id: &str) -> Option<usize> {
+        let sp = self.pools.consumable_by_id.get(cons_id)?;
+        let ht = sp.config.get("hand_type")?.as_str()?;
+        Some(hand_key_to_idx(crate::types::hand_type_to_key(ht)))
+    }
+    /// Check if selling `slot` is legal in raw `Engine::step` (`0..8`, non-eternal).
+    #[inline]
+    pub fn sell_joker_raw_action(&self, slot: usize) -> Option<usize> {
+        let j = self.state.jokers.get(slot)?;
+        if j.eternal || slot >= 8 {
+            return None;
+        }
+        Some(if slot < 5 { 80 + slot } else { 67 + (slot - 5) })
+    }
 
     /// Pure, deterministic, zero-RNG visible-info preview of playing `slot_mask`.
     /// When `respect_face_down` is true and any selected card is `face_down`, it returns

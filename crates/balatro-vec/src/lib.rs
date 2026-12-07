@@ -1,0 +1,835 @@
+//! Persistent-thread-pool vectorized Balatro RL environment + C ABI (`libbalatro_vec`).
+
+pub mod candidates;
+pub mod features;
+pub mod heuristic;
+
+use balatro_engine::{Engine, Phase, RulesetIndex, RunConfig};
+use balatro_spec::RulesetBundle;
+use candidates::{execute_macro, generate_candidates, Candidate, MacroAction, VocabMap, MAX_CANDS, VOCAB_SIZE};
+use features::{encode_candidates, encode_state, CAND_DIM, STATE_DIM, STATE_IDS_DIM};
+use heuristic::pick_heuristic_action;
+use std::ffi::CStr;
+use std::os::raw::c_char;
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread::{self, JoinHandle};
+
+pub const MAX_MACRO_STEPS: u32 = 600;
+pub const INFO_DIM: usize = 8; // [ante, round, money, score_log, won, steps, boss_idx, truncated]
+
+#[derive(Debug, Clone, Copy)]
+pub struct RewardConfig {
+    pub win_reward: f32,
+    pub loss_reward: f32,
+    pub blind_progress_scale: f32,
+    pub small_clear_bonus: f32,
+    pub big_clear_bonus: f32,
+    pub boss_clear_bonus: f32,
+    pub unused_hand_bonus: f32,
+    pub ante_bonus: f32,
+    pub interest_cashout_scale: f32,
+    pub shop_loop_penalty: f32,
+}
+
+impl Default for RewardConfig {
+    fn default() -> Self {
+        Self {
+            win_reward: 10.0,
+            loss_reward: -1.0,
+            blind_progress_scale: 0.15,
+            small_clear_bonus: 0.35,
+            big_clear_bonus: 0.45,
+            boss_clear_bonus: 0.80,
+            unused_hand_bonus: 0.03,
+            ante_bonus: 0.30,
+            interest_cashout_scale: 0.015,
+            shop_loop_penalty: -0.005,
+        }
+    }
+}
+
+pub struct EnvSlot {
+    pub engine: Engine,
+    pub config: RunConfig,
+    pub cands: Vec<Candidate>,
+    pub base_ref: [f64; 8],
+    pub best_play_det: f64,
+    pub steps: u32,
+    pub seed_cursor: u64,
+    pub seed_stride: u64,
+    pub auto_reset: bool,
+    pub ep_return: f32,
+}
+
+impl EnvSlot {
+    pub fn new(
+        seed: u64,
+        seed_stride: u64,
+        bundle: RulesetBundle,
+        config: RunConfig,
+        auto_reset: bool,
+        index: &RulesetIndex,
+    ) -> Self {
+        let engine = Engine::new(seed, bundle, config.clone());
+        let mut s = Self {
+            engine,
+            config,
+            cands: Vec::with_capacity(MAX_CANDS),
+            base_ref: [0.0; 8],
+            best_play_det: 0.0,
+            steps: 0,
+            seed_cursor: seed,
+            seed_stride,
+            auto_reset,
+            ep_return: 0.0,
+        };
+        s.advance_trivial();
+        s.refresh_cands(index);
+        s
+    }
+
+    pub fn reset_seed(&mut self, seed: u64, index: &RulesetIndex) {
+        self.seed_cursor = seed;
+        self.engine.reset_in_place(seed, self.config.clone());
+        self.steps = 0;
+        self.ep_return = 0.0;
+        self.advance_trivial();
+        self.refresh_cands(index);
+    }
+
+    fn advance_trivial(&mut self) -> (bool, i32) {
+        let mut cashed = false;
+        let mut int_earned = 0_i32;
+        for _ in 0..8 {
+            if self.engine.over() || self.engine.open_pack().is_some() {
+                break;
+            }
+            match self.engine.phase() {
+                Phase::PostBlind => {
+                    if !self.engine.no_interest() && self.engine.money() >= 5 {
+                        let ttm = self
+                            .engine
+                            .jokers()
+                            .iter()
+                            .filter(|j| !j.debuffed && j.joker_id == "j_to_the_moon")
+                            .count() as i32;
+                        int_earned += (self.engine.money().min(self.engine.interest_cap()) / 5) * (1 + ttm);
+                    }
+                    let _ = self.engine.fast_step_raw(13);
+                    cashed = true;
+                }
+                Phase::CashOut => {
+                    let _ = self.engine.fast_step_raw(70);
+                }
+                _ => break,
+            }
+        }
+        (cashed, int_earned)
+    }
+
+    fn refresh_cands(&mut self, index: &RulesetIndex) {
+        let vocab = VocabMap { idx: index };
+        let (cands, base_ref, best_det) = generate_candidates(&self.engine, &vocab);
+        self.cands = cands;
+        self.base_ref = base_ref;
+        self.best_play_det = best_det;
+    }
+
+    pub fn write_obs(
+        &self,
+        index: &RulesetIndex,
+        state_f: &mut [f32],
+        state_ids: &mut [i32],
+        cand_f: &mut [f32],
+        cand_ids: &mut [i32],
+        cand_mask: &mut [u8],
+    ) {
+        let vocab = VocabMap { idx: index };
+        encode_state(
+            &self.engine,
+            &vocab,
+            &self.base_ref,
+            self.best_play_det,
+            state_f,
+            state_ids,
+        );
+        encode_candidates(
+            &self.engine,
+            &self.cands,
+            self.best_play_det,
+            cand_f,
+            cand_ids,
+            cand_mask,
+        );
+    }
+
+    pub fn step_one(
+        &mut self,
+        cand_idx: usize,
+        rcfg: &RewardConfig,
+        index: &RulesetIndex,
+    ) -> (f32, bool, [f32; INFO_DIM]) {
+        if self.engine.over() || self.cands.is_empty() {
+            let info = self.snapshot_info(false);
+            if self.auto_reset {
+                let next_seed = self.seed_cursor.wrapping_add(self.seed_stride);
+                self.reset_seed(next_seed, index);
+            }
+            return (0.0, true, info);
+        }
+
+        let picked = cand_idx.min(self.cands.len() - 1);
+        let action = self.cands[picked].action.clone();
+
+        let prev_phase_blind = *self.engine.phase() == Phase::Blind && self.engine.open_pack().is_none();
+        let prev_slot = self.engine.blind_slot_idx();
+        let prev_ante = self.engine.ante();
+        let prev_req = self.engine.required_score_f64().max(1.0);
+        let prev_ratio = (self.engine.score_f64() / prev_req).clamp(0.0, 1.0);
+
+        let _ = execute_macro(&mut self.engine, &action);
+        self.steps += 1;
+
+        let mut rew = 0.0_f32;
+        if matches!(
+            action,
+            MacroAction::RerollShop | MacroAction::SellJoker { .. } | MacroAction::AutoReorder { .. }
+        ) {
+            rew += rcfg.shop_loop_penalty;
+        }
+
+        if prev_phase_blind {
+            let cleared = *self.engine.phase() == Phase::PostBlind;
+            let new_ratio = if cleared {
+                1.0
+            } else if *self.engine.phase() == Phase::Blind {
+                (self.engine.score_f64() / prev_req).clamp(0.0, 1.0)
+            } else {
+                prev_ratio
+            };
+            rew += rcfg.blind_progress_scale * ((new_ratio - prev_ratio).max(0.0) as f32);
+            if cleared {
+                rew += match prev_slot {
+                    0 => rcfg.small_clear_bonus,
+                    1 => rcfg.big_clear_bonus,
+                    _ => rcfg.boss_clear_bonus,
+                };
+                rew += rcfg.unused_hand_bonus * (self.engine.plays().max(0) as f32);
+            }
+        }
+
+        let (cashed, int_earned) = self.advance_trivial();
+        if cashed && int_earned > 0 {
+            rew += rcfg.interest_cashout_scale * (int_earned as f32);
+        }
+
+        let delta_ante = (self.engine.ante() - prev_ante).max(0);
+        if delta_ante > 0 {
+            rew += rcfg.ante_bonus * (delta_ante as f32);
+        }
+
+        let truncated = !self.engine.over() && self.steps >= MAX_MACRO_STEPS;
+        let done = self.engine.over() || truncated;
+        if self.engine.won() {
+            rew += rcfg.win_reward;
+        } else if done {
+            rew += rcfg.loss_reward;
+        }
+        self.ep_return += rew;
+
+        let info = self.snapshot_info(truncated);
+        if done && self.auto_reset {
+            let next_seed = self.seed_cursor.wrapping_add(self.seed_stride);
+            self.reset_seed(next_seed, index);
+        } else {
+            self.refresh_cands(index);
+        }
+        (rew, done, info)
+    }
+
+    fn snapshot_info(&self, truncated: bool) -> [f32; INFO_DIM] {
+        [
+            self.engine.ante() as f32,
+            self.engine.round() as f32,
+            self.engine.money() as f32,
+            (self.engine.score_f64().max(0.0) + 1.0).ln() as f32,
+            if self.engine.won() { 1.0 } else { 0.0 },
+            self.steps as f32,
+            self.engine.boss_effect_idx() as f32,
+            if truncated { 1.0 } else { 0.0 },
+        ]
+    }
+}
+
+/// Raw pointer bundle dispatched to persistent worker threads (each worker writes disjoint slices).
+#[derive(Clone, Copy)]
+enum WorkerCmd {
+    Idle,
+    Reset {
+        seeds_ptr: usize,
+        state_f: usize,
+        state_ids: usize,
+        cand_f: usize,
+        cand_ids: usize,
+        cand_mask: usize,
+    },
+    Step {
+        actions_ptr: usize,
+        state_f: usize,
+        state_ids: usize,
+        cand_f: usize,
+        cand_ids: usize,
+        cand_mask: usize,
+        rewards: usize,
+        dones: usize,
+        infos: usize,
+    },
+    Heuristic {
+        out_actions: usize,
+    },
+    Shutdown,
+}
+
+struct SharedDispatch {
+    cmd: Mutex<WorkerCmd>,
+    rcfg: Mutex<RewardConfig>,
+    start_barrier: Barrier,
+    done_barrier: Barrier,
+}
+
+pub struct BalatroVecEnv {
+    pub num_envs: usize,
+    pub num_threads: usize,
+    shared: Arc<SharedDispatch>,
+    workers: Vec<JoinHandle<()>>,
+}
+
+impl BalatroVecEnv {
+    pub fn new(
+        ruleset_path: &str,
+        num_envs: usize,
+        num_threads: usize,
+        base_seed: u64,
+        deck_key: &str,
+        stake: i32,
+        auto_reset: bool,
+    ) -> Result<Self, String> {
+        let bundle = RulesetBundle::load_from_path(ruleset_path).map_err(|e| e.to_string())?;
+        let index = Arc::new(RulesetIndex::from_bundle(&bundle));
+        let num_envs = num_envs.max(1);
+        let num_threads = num_threads.max(1).min(num_envs);
+        let config = RunConfig {
+            stake,
+            deck_key: deck_key.to_lowercase(),
+            all_unlocked: true,
+            ..RunConfig::default()
+        };
+
+        let shared = Arc::new(SharedDispatch {
+            cmd: Mutex::new(WorkerCmd::Idle),
+            rcfg: Mutex::new(RewardConfig::default()),
+            start_barrier: Barrier::new(num_threads + 1),
+            done_barrier: Barrier::new(num_threads + 1),
+        });
+
+        let mut workers = Vec::with_capacity(num_threads);
+        let chunk = (num_envs + num_threads - 1) / num_threads;
+        for tid in 0..num_threads {
+            let start = tid * chunk;
+            let end = ((tid + 1) * chunk).min(num_envs);
+            let b = bundle.clone();
+            let idx = Arc::clone(&index);
+            let cfg = config.clone();
+            let sh = Arc::clone(&shared);
+            let stride = num_envs as u64;
+            let handle = thread::spawn(move || {
+                let mut slots: Vec<EnvSlot> = (start..end)
+                    .map(|ei| {
+                        EnvSlot::new(
+                            base_seed.wrapping_add(ei as u64),
+                            stride,
+                            b.clone(),
+                            cfg.clone(),
+                            auto_reset,
+                            &idx,
+                        )
+                    })
+                    .collect();
+
+                loop {
+                    sh.start_barrier.wait();
+                    let cmd = *sh.cmd.lock().unwrap();
+                    match cmd {
+                        WorkerCmd::Idle => {}
+                        WorkerCmd::Shutdown => {
+                            sh.done_barrier.wait();
+                            break;
+                        }
+                        WorkerCmd::Reset {
+                            seeds_ptr,
+                            state_f,
+                            state_ids,
+                            cand_f,
+                            cand_ids,
+                            cand_mask,
+                        } => unsafe {
+                            let seeds = if seeds_ptr != 0 {
+                                Some(seeds_ptr as *const u64)
+                            } else {
+                                None
+                            };
+                            let sf = state_f as *mut f32;
+                            let si = state_ids as *mut i32;
+                            let cf = cand_f as *mut f32;
+                            let ci = cand_ids as *mut i32;
+                            let cm = cand_mask as *mut u8;
+                            for (local_i, slot) in slots.iter_mut().enumerate() {
+                                let ei = start + local_i;
+                                if let Some(sp) = seeds {
+                                    slot.reset_seed(*sp.add(ei), &idx);
+                                }
+                                slot.write_obs(
+                                    &idx,
+                                    std::slice::from_raw_parts_mut(sf.add(ei * STATE_DIM), STATE_DIM),
+                                    std::slice::from_raw_parts_mut(si.add(ei * STATE_IDS_DIM), STATE_IDS_DIM),
+                                    std::slice::from_raw_parts_mut(cf.add(ei * MAX_CANDS * CAND_DIM), MAX_CANDS * CAND_DIM),
+                                    std::slice::from_raw_parts_mut(ci.add(ei * MAX_CANDS), MAX_CANDS),
+                                    std::slice::from_raw_parts_mut(cm.add(ei * MAX_CANDS), MAX_CANDS),
+                                );
+                            }
+                        },
+                        WorkerCmd::Step {
+                            actions_ptr,
+                            state_f,
+                            state_ids,
+                            cand_f,
+                            cand_ids,
+                            cand_mask,
+                            rewards,
+                            dones,
+                            infos,
+                        } => {
+                            let rcfg = *sh.rcfg.lock().unwrap();
+                            unsafe {
+                                let acts = actions_ptr as *const i32;
+                                let sf = state_f as *mut f32;
+                                let si = state_ids as *mut i32;
+                                let cf = cand_f as *mut f32;
+                                let ci = cand_ids as *mut i32;
+                                let cm = cand_mask as *mut u8;
+                                let rw = rewards as *mut f32;
+                                let dn = dones as *mut u8;
+                                let inf = infos as *mut f32;
+                                for (local_i, slot) in slots.iter_mut().enumerate() {
+                                    let ei = start + local_i;
+                                    let a = (*acts.add(ei)).max(0) as usize;
+                                    let (r, d, info) = slot.step_one(a, &rcfg, &idx);
+                                    *rw.add(ei) = r;
+                                    *dn.add(ei) = if d { 1 } else { 0 };
+                                    std::slice::from_raw_parts_mut(inf.add(ei * INFO_DIM), INFO_DIM)
+                                        .copy_from_slice(&info);
+                                    slot.write_obs(
+                                        &idx,
+                                        std::slice::from_raw_parts_mut(sf.add(ei * STATE_DIM), STATE_DIM),
+                                        std::slice::from_raw_parts_mut(si.add(ei * STATE_IDS_DIM), STATE_IDS_DIM),
+                                        std::slice::from_raw_parts_mut(cf.add(ei * MAX_CANDS * CAND_DIM), MAX_CANDS * CAND_DIM),
+                                        std::slice::from_raw_parts_mut(ci.add(ei * MAX_CANDS), MAX_CANDS),
+                                        std::slice::from_raw_parts_mut(cm.add(ei * MAX_CANDS), MAX_CANDS),
+                                    );
+                                }
+                            }
+                        }
+                        WorkerCmd::Heuristic { out_actions } => unsafe {
+                            let oa = out_actions as *mut i32;
+                            for (local_i, slot) in slots.iter().enumerate() {
+                                let ei = start + local_i;
+                                *oa.add(ei) = pick_heuristic_action(&slot.engine, &slot.cands) as i32;
+                            }
+                        },
+                    }
+                    sh.done_barrier.wait();
+                }
+            });
+            workers.push(handle);
+        }
+
+        Ok(Self {
+            num_envs,
+            num_threads,
+            shared,
+            workers,
+        })
+    }
+
+    pub fn set_reward_config(&self, rcfg: RewardConfig) {
+        *self.shared.rcfg.lock().unwrap() = rcfg;
+    }
+
+    pub fn reset(
+        &mut self,
+        seeds: Option<&[u64]>,
+        state_f: &mut [f32],
+        state_ids: &mut [i32],
+        cand_f: &mut [f32],
+        cand_ids: &mut [i32],
+        cand_mask: &mut [u8],
+    ) {
+        assert_eq!(state_f.len(), self.num_envs * STATE_DIM);
+        assert_eq!(state_ids.len(), self.num_envs * STATE_IDS_DIM);
+        assert_eq!(cand_f.len(), self.num_envs * MAX_CANDS * CAND_DIM);
+        assert_eq!(cand_ids.len(), self.num_envs * MAX_CANDS);
+        assert_eq!(cand_mask.len(), self.num_envs * MAX_CANDS);
+        let seeds_ptr = match seeds {
+            Some(s) => {
+                assert_eq!(s.len(), self.num_envs);
+                s.as_ptr() as usize
+            }
+            None => 0,
+        };
+        *self.shared.cmd.lock().unwrap() = WorkerCmd::Reset {
+            seeds_ptr,
+            state_f: state_f.as_mut_ptr() as usize,
+            state_ids: state_ids.as_mut_ptr() as usize,
+            cand_f: cand_f.as_mut_ptr() as usize,
+            cand_ids: cand_ids.as_mut_ptr() as usize,
+            cand_mask: cand_mask.as_mut_ptr() as usize,
+        };
+        self.shared.start_barrier.wait();
+        self.shared.done_barrier.wait();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(
+        &mut self,
+        actions: &[i32],
+        state_f: &mut [f32],
+        state_ids: &mut [i32],
+        cand_f: &mut [f32],
+        cand_ids: &mut [i32],
+        cand_mask: &mut [u8],
+        rewards: &mut [f32],
+        dones: &mut [u8],
+        infos: &mut [f32],
+    ) {
+        assert_eq!(actions.len(), self.num_envs);
+        assert_eq!(state_f.len(), self.num_envs * STATE_DIM);
+        assert_eq!(state_ids.len(), self.num_envs * STATE_IDS_DIM);
+        assert_eq!(cand_f.len(), self.num_envs * MAX_CANDS * CAND_DIM);
+        assert_eq!(cand_ids.len(), self.num_envs * MAX_CANDS);
+        assert_eq!(cand_mask.len(), self.num_envs * MAX_CANDS);
+        assert_eq!(rewards.len(), self.num_envs);
+        assert_eq!(dones.len(), self.num_envs);
+        assert_eq!(infos.len(), self.num_envs * INFO_DIM);
+        *self.shared.cmd.lock().unwrap() = WorkerCmd::Step {
+            actions_ptr: actions.as_ptr() as usize,
+            state_f: state_f.as_mut_ptr() as usize,
+            state_ids: state_ids.as_mut_ptr() as usize,
+            cand_f: cand_f.as_mut_ptr() as usize,
+            cand_ids: cand_ids.as_mut_ptr() as usize,
+            cand_mask: cand_mask.as_mut_ptr() as usize,
+            rewards: rewards.as_mut_ptr() as usize,
+            dones: dones.as_mut_ptr() as usize,
+            infos: infos.as_mut_ptr() as usize,
+        };
+        self.shared.start_barrier.wait();
+        self.shared.done_barrier.wait();
+    }
+
+    pub fn heuristic_actions(&mut self, out_actions: &mut [i32]) {
+        assert_eq!(out_actions.len(), self.num_envs);
+        *self.shared.cmd.lock().unwrap() = WorkerCmd::Heuristic {
+            out_actions: out_actions.as_mut_ptr() as usize,
+        };
+        self.shared.start_barrier.wait();
+        self.shared.done_barrier.wait();
+    }
+}
+
+impl Drop for BalatroVecEnv {
+    fn drop(&mut self) {
+        *self.shared.cmd.lock().unwrap() = WorkerCmd::Shutdown;
+        self.shared.start_barrier.wait();
+        self.shared.done_barrier.wait();
+        for h in self.workers.drain(..) {
+            let _ = h.join();
+        }
+    }
+}
+
+// ============================================================================
+// Flat C ABI for zero-copy Python `ctypes` + NumPy integration
+// ============================================================================
+
+#[no_mangle]
+pub extern "C" fn bvec_state_dim() -> i32 {
+    STATE_DIM as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_state_ids_dim() -> i32 {
+    STATE_IDS_DIM as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_max_cands() -> i32 {
+    MAX_CANDS as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_cand_dim() -> i32 {
+    CAND_DIM as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_info_dim() -> i32 {
+    INFO_DIM as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_vocab_size() -> i32 {
+    VOCAB_SIZE as i32
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_create(
+    ruleset_path: *const c_char,
+    num_envs: i32,
+    num_threads: i32,
+    base_seed: u64,
+    deck_key: *const c_char,
+    stake: i32,
+    auto_reset: u8,
+) -> *mut BalatroVecEnv {
+    if ruleset_path.is_null() {
+        return std::ptr::null_mut();
+    }
+    let path_str = match CStr::from_ptr(ruleset_path).to_str() {
+        Ok(s) => s,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let deck_str = if deck_key.is_null() {
+        "red"
+    } else {
+        CStr::from_ptr(deck_key).to_str().unwrap_or("red")
+    };
+    match BalatroVecEnv::new(
+        path_str,
+        num_envs.max(1) as usize,
+        num_threads.max(1) as usize,
+        base_seed,
+        deck_str,
+        stake,
+        auto_reset != 0,
+    ) {
+        Ok(env) => Box::into_raw(Box::new(env)),
+        Err(e) => {
+            eprintln!("bvec_create error: {e}");
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_destroy(ptr: *mut BalatroVecEnv) {
+    if !ptr.is_null() {
+        drop(Box::from_raw(ptr));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_reset(
+    ptr: *mut BalatroVecEnv,
+    seeds: *const u64,
+    state_f: *mut f32,
+    state_ids: *mut i32,
+    cand_f: *mut f32,
+    cand_ids: *mut i32,
+    cand_mask: *mut u8,
+) {
+    let env = &mut *ptr;
+    let n = env.num_envs;
+    let seeds_sl = if seeds.is_null() {
+        None
+    } else {
+        Some(std::slice::from_raw_parts(seeds, n))
+    };
+    env.reset(
+        seeds_sl,
+        std::slice::from_raw_parts_mut(state_f, n * STATE_DIM),
+        std::slice::from_raw_parts_mut(state_ids, n * STATE_IDS_DIM),
+        std::slice::from_raw_parts_mut(cand_f, n * MAX_CANDS * CAND_DIM),
+        std::slice::from_raw_parts_mut(cand_ids, n * MAX_CANDS),
+        std::slice::from_raw_parts_mut(cand_mask, n * MAX_CANDS),
+    );
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_step(
+    ptr: *mut BalatroVecEnv,
+    actions: *const i32,
+    state_f: *mut f32,
+    state_ids: *mut i32,
+    cand_f: *mut f32,
+    cand_ids: *mut i32,
+    cand_mask: *mut u8,
+    rewards: *mut f32,
+    dones: *mut u8,
+    infos: *mut f32,
+) {
+    let env = &mut *ptr;
+    let n = env.num_envs;
+    env.step(
+        std::slice::from_raw_parts(actions, n),
+        std::slice::from_raw_parts_mut(state_f, n * STATE_DIM),
+        std::slice::from_raw_parts_mut(state_ids, n * STATE_IDS_DIM),
+        std::slice::from_raw_parts_mut(cand_f, n * MAX_CANDS * CAND_DIM),
+        std::slice::from_raw_parts_mut(cand_ids, n * MAX_CANDS),
+        std::slice::from_raw_parts_mut(cand_mask, n * MAX_CANDS),
+        std::slice::from_raw_parts_mut(rewards, n),
+        std::slice::from_raw_parts_mut(dones, n),
+        std::slice::from_raw_parts_mut(infos, n * INFO_DIM),
+    );
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_heuristic_actions(ptr: *mut BalatroVecEnv, out_actions: *mut i32) {
+    let env = &mut *ptr;
+    let n = env.num_envs;
+    env.heuristic_actions(std::slice::from_raw_parts_mut(out_actions, n));
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_rewards(
+    ptr: *mut BalatroVecEnv,
+    win_reward: f32,
+    loss_reward: f32,
+    blind_progress_scale: f32,
+    small_clear_bonus: f32,
+    big_clear_bonus: f32,
+    boss_clear_bonus: f32,
+    unused_hand_bonus: f32,
+    ante_bonus: f32,
+    interest_cashout_scale: f32,
+    shop_loop_penalty: f32,
+) {
+    let env = &*ptr;
+    env.set_reward_config(RewardConfig {
+        win_reward,
+        loss_reward,
+        blind_progress_scale,
+        small_clear_bonus,
+        big_clear_bonus,
+        boss_clear_bonus,
+        unused_hand_bonus,
+        ante_bonus,
+        interest_cashout_scale,
+        shop_loop_penalty,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn load_bundle() -> RulesetBundle {
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ruleset/balatro-1.0.1o-full.json");
+        RulesetBundle::load_from_path(p).expect("load ruleset")
+    }
+
+    #[test]
+    fn canonical_raw_step_parity_across_25_full_games() {
+        let bundle = load_bundle();
+        let index = RulesetIndex::from_bundle(&bundle);
+        let vocab = VocabMap { idx: &index };
+        let cfg = RunConfig {
+            deck_key: "red".to_string(),
+            stake: 1,
+            all_unlocked: true,
+            ..RunConfig::default()
+        };
+
+        let mut total_macro = 0_usize;
+        let mut total_raw = 0_usize;
+        for seed in 1000..1025_u64 {
+            let mut fast = Engine::new(seed, bundle.clone(), cfg.clone());
+            let mut canon = Engine::new(seed, bundle.clone(), cfg.clone());
+
+            for step_i in 0..350 {
+                // Auto-advance PostBlind/CashOut identically on both
+                while !fast.over()
+                    && fast.open_pack().is_none()
+                    && matches!(fast.phase(), Phase::PostBlind | Phase::CashOut)
+                {
+                    let raw = if *fast.phase() == Phase::PostBlind { 13 } else { 70 };
+                    fast.fast_step_raw(raw).unwrap();
+                    canon.step(raw).unwrap();
+                    total_raw += 1;
+                }
+                if fast.over() {
+                    break;
+                }
+                let (cands, _, _) = generate_candidates(&fast, &vocab);
+                assert!(!cands.is_empty(), "seed={seed} step={step_i} phase={:?}", fast.phase());
+                let pick = pick_heuristic_action(&fast, &cands);
+                let act = &cands[pick].action;
+                let in_hand = (*fast.phase() == Phase::Blind && fast.open_pack().is_none())
+                    || fast.pack_dealt_hand();
+                let raw_seq = act.to_raw_actions(in_hand);
+
+                execute_macro(&mut fast, act).unwrap();
+                for &r in &raw_seq {
+                    canon
+                        .step(r)
+                        .unwrap_or_else(|e| panic!("seed={seed} step={step_i} act={act:?} raw={r} err={e:?}"));
+                    total_raw += 1;
+                }
+                total_macro += 1;
+
+                let sf = fast.snapshot();
+                let sc = canon.snapshot();
+                assert_eq!(sf.phase, sc.phase, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.ante, sc.ante, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.round, sc.round, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.score_f64, sc.score_f64, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.money, sc.money, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.plays, sc.plays, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.discards, sc.discards, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.available, sc.available, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.jokers, sc.jokers, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.consumables, sc.consumables, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.shop_cards, sc.shop_cards, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.deck.len(), sc.deck.len(), "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.won, sc.won, "seed={seed} step={step_i} act={act:?}");
+                assert_eq!(sf.over, sc.over, "seed={seed} step={step_i} act={act:?}");
+            }
+        }
+        assert!(total_macro > 200);
+        assert!(total_raw >= total_macro);
+    }
+
+    #[test]
+    fn threaded_vec_env_runs_cleanly_without_nans() {
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ruleset/balatro-1.0.1o-full.json");
+        let n = 16;
+        let mut vec = BalatroVecEnv::new(p.to_str().unwrap(), n, 4, 42, "red", 1, true).unwrap();
+        let mut sf = vec![0.0_f32; n * STATE_DIM];
+        let mut si = vec![0_i32; n * STATE_IDS_DIM];
+        let mut cf = vec![0.0_f32; n * MAX_CANDS * CAND_DIM];
+        let mut ci = vec![0_i32; n * MAX_CANDS];
+        let mut cm = vec![0_u8; n * MAX_CANDS];
+        let mut acts = vec![0_i32; n];
+        let mut rew = vec![0.0_f32; n];
+        let mut done = vec![0_u8; n];
+        let mut info = vec![0.0_f32; n * INFO_DIM];
+
+        vec.reset(None, &mut sf, &mut si, &mut cf, &mut ci, &mut cm);
+        for _ in 0..40 {
+            assert!(sf.iter().all(|x| x.is_finite()));
+            assert!(cf.iter().all(|x| x.is_finite()));
+            for e in 0..n {
+                assert!(cm[e * MAX_CANDS..(e + 1) * MAX_CANDS].iter().any(|&m| m == 1));
+            }
+            vec.heuristic_actions(&mut acts);
+            vec.step(&acts, &mut sf, &mut si, &mut cf, &mut ci, &mut cm, &mut rew, &mut done, &mut info);
+            assert!(rew.iter().all(|x| x.is_finite()));
+        }
+    }
+}

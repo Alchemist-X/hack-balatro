@@ -1,0 +1,14 @@
+[package]
+name = "balatro-vec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "High-throughput parallel candidate-action vectorized Balatro RL environment with C ABI"
+
+[lib]
+name = "balatro_vec"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+balatro-spec = { path = "../balatro-spec" }
+balatro-engine = { path = "../balatro-engine" }

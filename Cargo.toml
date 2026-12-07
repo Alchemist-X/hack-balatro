@@ -2,11 +2,13 @@
 members = [
   "crates/balatro-spec",
   "crates/balatro-engine",
+  "crates/balatro-vec",
   "crates/balatro-py",
 ]
 default-members = [
   "crates/balatro-spec",
   "crates/balatro-engine",
+  "crates/balatro-vec",
 ]
 resolver = "2"
 

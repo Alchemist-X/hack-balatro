@@ -1,0 +1,870 @@
+//! Dense float32 + integer-ID observation and candidate feature encoders.
+//! Strictly visible-info only; zero heuristic score leakage into model inputs.
+
+use crate::candidates::{Candidate, MacroAction, VocabMap, MAX_CANDS};
+use balatro_engine::{Engine, Phase, ShopItemKind};
+
+pub const STATE_DIM: usize = 224;
+pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
+pub const CAND_DIM: usize = 42;
+
+pub fn is_econ_joker(id: &str) -> bool {
+    matches!(
+        id,
+        "j_golden"
+            | "j_cloud_9"
+            | "j_rocket"
+            | "j_satellite"
+            | "j_delayed_grat"
+            | "j_to_the_moon"
+            | "j_mail"
+            | "j_todo_list"
+            | "j_faceless"
+            | "j_business"
+            | "j_reserved_parking"
+            | "j_rough_gem"
+            | "j_ticket"
+            | "j_trading"
+            | "j_egg"
+            | "j_gift"
+            | "j_chaos"
+            | "j_vagabond"
+            | "j_hallucination"
+            | "j_cartomancer"
+            | "j_riff_raff"
+            | "j_matador"
+            | "j_midas_mask"
+            | "j_astronomer"
+            | "j_credit_card"
+            | "j_perkeo"
+            | "j_certificate"
+    )
+}
+
+pub fn is_scaling_joker(id: &str) -> bool {
+    matches!(
+        id,
+        "j_green_joker"
+            | "j_ride_the_bus"
+            | "j_supernova"
+            | "j_trousers"
+            | "j_red_card"
+            | "j_flash"
+            | "j_fortune_teller"
+            | "j_ceremonial"
+            | "j_runner"
+            | "j_square"
+            | "j_wee"
+            | "j_castle"
+            | "j_hiker"
+            | "j_constellation"
+            | "j_hologram"
+            | "j_vampire"
+            | "j_campfire"
+            | "j_lucky_cat"
+            | "j_glass"
+            | "j_obelisk"
+            | "j_madness"
+            | "j_caino"
+            | "j_yorick"
+            | "j_rocket"
+            | "j_egg"
+            | "j_throwback"
+            | "j_steel_joker"
+            | "j_stone"
+            | "j_bull"
+            | "j_bootstraps"
+            | "j_erosion"
+            | "j_swashbuckler"
+    )
+}
+
+pub fn is_xmult_joker(id: &str) -> bool {
+    matches!(
+        id,
+        "j_cavendish"
+            | "j_constellation"
+            | "j_hologram"
+            | "j_vampire"
+            | "j_campfire"
+            | "j_card_sharp"
+            | "j_acrobat"
+            | "j_blackboard"
+            | "j_drivers_license"
+            | "j_stencil"
+            | "j_duo"
+            | "j_trio"
+            | "j_family"
+            | "j_order"
+            | "j_tribe"
+            | "j_throwback"
+            | "j_ramen"
+            | "j_lucky_cat"
+            | "j_glass"
+            | "j_steel_joker"
+            | "j_obelisk"
+            | "j_madness"
+            | "j_hit_the_road"
+            | "j_baseball"
+            | "j_photograph"
+            | "j_baron"
+            | "j_ancient"
+            | "j_bloodstone"
+            | "j_idol"
+            | "j_triboulet"
+            | "j_caino"
+            | "j_yorick"
+            | "j_flower_pot"
+            | "j_seeing_double"
+            | "j_loyalty_card"
+            | "j_blueprint"
+            | "j_brainstorm"
+    )
+}
+
+pub fn is_retrigger_joker(id: &str) -> bool {
+    matches!(
+        id,
+        "j_hanging_chad"
+            | "j_sock_and_buskin"
+            | "j_hack"
+            | "j_dusk"
+            | "j_selzer"
+            | "j_mime"
+            | "j_blueprint"
+            | "j_brainstorm"
+    )
+}
+
+pub fn is_chips_joker(id: &str) -> bool {
+    matches!(
+        id,
+        "j_stuntman"
+            | "j_bull"
+            | "j_blue_joker"
+            | "j_banner"
+            | "j_runner"
+            | "j_square"
+            | "j_wee"
+            | "j_castle"
+            | "j_ice_cream"
+            | "j_stone"
+            | "j_odd_todd"
+            | "j_scary_face"
+            | "j_arrowhead"
+            | "j_hiker"
+            | "j_sly"
+            | "j_wily"
+            | "j_clever"
+            | "j_devious"
+            | "j_crafty"
+            | "j_scholar"
+            | "j_walkie_talkie"
+    )
+}
+
+#[inline]
+fn log_norm(x: f64) -> f32 {
+    (x.max(0.0) + 1.0).ln() as f32 / 14.0
+}
+
+#[inline]
+fn interest_for_money(money: i32, cap: i32, no_interest: bool, to_the_moon_cnt: i32) -> i32 {
+    if no_interest || money < 5 {
+        return 0;
+    }
+    (money.min(cap) / 5) * (1 + to_the_moon_cnt)
+}
+
+pub fn encode_state(
+    eng: &Engine,
+    vocab: &VocabMap<'_>,
+    base_ref: &[f64; 8],
+    best_play_det: f64,
+    out_f: &mut [f32],
+    out_ids: &mut [i32],
+) {
+    debug_assert_eq!(out_f.len(), STATE_DIM);
+    debug_assert_eq!(out_ids.len(), STATE_IDS_DIM);
+    out_f.fill(0.0);
+    out_ids.fill(0);
+
+    // --- Integer IDs (`STATE_IDS_DIM = 12`) ---
+    let jokers = eng.jokers();
+    for (i, j) in jokers.iter().enumerate().take(8) {
+        if !j.face_down {
+            out_ids[i] = vocab.joker(&j.joker_id);
+        }
+    }
+    out_ids[8] = (eng.boss_effect_idx() as i32).clamp(0, 28);
+    out_ids[9] = eng.current_tag_id().map(|t| vocab.tag(t)).unwrap_or(0);
+    for (i, c) in eng.consumables().iter().enumerate().take(2) {
+        out_ids[10 + i] = vocab.cons(&c.consumable_id);
+    }
+
+    let mut k = 0_usize;
+    // Phase one-hot (4)
+    if eng.open_pack().is_some() {
+        out_f[k + 3] = 1.0;
+    } else {
+        match eng.phase() {
+            Phase::PreBlind => out_f[k] = 1.0,
+            Phase::Blind => out_f[k + 1] = 1.0,
+            Phase::Shop => out_f[k + 2] = 1.0,
+            _ => {}
+        }
+    }
+    k += 4;
+
+    // Blind slot one-hot (3)
+    let bslot = (eng.blind_slot_idx() as usize).min(2);
+    out_f[k + bslot] = 1.0;
+    k += 3;
+
+    // Core scalars (37 dims -> offset 44)
+    let score = eng.score_f64();
+    let req = eng.required_score_f64().max(1.0);
+    let rem = (req - score).max(0.0);
+    let money = eng.money();
+    let cap = eng.interest_cap();
+    let no_int = eng.no_interest();
+    let ttm = jokers.iter().filter(|j| !j.debuffed && j.joker_id == "j_to_the_moon").count() as i32;
+    let cur_int = interest_for_money(money, cap, no_int, ttm);
+    let j_lim = eng.joker_slot_limit_eff();
+    let c_lim = eng.consumable_slot_limit_eff();
+    let mlen = eng.master_deck_len().max(1) as f32;
+
+    out_f[k] = eng.ante() as f32 / 8.0;
+    out_f[k + 1] = eng.round() as f32 / 24.0;
+    out_f[k + 2] = log_norm(score);
+    out_f[k + 3] = log_norm(req);
+    out_f[k + 4] = (score / req).clamp(0.0, 2.0) as f32;
+    out_f[k + 5] = log_norm(rem);
+    out_f[k + 6] = log_norm(eng.small_blind_score_f64());
+    out_f[k + 7] = log_norm(eng.big_blind_score_f64());
+    out_f[k + 8] = log_norm(eng.boss_blind_score_f64());
+    out_f[k + 9] = eng.plays() as f32 / 6.0;
+    out_f[k + 10] = eng.discards() as f32 / 6.0;
+    out_f[k + 11] = eng.base_plays() as f32 / 6.0;
+    out_f[k + 12] = eng.base_discards() as f32 / 6.0;
+    out_f[k + 13] = eng.hand_size() as f32 / 12.0;
+    out_f[k + 14] = (money as f32 / 50.0).clamp(-0.5, 4.0);
+    out_f[k + 15] = ((money.max(0) as f32) + 1.0).ln() / 6.0;
+    out_f[k + 16] = cur_int as f32 / 10.0;
+    out_f[k + 17] = cap as f32 / 50.0;
+    out_f[k + 18] = if money >= 0 { (money % 5) as f32 / 5.0 } else { 0.0 };
+    out_f[k + 19] = jokers.len() as f32 / 8.0;
+    out_f[k + 20] = j_lim as f32 / 8.0;
+    out_f[k + 21] = j_lim.saturating_sub(jokers.len()) as f32 / 8.0;
+    out_f[k + 22] = eng.consumables().len() as f32 / 4.0;
+    out_f[k + 23] = c_lim as f32 / 4.0;
+    out_f[k + 24] = eng.deck_len() as f32 / 52.0;
+    out_f[k + 25] = mlen / 60.0;
+    out_f[k + 26] = eng.skipped_blind_count() as f32 / 10.0;
+    out_f[k + 27] = eng.total_hands_played() as f32 / 60.0;
+    out_f[k + 28] = eng.unused_discards() as f32 / 40.0;
+    out_f[k + 29] = eng.tarot_used_total() as f32 / 25.0;
+    out_f[k + 30] = eng.shop_current_reroll_cost() as f32 / 15.0;
+    out_f[k + 31] = eng.free_rerolls() as f32 / 4.0;
+    out_f[k + 32] = eng.shop_reroll_count() as f32 / 10.0;
+    out_f[k + 33] = eng.owned_voucher_count() as f32 / 16.0;
+    out_f[k + 34] = if eng.boss_blind_disabled() { 1.0 } else { 0.0 };
+    out_f[k + 35] = if eng.can_reroll_boss() { 1.0 } else { 0.0 };
+    out_f[k + 36] = eng.active_tags().len().min(6) as f32 / 6.0;
+    k += 37; // 44
+
+    // Static ref lineup scores (8) + best play metrics (4) -> 56
+    for i in 0..8 {
+        out_f[k + i] = log_norm(base_ref[i]);
+    }
+    k += 8;
+    out_f[k] = log_norm(best_play_det);
+    out_f[k + 1] = if rem > 0.0 {
+        (best_play_det / rem).clamp(0.0, 2.0) as f32
+    } else {
+        1.0
+    };
+    out_f[k + 2] = if best_play_det >= rem && rem > 0.0 { 1.0 } else { 0.0 };
+    out_f[k + 3] = if best_play_det * (eng.plays().max(1) as f64) >= rem && rem > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    k += 4; // 56
+
+    // Owned Joker runtime numeric features (8 slots * 6 = 48 dims -> 104)
+    for (slot, j) in jokers.iter().enumerate().take(8) {
+        let base = k + slot * 6;
+        if j.face_down {
+            out_f[base + 5] = -1.0;
+            continue;
+        }
+        out_f[base] = j.rarity as f32 / 4.0;
+        let chips_rt = j.runtime_state.get("chips").copied().unwrap_or(0.0);
+        let mult_rt = j.runtime_state.get("mult").copied().unwrap_or(0.0);
+        let xm_rt = j.runtime_state.get("x_mult").copied().unwrap_or(1.0);
+        out_f[base + 1] = ((chips_rt.max(0.0) + 1.0).ln() / 6.0) as f32;
+        out_f[base + 2] = ((mult_rt.max(0.0) + 1.0).ln() / 5.0) as f32;
+        out_f[base + 3] = ((xm_rt.max(1.0) - 1.0) as f32 / 5.0).clamp(0.0, 4.0);
+        out_f[base + 4] = j.sell_value as f32 / 10.0;
+        let ed_code = match j.edition.as_deref() {
+            Some("e_foil") => 0.25,
+            Some("e_holo") => 0.5,
+            Some("e_polychrome") => 0.75,
+            Some("e_negative") => 1.0,
+            _ => 0.0,
+        };
+        out_f[base + 5] = if j.debuffed { -0.5 } else { ed_code };
+    }
+    k += 48; // 104
+
+    // Hand levels (12) + hand played counts (12) + boss-played mask (12) = 36 dims -> 140
+    let boss_mask = eng.boss_hand_types_played_mask();
+    for i in 0..12 {
+        out_f[k + i] = ((eng.hand_level_by_idx(i) - 1).max(0) as f32 / 10.0).clamp(0.0, 3.0);
+        out_f[k + 12 + i] = ((eng.hand_played_by_idx(i).max(0) as f32) + 1.0).ln() / 4.0;
+        out_f[k + 24 + i] = if (boss_mask & (1_u16 << i)) != 0 {
+            1.0
+        } else if eng.hand_played_this_round_by_idx(i) > 0 {
+            0.5
+        } else {
+            0.0
+        };
+    }
+    k += 36; // 140
+
+    // Visible current hand summary (24 dims -> 164): 4 suits, 13 ranks, face_down, debuffed, enh, glass, steel, gold, seals
+    let hand = eng.available();
+    for c in hand {
+        if c.face_down {
+            out_f[k + 17] += 1.0 / 8.0;
+            continue;
+        }
+        if c.debuffed {
+            out_f[k + 18] += 1.0 / 8.0;
+        }
+        if let Some(ref e) = c.enhancement {
+            out_f[k + 19] += 1.0 / 8.0;
+            match e.as_str() {
+                "m_glass" => out_f[k + 20] += 1.0 / 8.0,
+                "m_steel" => out_f[k + 21] += 1.0 / 8.0,
+                "m_gold" => out_f[k + 22] += 1.0 / 8.0,
+                _ => {}
+            }
+        }
+        if c.seal.is_some() {
+            out_f[k + 23] += 1.0 / 8.0;
+        }
+        if !c.is_stone() {
+            out_f[k + c.suit.index()] += 1.0 / 8.0;
+            out_f[k + 4 + c.rank.index()] += 1.0 / 4.0;
+        }
+    }
+    k += 24; // 164
+
+    // Visible unordered remaining-deck histogram (18 dims -> 182)
+    let (rem_s, rem_r, rem_tot) = eng.remaining_deck_histogram();
+    let rt = (rem_tot.max(1)) as f32;
+    for si in 0..4 {
+        out_f[k + si] = rem_s[si] as f32 / rt;
+    }
+    for ri in 0..13 {
+        out_f[k + 4 + ri] = rem_r[ri] as f32 / rt;
+    }
+    out_f[k + 17] = rem_tot as f32 / 52.0;
+    k += 18; // 182
+
+    // Unordered master-deck composition (14 dims -> 196)
+    let (m_s, m_r, m_ex) = eng.master_deck_summary();
+    for si in 0..4 {
+        out_f[k + si] = m_s[si] as f32 / mlen;
+    }
+    let max_sr = m_s.iter().copied().max().unwrap_or(0) as f32 / mlen;
+    let max_rr = m_r.iter().copied().max().unwrap_or(0) as f32 / mlen;
+    out_f[k + 4] = max_sr;
+    out_f[k + 5] = max_rr;
+    for i in 0..8 {
+        out_f[k + 6 + i] = m_ex[i] as f32 / mlen;
+    }
+    k += 14; // 196
+
+    // Joker archetype counts & synergy hints (12 dims -> 208)
+    let (mut n_econ, mut n_scale, mut n_xm, mut n_chip, mut n_retr) = (0.0_f32, 0.0, 0.0, 0.0, 0.0);
+    for j in jokers {
+        if j.face_down || j.debuffed {
+            continue;
+        }
+        let id = j.joker_id.as_str();
+        if is_econ_joker(id) {
+            n_econ += 0.25;
+        }
+        if is_scaling_joker(id) {
+            n_scale += 0.25;
+        }
+        if is_xmult_joker(id) {
+            n_xm += 0.25;
+        }
+        if is_chips_joker(id) {
+            n_chip += 0.25;
+        }
+        if is_retrigger_joker(id) {
+            n_retr += 0.25;
+        }
+    }
+    out_f[k] = n_econ;
+    out_f[k + 1] = n_scale;
+    out_f[k + 2] = n_xm;
+    out_f[k + 3] = n_chip;
+    out_f[k + 4] = n_retr;
+    out_f[k + 5] = eng.most_played_hand_idx() as f32 / 11.0;
+    out_f[k + 6] = eng.todo_list_target_idx().map(|x| (x as f32 + 1.0) / 12.0).unwrap_or(0.0);
+    out_f[k + 7] = eng.ancient_suit_idx() as f32 / 3.0;
+    out_f[k + 8] = eng.castle_suit_idx() as f32 / 3.0;
+    out_f[k + 9] = eng.mail_rank_idx() as f32 / 12.0;
+    out_f[k + 10] = eng.boss_forced_hand_idx().map(|x| (x as f32 + 1.0) / 12.0).unwrap_or(0.0);
+    out_f[k + 11] = if eng.last_tarot_planet_id().is_some() { 1.0 } else { 0.0 };
+    k += 12; // 208
+
+    // Key owned vouchers (16 dims -> 224)
+    const KEY_VOUCHERS: [&str; 16] = [
+        "v_overstock_norm",
+        "v_overstock_plus",
+        "v_clearance_sale",
+        "v_liquidation",
+        "v_reroll_surplus",
+        "v_reroll_glut",
+        "v_crystal_ball",
+        "v_telescope",
+        "v_observatory",
+        "v_grabber",
+        "v_nacho_tong",
+        "v_wasteful",
+        "v_recyclomancy",
+        "v_seed_money",
+        "v_money_tree",
+        "v_paint_brush",
+    ];
+    for (i, vid) in KEY_VOUCHERS.iter().enumerate() {
+        if eng.has_voucher(vid) {
+            out_f[k + i] = 1.0;
+        }
+    }
+    let _ = k + 16; // == 224
+}
+
+pub fn encode_candidates(
+    eng: &Engine,
+    cands: &[Candidate],
+    best_play_det: f64,
+    out_f: &mut [f32],
+    out_ids: &mut [i32],
+    out_mask: &mut [u8],
+) {
+    debug_assert_eq!(out_f.len(), MAX_CANDS * CAND_DIM);
+    debug_assert_eq!(out_ids.len(), MAX_CANDS);
+    debug_assert_eq!(out_mask.len(), MAX_CANDS);
+    out_f.fill(0.0);
+    out_ids.fill(0);
+    out_mask.fill(0);
+
+    let rem_score = (eng.required_score_f64() - eng.score_f64()).max(1.0);
+    let money = eng.money();
+    let cap = eng.interest_cap();
+    let no_int = eng.no_interest();
+    let ttm = eng
+        .jokers()
+        .iter()
+        .filter(|j| !j.debuffed && j.joker_id == "j_to_the_moon")
+        .count() as i32;
+    let cur_int = interest_for_money(money, cap, no_int, ttm);
+    let most_played = eng.most_played_hand_idx();
+    let log_best = (best_play_det.max(0.0) + 1.0).ln();
+
+    for (ci, cand) in cands.iter().enumerate().take(MAX_CANDS) {
+        out_mask[ci] = 1;
+        out_ids[ci] = cand.item_vocab_id;
+        let f = &mut out_f[ci * CAND_DIM..(ci + 1) * CAND_DIM];
+        let kind = cand.action.kind_idx();
+        if kind < 17 {
+            f[kind] = 1.0;
+        }
+        // Offset 17..42 (25 payload floats)
+        let p = &mut f[17..42];
+
+        match &cand.action {
+            MacroAction::Play { .. } => {
+                if let Some(pv) = cand.preview {
+                    p[0] = log_norm(pv.det_score);
+                    p[1] = log_norm(pv.expected_score);
+                    p[2] = (pv.det_score / rem_score).clamp(0.0, 2.5) as f32;
+                    p[3] = (pv.expected_score / rem_score).clamp(0.0, 2.5) as f32;
+                    p[4] = if pv.det_score >= rem_score { 1.0 } else { 0.0 };
+                    p[5] = pv.hand_idx as f32 / 11.0;
+                    p[6] = pv.num_cards as f32 / 5.0;
+                    p[7] = pv.scoring_count as f32 / 5.0;
+                    p[8] = if pv.hand_debuffed { 1.0 } else { 0.0 };
+                    p[9] = pv.debuffed_played as f32 / 5.0;
+                    p[10] = pv.glass_count as f32 / 5.0;
+                    p[11] = pv.lucky_count as f32 / 5.0;
+                    p[12] = pv.gold_held as f32 / 8.0;
+                    p[13] = pv.steel_held as f32 / 8.0;
+                    p[14] = pv.face_played as f32 / 5.0;
+                    p[15] = pv.face_down_played as f32 / 5.0;
+                    p[16] = pv.retrigger_total as f32 / 10.0;
+                    p[17] = if pv.matches_todo { 1.0 } else { 0.0 };
+                    p[18] = (pv.expected_money as f32 / 10.0).clamp(0.0, 3.0);
+                    p[19] = (((pv.det_score.max(0.0) + 1.0).ln() - log_best) as f32 / 5.0)
+                        .clamp(-2.0, 1.0);
+                    p[20] = if pv.det_score >= rem_score {
+                        ((pv.det_score / rem_score).ln() as f32 / 4.0).clamp(0.0, 2.0)
+                    } else {
+                        0.0
+                    };
+                    p[21] = (eng.hand_level_by_idx(pv.hand_idx as usize) - 1).max(0) as f32 / 10.0;
+                    p[22] = if pv.hand_idx as usize == most_played { 1.0 } else { 0.0 };
+                    p[23] = if pv.expected_score >= rem_score { 1.0 } else { 0.0 };
+                }
+            }
+            MacroAction::Discard { .. } => {
+                if let Some(d) = cand.discard_info {
+                    p[0] = d.num_cards as f32 / 5.0;
+                    p[1] = d.kept_max_suit as f32 / 5.0;
+                    p[2] = d.kept_max_rank as f32 / 4.0;
+                    p[3] = d.kept_straight_span;
+                    p[4] = d.kept_hold_value as f32 / 8.0;
+                    p[5] = d.disc_debuffed as f32 / 5.0;
+                    p[6] = d.disc_face_down as f32 / 5.0;
+                    p[7] = d.disc_purple_seal as f32 / 5.0;
+                    p[8] = d.p_hit_flush;
+                    p[9] = d.p_hit_pair_up;
+                    p[10] = d.mail_matches as f32 / 5.0;
+                    p[11] = d.castle_matches as f32 / 5.0;
+                    p[12] = if d.hits_faceless { 1.0 } else { 0.0 };
+                    p[13] = if d.hits_trading { 1.0 } else { 0.0 };
+                    p[14] = d.jacks_disc as f32 / 4.0;
+                    p[15] = d.avg_disc_rank;
+                    p[16] = d.min_kept_rank;
+                    p[17] = if eng.has_active_joker_pub("j_green_joker")
+                        || eng.has_active_joker_pub("j_ramen")
+                        || eng.has_active_joker_pub("j_delayed_grat")
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                    p[18] = if eng.has_active_joker_pub("j_yorick") { 1.0 } else { 0.0 };
+                    p[19] = if eng.has_active_joker_pub("j_burnt")
+                        && eng.discards() == eng.base_discards()
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                }
+            }
+            MacroAction::BuyShopCard { slot } => {
+                let after_m = money - cand.cost;
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 20.0;
+                p[1] = if money > 0 { (cand.cost as f32 / money as f32).clamp(0.0, 2.0) } else { 1.0 };
+                p[2] = (cur_int - after_int).max(0) as f32 / 5.0;
+                p[3] = after_int as f32 / 10.0;
+                p[4] = if cand.cost == 0 { 1.0 } else { 0.0 };
+                if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *slot) {
+                    match &sc.item {
+                        ShopItemKind::Joker(j) => {
+                            p[5] = 1.0; // is_joker
+                            p[6] = j.rarity as f32 / 4.0;
+                            p[7] = if j.edition.as_deref() == Some("e_foil") { 1.0 } else { 0.0 };
+                            p[8] = if j.edition.as_deref() == Some("e_holo") { 1.0 } else { 0.0 };
+                            p[9] = if j.edition.as_deref() == Some("e_polychrome") { 1.0 } else { 0.0 };
+                            p[10] = if j.edition.as_deref() == Some("e_negative") { 1.0 } else { 0.0 };
+                            for i in 0..8 {
+                                p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                            }
+                            p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                            p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[23] = if is_retrigger_joker(&j.joker_id) || is_chips_joker(&j.joker_id) {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                        }
+                        ShopItemKind::Consumable(c) => {
+                            p[5] = 0.5;
+                            fill_cons_payload(eng, &c.consumable_id, &c.set, most_played, 0, &mut p[6..24]);
+                        }
+                        ShopItemKind::PlayingCard { card, .. } => {
+                            p[5] = 0.25;
+                            p[6] = card.rank.index() as f32 / 12.0;
+                            p[7] = if card.enhancement.is_some() { 1.0 } else { 0.0 };
+                            p[8] = if card.edition.is_some() { 1.0 } else { 0.0 };
+                            p[9] = if card.seal.is_some() { 1.0 } else { 0.0 };
+                            p[10] = if eng.has_active_joker_pub("j_hologram") { 1.0 } else { 0.0 };
+                        }
+                    }
+                }
+            }
+            MacroAction::SellJoker { slot, .. } => {
+                if let Some(j) = eng.jokers().get(*slot) {
+                    p[0] = j.sell_value as f32 / 20.0;
+                    p[6] = j.rarity as f32 / 4.0;
+                    for i in 0..8 {
+                        p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                    }
+                    p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                    p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                    p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                    p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                    p[23] = if j.joker_id == "j_luchador"
+                        || j.joker_id == "j_diet_cola"
+                        || (j.joker_id == "j_invisible"
+                            && j.runtime_state.get("invis_rounds").copied().unwrap_or(0.0) >= 2.0)
+                    {
+                        1.0
+                    } else {
+                        0.0
+                    };
+                }
+            }
+            MacroAction::UseConsumable { slot, target_mask } => {
+                if let Some(c) = eng.consumables().get(*slot) {
+                    fill_cons_payload(
+                        eng,
+                        &c.consumable_id,
+                        &c.set,
+                        most_played,
+                        target_mask.count_ones() as usize,
+                        &mut p[6..24],
+                    );
+                }
+            }
+            MacroAction::SellConsumable { slot } => {
+                if let Some(c) = eng.consumables().get(*slot) {
+                    p[0] = c.sell_value as f32 / 10.0;
+                }
+            }
+            MacroAction::BuyVoucher { idx } => {
+                let after_m = money - cand.cost;
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 20.0;
+                p[1] = if money > 0 { (cand.cost as f32 / money as f32).clamp(0.0, 2.0) } else { 1.0 };
+                p[2] = (cur_int - after_int).max(0) as f32 / 5.0;
+                p[3] = after_int as f32 / 10.0;
+                if let Some(v) = eng.shop_vouchers().get(*idx) {
+                    p[5] = match v.voucher_id.as_str() {
+                        "v_seed_money" | "v_money_tree" | "v_grabber" | "v_nacho_tong"
+                        | "v_clearance_sale" | "v_liquidation" | "v_overstock_norm"
+                        | "v_overstock_plus" | "v_antimatter" | "v_paint_brush" | "v_palette"
+                        | "v_wasteful" | "v_recyclomancy" | "v_telescope" | "v_observatory"
+                        | "v_directors_cut" | "v_retcon" | "v_reroll_surplus" | "v_reroll_glut" => 1.0,
+                        _ => 0.3,
+                    };
+                }
+            }
+            MacroAction::BuyPack { idx } => {
+                let after_m = money - cand.cost;
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 20.0;
+                p[1] = if money > 0 { (cand.cost as f32 / money as f32).clamp(0.0, 2.0) } else { 1.0 };
+                p[2] = (cur_int - after_int).max(0) as f32 / 5.0;
+                p[3] = after_int as f32 / 10.0;
+                p[4] = if cand.cost == 0 { 1.0 } else { 0.0 };
+                if let Some(pk) = eng.shop_packs().get(*idx) {
+                    match pk.kind.as_str() {
+                        "Buffoon" => p[5] = 1.0,
+                        "Celestial" => p[6] = 1.0,
+                        "Arcana" => p[7] = 1.0,
+                        "Spectral" => p[8] = 1.0,
+                        "Standard" => p[9] = 1.0,
+                        _ => {}
+                    }
+                    p[10] = pk.extra as f32 / 5.0;
+                    p[11] = pk.picks_remaining as f32 / 2.0;
+                    p[12] = eng.joker_slot_limit_eff().saturating_sub(eng.jokers().len()) as f32 / 5.0;
+                }
+            }
+            MacroAction::PickPack {
+                choice_idx,
+                target_mask,
+            } => {
+                if let Some(pk) = eng.open_pack() {
+                    if let Some(ch) = pk.choices.get(*choice_idx) {
+                        if let Some(ref j) = ch.joker {
+                            p[5] = 1.0;
+                            p[6] = j.rarity as f32 / 4.0;
+                            p[7] = if j.edition.as_deref() == Some("e_foil") { 1.0 } else { 0.0 };
+                            p[8] = if j.edition.as_deref() == Some("e_holo") { 1.0 } else { 0.0 };
+                            p[9] = if j.edition.as_deref() == Some("e_polychrome") { 1.0 } else { 0.0 };
+                            p[10] = if j.edition.as_deref() == Some("e_negative") { 1.0 } else { 0.0 };
+                            for i in 0..8 {
+                                p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                            }
+                            p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                            p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        } else if let Some(ref cid) = ch.consumable_id {
+                            p[5] = 0.5;
+                            let set = if pk.kind == "Celestial" {
+                                "Planet"
+                            } else if pk.kind == "Spectral" {
+                                "Spectral"
+                            } else {
+                                "Tarot"
+                            };
+                            fill_cons_payload(
+                                eng,
+                                cid,
+                                set,
+                                most_played,
+                                target_mask.count_ones() as usize,
+                                &mut p[6..24],
+                            );
+                        } else if let Some(ref card) = ch.card {
+                            p[5] = 0.25;
+                            p[6] = card.rank.index() as f32 / 12.0;
+                            p[7] = if card.enhancement.is_some() { 1.0 } else { 0.0 };
+                            p[8] = if card.edition.is_some() { 1.0 } else { 0.0 };
+                            p[9] = if card.seal.is_some() { 1.0 } else { 0.0 };
+                            p[10] = if card.seal.as_deref() == Some("Blue")
+                                || card.seal.as_deref() == Some("Red")
+                            {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                        }
+                    }
+                }
+            }
+            MacroAction::SkipPack => {
+                p[0] = if eng.has_active_joker_pub("j_red_card") { 1.0 } else { 0.0 };
+            }
+            MacroAction::RerollShop => {
+                let after_m = money - cand.cost;
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 15.0;
+                p[1] = if cand.cost == 0 { 1.0 } else { 0.0 };
+                p[2] = (cur_int - after_int).max(0) as f32 / 5.0;
+                p[3] = after_int as f32 / 10.0;
+                p[4] = if eng.has_active_joker_pub("j_flash") { 1.0 } else { 0.0 };
+                p[5] = eng.shop_reroll_count() as f32 / 10.0;
+            }
+            MacroAction::SkipBlind => {
+                p[0] = if eng.blind_slot_idx() == 1 { 1.0 } else { 0.0 };
+                p[1] = if eng.has_active_joker_pub("j_throwback") { 1.0 } else { 0.0 };
+                p[2] = eng.joker_slot_limit_eff().saturating_sub(eng.jokers().len()) as f32 / 5.0;
+                if let Some(tid) = eng.current_tag_id() {
+                    p[3] = match tid {
+                        "tag_investment" | "tag_economy" | "tag_handy" | "tag_garbage" | "tag_skip" => 1.0,
+                        _ => 0.0,
+                    };
+                    p[4] = match tid {
+                        "tag_negative" | "tag_polychrome" | "tag_holo" | "tag_foil" | "tag_rare" | "tag_uncommon" => 1.0,
+                        _ => 0.0,
+                    };
+                    p[5] = match tid {
+                        "tag_coupon" | "tag_d_six" | "tag_voucher" => 1.0,
+                        _ => 0.0,
+                    };
+                    p[6] = match tid {
+                        "tag_charm" | "tag_buffoon" | "tag_meteor" | "tag_ethereal" | "tag_standard" => 1.0,
+                        _ => 0.0,
+                    };
+                }
+            }
+            MacroAction::AutoReorder { log_gain, .. } => {
+                p[0] = (*log_gain / 3.0).clamp(0.0, 2.0);
+            }
+            MacroAction::ReplaceJoker {
+                sell_slot,
+                buy_slot,
+                ..
+            } => {
+                let after_m = money - cand.cost;
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 20.0;
+                p[1] = if money > 0 { (cand.cost.max(0) as f32 / money as f32).clamp(0.0, 2.0) } else { 1.0 };
+                p[2] = (cur_int - after_int).max(0) as f32 / 5.0;
+                p[3] = after_int as f32 / 10.0;
+                p[4] = (*sell_slot as f32) / 7.0;
+                if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *buy_slot) {
+                    if let ShopItemKind::Joker(ref j) = sc.item {
+                        p[5] = 1.0;
+                        p[6] = j.rarity as f32 / 4.0;
+                        p[7] = if j.edition.as_deref() == Some("e_foil") { 1.0 } else { 0.0 };
+                        p[8] = if j.edition.as_deref() == Some("e_holo") { 1.0 } else { 0.0 };
+                        p[9] = if j.edition.as_deref() == Some("e_polychrome") { 1.0 } else { 0.0 };
+                        for i in 0..8 {
+                            p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                        }
+                        p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                        p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                    }
+                }
+                if let Some(oj) = eng.jokers().get(*sell_slot) {
+                    p[23] = if is_xmult_joker(&oj.joker_id) { 1.0 } else if is_econ_joker(&oj.joker_id) { -1.0 } else { 0.0 };
+                    p[24] = oj.sell_value as f32 / 15.0;
+                }
+            }
+            MacroAction::SelectBlind(_) | MacroAction::RerollBoss | MacroAction::NextRound => {}
+        }
+    }
+}
+
+fn fill_cons_payload(
+    eng: &Engine,
+    cid: &str,
+    set: &str,
+    most_played: usize,
+    target_count: usize,
+    out: &mut [f32],
+) {
+    out[0] = if set == "Planet" || eng.planet_target_hand_idx(cid).is_some() { 1.0 } else { 0.0 };
+    out[1] = if set == "Tarot" { 1.0 } else { 0.0 };
+    out[2] = if set == "Spectral" { 1.0 } else { 0.0 };
+    if let Some(hi) = eng.planet_target_hand_idx(cid) {
+        out[3] = hi as f32 / 11.0;
+        out[4] = (eng.hand_level_by_idx(hi) - 1).max(0) as f32 / 10.0;
+        out[5] = (eng.hand_played_by_idx(hi) as f32 / 20.0).clamp(0.0, 2.0);
+        out[6] = if hi == most_played { 1.0 } else { 0.0 };
+    }
+    let est_money = match cid {
+        "c_hermit" => eng.money().clamp(0, 20) as f32,
+        "c_temperance" => eng.jokers().iter().map(|j| j.sell_value).sum::<i32>().clamp(0, 50) as f32,
+        "c_immolate" => 20.0,
+        _ => 0.0,
+    };
+    out[7] = est_money / 25.0;
+    out[8] = target_count as f32 / 3.0;
+    out[9] = if matches!(
+        cid,
+        "c_soul" | "c_black_hole" | "c_trance" | "c_deja_vu" | "c_immolate" | "c_hermit" | "c_temperance"
+    ) {
+        1.0
+    } else if matches!(
+        cid,
+        "c_justice" | "c_chariot" | "c_death" | "c_hanged_man" | "c_empress" | "c_magician" | "c_devil" | "c_strength"
+    ) {
+        0.6
+    } else {
+        0.2
+    };
+    out[10] = if cid == "c_fool" && eng.last_tarot_planet_id().is_some() {
+        1.0
+    } else {
+        0.0
+    };
+    out[11] = if eng.has_active_joker_pub("j_constellation") && out[0] > 0.5 {
+        1.0
+    } else if eng.has_active_joker_pub("j_fortune_teller") && out[1] > 0.5 {
+        1.0
+    } else {
+        0.0
+    };
+}

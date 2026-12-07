@@ -23,6 +23,7 @@ pub mod scoring;
 pub mod tags;
 pub mod types;
 
+pub use fast_api::{PlayPreview, RulesetIndex};
 pub use types::{
     action_name, balatro_hand_order_for_key, balatro_seed_str_to_u64, f64_to_i32_sat,
     hand_key_to_idx, hand_type_to_key, stake_int_to_name, ActionDescriptor, ActiveTag, BlindKind,
@@ -2393,6 +2394,7 @@ impl Engine {
         let cons = self.state.consumables.remove(slot);
         self.reindex_consumables();
         self.execute_consumable(&cons, &mut events, trace);
+        self.state.selected_slots.clear();
         events
     }
 
