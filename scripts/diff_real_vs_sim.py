@@ -42,9 +42,13 @@ def load_real(path: Path) -> dict:
 def build_sim_snapshot(
     seed: int,
     stake: int,
+    deck: str = "red",
+    seed_str: str = "",
     advance_to_blind: bool = False,
 ) -> dict:
-    eng = balatro_native.Engine(seed=seed, stake=stake)
+    eng = balatro_native.Engine(seed=seed, stake=stake, deck=deck, seed_str=seed_str)
+    if advance_to_blind:
+        eng.step(10)  # select_blind_0
     snap = eng.snapshot()
     d = json.loads(snap.to_json())
     return d
@@ -113,16 +117,25 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--real", type=Path, required=True, help="real-client snapshot JSON")
     p.add_argument("--sim-seed", type=int, default=42)
+    p.add_argument("--sim-seed-str", type=str, default="", help="exact Balatro seed string (e.g. U4CVJVIE)")
+    p.add_argument("--sim-deck", type=str, default="red", help="deck key (e.g. red, abandoned)")
     p.add_argument("--sim-stake", type=int, default=1)
+    p.add_argument("--advance-to-blind", action="store_true", help="enter Small Blind before snapshotting")
     p.add_argument("--report", type=Path, default=Path("results/sim-vs-real-gap-report.md"))
     args = p.parse_args()
 
     real = load_real(args.real)
-    sim_raw = build_sim_snapshot(args.sim_seed, args.sim_stake)
+    sim_raw = build_sim_snapshot(
+        args.sim_seed,
+        args.sim_stake,
+        deck=args.sim_deck,
+        seed_str=args.sim_seed_str,
+        advance_to_blind=args.advance_to_blind,
+    )
     sim_norm = to_real_shape(
         sim_raw,
-        seed=real.get("seed"),     # pass real's seed so that field compares equal by intent
-        deck_name=real.get("deck"),  # same
+        seed=real.get("seed") if not args.sim_seed_str else None,
+        deck_name=real.get("deck") if not args.sim_seed_str else None,
     )
 
     rows = diff_shapes(real, sim_norm)

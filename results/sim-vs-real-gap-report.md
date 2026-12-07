@@ -1,61 +1,24 @@
 # Simulator vs Real-Client — Schema Alignment Report
 
-- **real source**: `results/real-client-trajectories/observer-20260420T223706/snapshots/tick-000010.json`
-- **sim build**: seed=42 stake=1
-- **total fields compared**: 148
+- **real source**: `results/real-client-trajectories/round2/snapshots/tick-000900.json`
+- **sim build**: seed=0 stake=2
+- **total fields compared**: 151
 
 ## Summary
 
 | Status | Count | % |
 |---|---:|---:|
-| `aligned` | 98 | 66.2% |
-| `value_mismatch` | 38 | 25.7% |
-| `missing_in_sim` | 12 | 8.1% |
-| `missing_in_real` | 0 | 0.0% |
+| `aligned` | 123 | 81.5% |
+| `value_mismatch` | 1 | 0.7% |
+| `missing_in_sim` | 12 | 7.9% |
+| `missing_in_real` | 15 | 9.9% |
 | `shape_mismatch` | 0 | 0.0% |
 
-## Value mismatches (same field, different value) — 38
+## Value mismatches (same field, different value) — 1
 
 | Path | Real | Sim |
 |---|---|---|
-| `ante_num` | `2` | `1` |
-| `blinds.big.score` | `1200` | `450` |
-| `blinds.big.tag_effect` | `'添加一张优惠券 到下一个商店'` | `'获得一个免费的 幻灵包'` |
-| `blinds.big.tag_name` | `'Voucher Tag'` | `'Ethereal Tag'` |
-| `blinds.boss.effect` | `'初始弃牌 次数为0'` | `'None'` |
-| `blinds.boss.name` | `'The Water'` | `'Small Blind'` |
-| `blinds.boss.score` | `1600` | `600` |
-| `blinds.small.score` | `800` | `300` |
-| `blinds.small.status` | `'UPCOMING'` | `'SELECT'` |
-| `blinds.small.tag_effect` | `'商店里的下一张 基础版本小丑牌 将会免费且变为负片'` | `'获得一个免费的 超级秘术包'` |
-| `blinds.small.tag_name` | `'Negative Tag'` | `'Charm Tag'` |
-| `cards.cards` | `list[52]` | `list[0]` |
-| `cards.count` | `52` | `0` |
-| `consumables.cards` | `list[1]` | `list[0]` |
-| `consumables.count` | `1` | `0` |
-| `hands.Flush.played` | `3` | `0` |
-| `hands.Flush.played_this_round` | `2` | `0` |
-| `hands.Full House.played` | `1` | `0` |
-| `hands.High Card.played` | `1` | `0` |
-| `hands.Pair.played` | `2` | `0` |
-| `hands.Pair.played_this_round` | `2` | `0` |
-| `hands.Straight.played` | `1` | `0` |
-| `hands.Two Pair.played` | `1` | `0` |
-| `jokers.cards` | `list[1]` | `list[0]` |
-| `jokers.count` | `1` | `0` |
-| `money` | `12` | `4` |
-| `packs.cards` | `list[2]` | `list[0]` |
-| `packs.count` | `2` | `0` |
-| `round.discards_left` | `4` | `3` |
-| `round.discards_used` | `4` | `1` |
-| `round.hands_played` | `4` | `0` |
-| `round.reroll_cost` | `5` | `0` |
-| `round_num` | `3` | `1` |
-| `shop.cards` | `list[2]` | `list[0]` |
-| `shop.count` | `2` | `0` |
-| `state` | `'SHOP'` | `'BLIND_SELECT'` |
-| `vouchers.cards` | `list[1]` | `list[0]` |
-| `vouchers.count` | `1` | `0` |
+| `blinds.boss.effect` | `'所有黑桃牌 都被削弱'` | `'None'` |
 
 ## Missing in simulator (real has it, sim doesn't) — 12
 
@@ -74,9 +37,25 @@
 | `hands.Three of a Kind.example` | `[['S_T', True], ['C_T', True], ['D_T', True], ['H_6', False…` | `None` |
 | `hands.Two Pair.example` | `[['H_A', True], ['D_A', True], ['C_Q', False], ['H_4', True…` | `None` |
 
-## Missing in real (sim-only extension) — 0
+## Missing in real (sim-only extension) — 15
 
-_none_
+| Path | Real | Sim |
+|---|---|---|
+| `hands.Five of a Kind.visible` | `None` | `False` |
+| `hands.Flush.visible` | `None` | `True` |
+| `hands.Flush Five.visible` | `None` | `False` |
+| `hands.Flush House.visible` | `None` | `False` |
+| `hands.Four of a Kind.visible` | `None` | `True` |
+| `hands.Full House.visible` | `None` | `True` |
+| `hands.High Card.visible` | `None` | `True` |
+| `hands.Pair.visible` | `None` | `True` |
+| `hands.Straight.visible` | `None` | `True` |
+| `hands.Straight Flush.visible` | `None` | `True` |
+| `hands.Three of a Kind.visible` | `None` | `True` |
+| `hands.Two Pair.visible` | `None` | `True` |
+| `packs` | `None` | `{'cards': [], 'count': 0, 'limit': 2, 'highlighted_limit': …` |
+| `shop` | `None` | `{'cards': [], 'count': 0, 'limit': 2, 'highlighted_limit': …` |
+| `vouchers` | `None` | `{'cards': [], 'count': 0, 'limit': 1, 'highlighted_limit': …` |
 
 ## Shape mismatches (type differs) — 0
 
@@ -84,19 +63,33 @@ _none_
 
 ## Aligned (for reference)
 
+- `ante_num`
 - `blinds.big.effect`
 - `blinds.big.name`
+- `blinds.big.score`
 - `blinds.big.status`
+- `blinds.big.tag_effect`
+- `blinds.big.tag_name`
 - `blinds.big.type`
+- `blinds.boss.name`
+- `blinds.boss.score`
 - `blinds.boss.status`
 - `blinds.boss.tag_effect`
 - `blinds.boss.tag_name`
 - `blinds.boss.type`
 - `blinds.small.effect`
 - `blinds.small.name`
+- `blinds.small.score`
+- `blinds.small.status`
+- `blinds.small.tag_effect`
+- `blinds.small.tag_name`
 - `blinds.small.type`
+- `cards.cards`
+- `cards.count`
 - `cards.highlighted_limit`
 - `cards.limit`
+- `consumables.cards`
+- `consumables.count`
 - `consumables.highlighted_limit`
 - `consumables.limit`
 - `deck`
@@ -110,18 +103,4 @@ _none_
 - `hands.Five of a Kind.order`
 - `hands.Five of a Kind.played`
 - `hands.Five of a Kind.played_this_round`
-- `hands.Flush.chips`
-- `hands.Flush.level`
-- `hands.Flush.mult`
-- `hands.Flush.order`
-- `hands.Flush Five.chips`
-- `hands.Flush Five.level`
-- `hands.Flush Five.mult`
-- `hands.Flush Five.order`
-- `hands.Flush Five.played`
-- `hands.Flush Five.played_this_round`
-- `hands.Flush House.chips`
-- `hands.Flush House.level`
-- `hands.Flush House.mult`
-- `hands.Flush House.order`
-- … and 58 more
+- … and 83 more

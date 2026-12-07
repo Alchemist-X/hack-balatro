@@ -92,14 +92,14 @@ def card_label(card: Any) -> str:
 
 
 def blind_target(round_num: int, ante_num: int, kind: str) -> int:
-    """Base-chip target per blind kind at a given ante.
+    """Base-chip target per blind kind at a given ante (Balatro 1.0.1o, scaling=1).
 
-    Vanilla Balatro scaling (stakes above White apply further multipliers):
+    Vanilla Balatro scaling (stakes above Red apply further multipliers):
         Small   = base[ante]
         Big     = base[ante] * 1.5
         Boss    = base[ante] * 2
     """
-    base = {1: 300, 2: 600, 3: 1000, 4: 1800, 5: 3200, 6: 5600, 7: 10000, 8: 20000}
+    base = {1: 300, 2: 800, 3: 2000, 4: 5000, 5: 11000, 6: 20000, 7: 35000, 8: 50000}
     b = base.get(ante_num, base[8])
     if kind == "small":
         return b
@@ -144,7 +144,7 @@ def to_real_shape(
                 "suit": getattr(c, 'suit', c.get('suit') if isinstance(c, dict) else None),
             },
             "label": "Base Card",
-            "id": None,  # sim doesn't expose card IDs yet
+            "id": getattr(c, 'card_id', c.get('card_id') if isinstance(c, dict) else None),
         }
         for c in available
     ]
@@ -155,17 +155,29 @@ def to_real_shape(
         "big": sim.get("big_tag") or {},
         "boss": sim.get("boss_tag") or {},
     }
+    sim_score_by_slot = {
+        "small": sim.get("small_blind_score"),
+        "big": sim.get("big_blind_score"),
+        "boss": sim.get("boss_blind_score"),
+    }
+    boss_name = sim.get("boss_blind_name") or sim.get("blind_name", "Boss")
     blinds_out: dict[str, Any] = {}
     for kind_lc, kind_tc in (("small", "Small"), ("big", "Big"), ("boss", "Boss")):
         status = sim_blind_states.get(kind_tc)
         real_status = BLIND_STATE_TO_REAL.get(status, status)
         tag = sim_tag_by_slot.get(kind_lc) or {}
+        raw_score = sim_score_by_slot.get(kind_lc)
+        slot_score = (
+            int(round(raw_score))
+            if isinstance(raw_score, (int, float)) and raw_score > 0
+            else blind_target(sim.get("round", 1), sim.get("ante", 1), kind_lc)
+        )
         # Boss slots never carry a tag in vanilla Balatro, matching the real
         # client's convention of empty strings rather than nulls.
         blinds_out[kind_lc] = {
             "status": real_status,
-            "score": blind_target(sim.get("round", 1), sim.get("ante", 1), kind_lc),
-            "name": {"small": "Small Blind", "big": "Big Blind", "boss": sim.get("blind_name", "Boss")}[kind_lc],
+            "score": slot_score,
+            "name": {"small": "Small Blind", "big": "Big Blind", "boss": boss_name}[kind_lc],
             "type": kind_lc.upper(),
             "effect": sim.get("boss_effect", "") if kind_lc == "boss" else "",
             "tag_name": tag.get("name", ""),
@@ -174,10 +186,31 @@ def to_real_shape(
 
     plays_left = sim.get("plays", 0) or 0
     discards_left = sim.get("discards", 0) or 0
-    # engine doesn't expose plays/discards used directly; infer from base 4/4:
-    plays_base, discards_base = 4, 4
-    hands_played = max(0, plays_base - plays_left)
-    discards_used = max(0, discards_base - discards_left)
+    if "hands_played_this_round" in sim:
+        hands_played = int(sim.get("hands_played_this_round") or 0)
+    else:
+        hands_played = max(0, 4 - plays_left)
+    if "discards_used_this_round" in sim:
+        discards_used = int(sim.get("discards_used_this_round") or 0)
+    else:
+        discards_used = max(0, 4 - discards_left)
+
+    vouchers_list = sim.get("shop_vouchers")
+    if vouchers_list is None:
+        vouchers_list = [sim.get("shop_voucher")] if sim.get("shop_voucher") else []
+    shop_cards_list = sim.get("shop_cards")
+    if shop_cards_list is None:
+        shop_cards_list = (sim.get("shop_jokers") or []) + (sim.get("shop_consumables") or [])
+    if sim.get("open_pack"):
+        packs_cards = [sim.get("open_pack")]
+    else:
+        packs_cards = list(sim.get("shop_packs") or [])
+
+    hand_limit = int(sim.get("hand_size") or 8)
+    joker_limit = int(sim.get("joker_slot_limit") or 5)
+    shop_limit = max(2, len(shop_cards_list)) if "v_overstock_norm" not in (sim.get("owned_vouchers") or []) else (
+        4 if "v_overstock_plus" in (sim.get("owned_vouchers") or []) else 3
+    )
 
     return {
         "state": sim.get("lua_state") or SIM_STAGE_TO_LUA_STATE.get(sim.get("stage", ""), "?"),
@@ -199,13 +232,13 @@ def to_real_shape(
         "hand": {
             "cards": hand_cards_out,
             "count": len(available),
-            "limit": 8,                             # sim hardcodes; not in snapshot
+            "limit": hand_limit,
             "highlighted_limit": 5,
         },
         "jokers": {
             "cards": sim.get("jokers") or [],
             "count": len(sim.get("jokers") or []),
-            "limit": 5,
+            "limit": joker_limit,
             "highlighted_limit": 1,
         },
         "consumables": {
@@ -217,18 +250,15 @@ def to_real_shape(
         "blinds": blinds_out,
         "used_vouchers": sim.get("owned_vouchers") or [],
         "vouchers": {
-            "cards": [sim.get("shop_voucher")] if sim.get("shop_voucher") else [],
-            "count": 1 if sim.get("shop_voucher") else 0,
-            "limit": 1,
+            "cards": vouchers_list,
+            "count": len(vouchers_list),
+            "limit": max(1, len(vouchers_list)),
             "highlighted_limit": 1,
         },
         "shop": {
-            # real client uses a single `shop.cards` list mixing jokers and
-            # consumables; sim keeps them segregated. We unify here so the
-            # diff can compare apples-to-apples.
-            "cards": (sim.get("shop_jokers") or []) + (sim.get("shop_consumables") or []),
-            "count": len(sim.get("shop_jokers") or []) + len(sim.get("shop_consumables") or []),
-            "limit": 2,
+            "cards": shop_cards_list,
+            "count": len(shop_cards_list),
+            "limit": shop_limit,
             "highlighted_limit": 1,
         },
         "cards": {
@@ -242,8 +272,8 @@ def to_real_shape(
             "highlighted_limit": sim.get("play_card_limit"),
         },
         "packs": {
-            "cards": [sim.get("open_pack")] if sim.get("open_pack") else [],
-            "count": 1 if sim.get("open_pack") else 0,
+            "cards": packs_cards,
+            "count": len(packs_cards),
             # Shop pack slot capacity. Populated in all phases (SHOP and
             # pack-open) to match BalatroBot's gamestate shape. Vanilla
             # values: limit=2, highlighted_limit=1.

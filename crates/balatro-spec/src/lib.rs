@@ -134,8 +134,18 @@ pub struct ConsumableSpec {
     pub set: String,
     pub order: i32,
     pub cost: i32,
+    #[serde(default = "default_true")]
+    pub unlocked: bool,
+    #[serde(default)]
+    pub softlock: bool,
+    #[serde(default)]
+    pub effect: Option<String>,
     pub config: BTreeMap<String, serde_json::Value>,
     pub sprite: Option<SpriteRef>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -160,6 +170,12 @@ pub struct JokerSpec {
     pub blueprint_compat: bool,
     pub perishable_compat: bool,
     pub eternal_compat: bool,
+    #[serde(default)]
+    pub enhancement_gate: Option<String>,
+    #[serde(default)]
+    pub no_pool_flag: Option<String>,
+    #[serde(default)]
+    pub yes_pool_flag: Option<String>,
     pub sprite: Option<SpriteRef>,
 }
 
@@ -167,9 +183,29 @@ pub struct JokerSpec {
 pub struct VoucherSpec {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub order: i32,
     pub cost: i32,
+    #[serde(default = "default_true")]
+    pub unlocked: bool,
+    #[serde(default)]
+    pub requires: Vec<String>,
     pub effect_key: String,
     pub description: String,
+    #[serde(default)]
+    pub config: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BoosterSpec {
+    pub id: String,
+    pub name: String,
+    pub order: i32,
+    pub kind: String,
+    pub weight: f64,
+    pub cost: i32,
+    pub extra: usize,
+    pub choose: u32,
 }
 
 /// Skip-blind tag metadata. Mirrors the vanilla Balatro `G.P_TAGS` entries
@@ -184,6 +220,12 @@ pub struct VoucherSpec {
 pub struct TagSpec {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub order: i32,
+    #[serde(default)]
+    pub min_ante: Option<i32>,
+    #[serde(default)]
+    pub requires: Option<String>,
     pub effect_key: String,
     pub description: String,
 }
@@ -209,8 +251,10 @@ pub struct RulesetBundle {
     pub shop_weights: ShopWeights,
     #[serde(default)]
     pub vouchers: Vec<VoucherSpec>,
+    #[serde(default)]
+    pub boosters: Vec<BoosterSpec>,
     /// Skip-blind tag catalog. Optional on disk; engines fall back to a
-    /// hand-written default pool (22 vanilla tags) when absent so existing
+    /// hand-written default pool (24 vanilla tags) when absent so existing
     /// bundle JSONs keep working.
     #[serde(default)]
     pub tags: Vec<TagSpec>,
