@@ -92,21 +92,24 @@ impl Engine {
             .take(5)
             .collect();
         chosen_slots.sort_unstable();
-        if chosen_slots.is_empty() {
-            chosen_slots.push(0);
-        }
-        // Cerulean Bell safety: ensure forced card is included if somehow cleared
-        if !self.state.boss_blind_disabled
+        let cerulean_fpos = if !self.state.boss_blind_disabled
             && self.state.active_boss_effect == Some(crate::types::BossEffect::CeruleanBell)
         {
-            if let Some(fpos) = self.state.available.iter().position(|c| c.forced_selection) {
-                if !chosen_slots.contains(&fpos) {
-                    if chosen_slots.len() >= 5 {
-                        chosen_slots.pop();
-                    }
-                    chosen_slots.push(fpos);
-                    chosen_slots.sort_unstable();
+            self.state.available.iter().position(|c| c.forced_selection)
+        } else {
+            None
+        };
+        if chosen_slots.is_empty() {
+            chosen_slots.push(cerulean_fpos.unwrap_or(0));
+        }
+        // Cerulean Bell safety: ensure forced card is included if somehow cleared
+        if let Some(fpos) = cerulean_fpos {
+            if !chosen_slots.contains(&fpos) {
+                if chosen_slots.len() >= 5 {
+                    chosen_slots.pop();
                 }
+                chosen_slots.push(fpos);
+                chosen_slots.sort_unstable();
             }
         }
 
@@ -139,8 +142,7 @@ impl Engine {
         let hand_key = HAND_KEYS[hand_idx];
         let hand_name = HAND_NAMES[hand_idx];
 
-        // Track played counts (before `debuff_hand` & `before` jokers — matches `evaluate_play` lines 3-7!)
-        self.state.total_hands_played += 1;
+        // Track played counts (before `debuff_hand` & `before` jokers; `total_hands_played` increments AFTER scoring per `state_events.lua:512,523`!)
         self.state.last_hand_played = Some(hand_key.to_string());
         self.record_hand_played(hand_key);
         let (played_total_for_hand, played_this_round_for_hand) = self
@@ -179,6 +181,8 @@ impl Engine {
 
         // Check `Blind:debuff_hand` (Psychic / Eye / Mouth / Arm / Ox)
         let hand_debuffed = self.apply_boss_debuff_hand(played.len(), hand_idx, false, &mut events);
+        // Capture pre-scoring money (post-Tooth & post-Ox, before deferred scoring dollars) for Vagabond.
+        let pre_scoring_money = self.state.money;
 
         let gained_f64: f64;
         let mut glass_shattered_ids: Vec<u32> = Vec::new();
@@ -260,16 +264,20 @@ impl Engine {
                         for &si in &eval.scoring_indices {
                             if played[si].is_face_with_pareidolia(pareidolia, false) {
                                 played[si].enhancement = Some("m_gold".to_string());
+                                played[si].debuffed = self.is_card_debuffed(&played[si]);
                                 changed.push(played[si].card_id);
                             }
                         }
-                        for cid in changed {
+                        for cid in &changed {
                             for mc in self.state.master_deck.iter_mut() {
-                                if mc.card_id == cid {
+                                if mc.card_id == *cid {
                                     mc.enhancement = Some("m_gold".to_string());
                                 }
                             }
                             joker_traces[slot].matched = true;
+                        }
+                        if !changed.is_empty() {
+                            self.refresh_all_card_debuffs();
                         }
                     }
                     "j_vampire" if !is_bp => {
@@ -278,6 +286,7 @@ impl Engine {
                             if played[si].enhancement.is_some() && !played[si].debuffed {
                                 let cid = played[si].card_id;
                                 played[si].enhancement = None;
+                                played[si].debuffed = self.is_card_debuffed(&played[si]);
                                 for mc in self.state.master_deck.iter_mut() {
                                     if mc.card_id == cid {
                                         mc.enhancement = None;
@@ -287,6 +296,7 @@ impl Engine {
                             }
                         }
                         if stripped > 0 {
+                            self.refresh_all_card_debuffs();
                             let xm = self.state.jokers[target]
                                 .runtime_state
                                 .entry("x_mult".into())
@@ -296,7 +306,7 @@ impl Engine {
                         }
                     }
                     "j_todo_list" => {
-                        if self.state.todo_list_target.as_deref() == Some(hand_key) {
+                        if self.todo_target_for_joker(&self.state.jokers[target]) == Some(hand_key) {
                             self.state.money += 4;
                             joker_traces[slot].matched = true;
                         }
@@ -392,6 +402,8 @@ impl Engine {
             let scoring_indices = eval.scoring_indices.clone();
             for &si in &scoring_indices {
                 if played[si].debuffed {
+                    // Vanilla `state_events.lua:655-656`: debuffed scoring card sets `boss_triggered` for Matador!
+                    self.state.boss_triggered = true;
                     events.push(make_event(
                         EventStage::CardScored,
                         "card_debuffed",
@@ -668,9 +680,11 @@ impl Engine {
             for hc in &held_snapshot {
                 let red = usize::from(!hc.debuffed && hc.seal.as_deref() == Some("Red"));
                 let passes = 1 + red + mime_reps;
-                for _ in 0..passes {
+                for pass in 0..passes {
+                    let mut pass_triggered = false;
                     if !hc.debuffed && hc.enhancement.as_deref() == Some("m_steel") {
                         mult *= 1.5;
+                        pass_triggered = true;
                     }
                     let hrid = hc.effective_rank_id();
                     let h_face = hc.is_face_with_pareidolia(pareidolia, false);
@@ -685,15 +699,18 @@ impl Engine {
                         match self.state.jokers[target].joker_id.as_str() {
                             "j_shoot_the_moon" if !hc.debuffed && hrid == 12 => {
                                 mult += 13.0;
+                                pass_triggered = true;
                                 joker_traces[slot].matched = true;
                             }
                             "j_baron" if !hc.debuffed && hrid == 13 => {
                                 mult *= 1.5;
+                                pass_triggered = true;
                                 joker_traces[slot].matched = true;
                             }
                             "j_reserved_parking" if !hc.debuffed && h_face => {
                                 if self.lua_rng.pseudorandom("parking") < probs / 2.0 {
                                     self.state.money += 1;
+                                    pass_triggered = true;
                                     joker_traces[slot].matched = true;
                                 }
                             }
@@ -701,10 +718,15 @@ impl Engine {
                                 if !hc.debuffed && Some(hc.card_id) == raised_fist_card_id =>
                             {
                                 mult += (2 * hc.chip_value()) as f64; // Exact vanilla 2× nominal!
+                                pass_triggered = true;
                                 joker_traces[slot].matched = true;
                             }
                             _ => {}
                         }
+                    }
+                    // Vanilla `state_events.lua`: Mime/Red Seal do not retrigger a held card whose pass 1 produced zero effects.
+                    if pass == 0 && !pass_triggered {
+                        break;
                     }
                 }
             }
@@ -742,14 +764,23 @@ impl Engine {
                         };
                         let scoring_refs: Vec<&CardInstance> =
                             eval.scoring_indices.iter().map(|&i| &played[i]).collect();
+                        let held_refs: Vec<&CardInstance> = self.state.available.iter().collect();
+                        let j_limit = self.effective_joker_slot_limit();
                         let (dc, dm, xm, dd, spawn) = self.compute_joker_main_effect(
                             &target_joker,
                             is_bp,
-                            &eval,
-                            &played,
+                            &self.state.jokers,
+                            j_limit,
+                            smeared,
+                            self.state.discards,
+                            None,
+                            None,
+                            eval.contained_mask,
+                            played.len(),
                             &scoring_refs,
-                            &self.state.available,
+                            &held_refs,
                             self.state.money,
+                            pre_scoring_money,
                             hands_left_after,
                             deck_len,
                             full_deck_len,
@@ -803,12 +834,12 @@ impl Engine {
                     if own_edition.as_deref() == Some("e_polychrome") {
                         mult *= 1.5;
                     }
+                }
 
-                    // 4. `context.other_joker`: Baseball Card gives X1.5 for every Uncommon Joker
-                    if own_rarity == 2 && own_id != "j_baseball" && baseball_count > 0 {
-                        for _ in 0..baseball_count {
-                            mult *= 1.5;
-                        }
+                // 4. `context.other_joker`: Baseball Card gives X1.5 for every Uncommon Joker (even if debuffed!)
+                if own_rarity == 2 && own_id != "j_baseball" && baseball_count > 0 {
+                    for _ in 0..baseball_count {
+                        mult *= 1.5;
                     }
                 }
             }
@@ -848,37 +879,6 @@ impl Engine {
                 format!("Final {chips} chips x {mult} mult = {gained_f64}"),
             ));
 
-            // --- `context.after`: Ice Cream & Seltzer decay ---
-            let mut eaten_sids: Vec<(u32, String)> = Vec::new();
-            for j in self.state.jokers.iter_mut() {
-                if j.debuffed {
-                    continue;
-                }
-                if j.joker_id == "j_ice_cream" {
-                    let c = j.runtime_state.get("chips").copied().unwrap_or(100.0);
-                    if c - 5.0 <= 0.0 {
-                        eaten_sids.push((j.sort_id, "Ice Cream melted".into()));
-                    } else {
-                        j.runtime_state.insert("chips".into(), c - 5.0);
-                    }
-                } else if j.joker_id == "j_selzer" {
-                    let u = j.remaining_uses.unwrap_or(10);
-                    if u <= 1 {
-                        j.remaining_uses = Some(0);
-                        eaten_sids.push((j.sort_id, "Seltzer ran out".into()));
-                    } else {
-                        j.remaining_uses = Some(u - 1);
-                        j.runtime_state.insert("uses".into(), (u - 1) as f64);
-                    }
-                }
-            }
-            for (sid, msg) in eaten_sids {
-                if let Some(pos) = self.state.jokers.iter().position(|j| j.sort_id == sid) {
-                    self.remove_owned_joker(pos);
-                    events.push(make_event(EventStage::EndOfHand, "joker_destroyed", msg));
-                }
-            }
-
             // --- `context.destroying_card`: Sixth Sense (single 6 on first hand of round) ---
             if self.state.hands_played_this_round == 0
                 && played.len() == 1
@@ -913,12 +913,44 @@ impl Engine {
             }
         }
 
+        // --- `context.after`: Ice Cream & Seltzer decay (runs EVEN on debuffed hands!) ---
+        let mut eaten_sids: Vec<(u32, String)> = Vec::new();
+        for j in self.state.jokers.iter_mut() {
+            if j.debuffed {
+                continue;
+            }
+            if j.joker_id == "j_ice_cream" {
+                let c = j.runtime_state.get("chips").copied().unwrap_or(100.0);
+                if c - 5.0 <= 0.0 {
+                    eaten_sids.push((j.sort_id, "Ice Cream melted".into()));
+                } else {
+                    j.runtime_state.insert("chips".into(), c - 5.0);
+                }
+            } else if j.joker_id == "j_selzer" {
+                let u = j.remaining_uses.unwrap_or(10);
+                if u <= 1 {
+                    j.remaining_uses = Some(0);
+                    eaten_sids.push((j.sort_id, "Seltzer ran out".into()));
+                } else {
+                    j.remaining_uses = Some(u - 1);
+                    j.runtime_state.insert("uses".into(), (u - 1) as f64);
+                }
+            }
+        }
+        for (sid, msg) in eaten_sids {
+            if let Some(pos) = self.state.jokers.iter().position(|j| j.sort_id == sid) {
+                self.remove_owned_joker(pos);
+                events.push(make_event(EventStage::EndOfHand, "joker_destroyed", msg));
+            }
+        }
+
         trace.joker_resolution = joker_traces;
 
-        // Apply score & hand counters
+        // Apply score & hand counters (`total_hands_played` incremented AFTER scoring per `state_events.lua:512,523`!)
         self.state.score_f64 += gained_f64;
         self.state.score = f64_to_i32_sat(self.state.score_f64);
         self.state.hands_played_this_round += 1;
+        self.state.total_hands_played += 1;
 
         // Mark all played cards as `played_this_ante = true` (for The Pillar) & move surviving ones to discard pile
         for mut c in played {

@@ -213,6 +213,8 @@ def main() -> int:
     ap.add_argument("--item-emb-dim", type=int, default=32)
     ap.add_argument("--num-heads", type=int, default=4)
     ap.add_argument("--num-attn-layers", type=int, default=2)
+    ap.add_argument("--use-joker-cross-attn", action="store_true")
+    ap.add_argument("--auto-hand-order", type=int, default=1, choices=[0, 1])
 
     # Optional BC warm-start + annealing KL anchor
     ap.add_argument("--bc-updates", type=int, default=0)
@@ -230,6 +232,7 @@ def main() -> int:
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--ent-start", type=float, default=0.018)
     ap.add_argument("--ent-end", type=float, default=0.004)
+    ap.add_argument("--ent-cap", type=float, default=0.0, help="If >0, dampen ent_coef when batch entropy exceeds cap")
     ap.add_argument("--ppo-epochs", type=int, default=3)
     ap.add_argument("--minibatch-size", type=int, default=2048)
     ap.add_argument("--max-grad-norm", type=float, default=0.5)
@@ -246,6 +249,8 @@ def main() -> int:
     ap.add_argument("--save-every", type=int, default=25)
     ap.add_argument("--log-every", type=int, default=5)
     ap.add_argument("--resume", type=Path, default=None)
+    ap.add_argument("--resume-weights-only", action="store_true", help="Load model weights & arch from --resume but reset step counter and LR/ent schedule")
+    ap.add_argument("--reset-best", action="store_true", help="Reset best_dev_wr when resuming")
     ap.add_argument("--device", type=str, default="auto")
     ap.add_argument("--seed", type=int, default=42)
     args = ap.parse_args()
@@ -272,6 +277,7 @@ def main() -> int:
         auto_reset=True,
     )
     env.set_rewards(win_reward=args.win_reward, loss_reward=args.loss_reward)
+    env.set_auto_hand_order(bool(args.auto_hand_order))
 
     model_cfg = {
         "state_dim": env.state_dim,
@@ -281,10 +287,17 @@ def main() -> int:
         "item_emb_dim": args.item_emb_dim,
         "num_heads": args.num_heads,
         "num_attn_layers": args.num_attn_layers,
+        "use_joker_cross_attn": bool(args.use_joker_cross_attn),
     }
+    resumed_ck = None
+    if args.resume and args.resume.exists():
+        resumed_ck = torch.load(args.resume, map_location=device, weights_only=False)
+        if "model_cfg" in resumed_ck:
+            model_cfg = dict(resumed_ck["model_cfg"])
     model = BalatroActorCritic(**model_cfg).to(device)
     print(
         f"device={device} bf16={use_bf16} params={model.param_count():,} "
+        f"cross_attn={model_cfg.get('use_joker_cross_attn', False)} drag={args.auto_hand_order} "
         f"envs={args.num_envs} threads={args.threads} rollout={args.rollout_len} "
         f"batch={args.num_envs * args.rollout_len:,}",
         flush=True,
@@ -293,19 +306,34 @@ def main() -> int:
     start_step = 0
     best_dev_wr = -1.0
     best_dev_ante = -1.0
-    if args.resume and args.resume.exists():
-        ck = torch.load(args.resume, map_location=device, weights_only=False)
-        model.load_state_dict(ck["model"])
-        start_step = int(ck.get("meta", {}).get("global_step", 0))
-        best_dev_wr = float(ck.get("meta", {}).get("best_dev_wr", -1.0))
-        best_dev_ante = float(ck.get("meta", {}).get("best_dev_ante", -1.0))
-        print(f"Resumed from {args.resume} at global_step={start_step:,}, best_dev_wr={best_dev_wr:.4f}")
+    if resumed_ck is not None:
+        model.load_state_dict(resumed_ck["model"])
+        if not args.resume_weights_only:
+            start_step = int(resumed_ck.get("meta", {}).get("global_step", 0))
+        if not args.reset_best:
+            best_dev_wr = float(resumed_ck.get("meta", {}).get("best_dev_wr", -1.0))
+            best_dev_ante = float(resumed_ck.get("meta", {}).get("best_dev_ante", -1.0))
+        print(
+            f"Resumed from {args.resume} (weights_only={args.resume_weights_only}) "
+            f"at start_step={start_step:,}, best_dev_wr={best_dev_wr:.4f}",
+            flush=True,
+        )
+        # Seed best.pt in new out_dir when starting Stage-2 polish so best.pt always exists
+        if args.resume_weights_only and not (args.out_dir / "best.pt").exists():
+            tmp_opt = torch.optim.AdamW(model.parameters(), lr=args.lr)
+            save_ckpt(
+                args.out_dir / "best.pt",
+                model,
+                tmp_opt,
+                model_cfg,
+                {"global_step": 0, "best_dev_wr": best_dev_wr, "best_dev_ante": best_dev_ante, "from": str(args.resume)},
+            )
 
     log_f = open(args.out_dir / "metrics.jsonl", "a", encoding="utf-8")
 
     # Optional BC warm-start (uses disjoint seeds starting at 500_000 so PPO sees fresh seeds!)
     ref_model: BalatroActorCritic | None = None
-    if args.bc_updates > 0 and start_step == 0:
+    if args.bc_updates > 0 and resumed_ck is None:
         bc_env = BalatroVecEnv(
             num_envs=args.num_envs,
             num_threads=args.threads,
@@ -315,6 +343,7 @@ def main() -> int:
             auto_reset=True,
         )
         bc_env.set_rewards(win_reward=args.win_reward, loss_reward=args.loss_reward)
+        bc_env.set_auto_hand_order(bool(args.auto_hand_order))
         try:
             run_bc_warmstart(model, bc_env, device, args, log_f)
         finally:
@@ -336,6 +365,7 @@ def main() -> int:
                 stake=args.stake,
                 greedy=True,
                 use_bf16=use_bf16,
+                auto_hand_order=bool(args.auto_hand_order),
             )
             print(
                 f"[BC-EVAL] dev-{args.dev_seeds} greedy wr={ev['win_rate']:.4f} "
@@ -393,6 +423,7 @@ def main() -> int:
     recent_truncs: deque[float] = deque(maxlen=512)
     global_step = start_step
     t_start = time.perf_counter()
+    last_entropy = 0.0
 
     print(f"=== PPO Training: {num_updates} updates (target {args.total_steps:,} steps, cap {args.max_minutes:.0f}m) ===", flush=True)
     try:
@@ -403,6 +434,9 @@ def main() -> int:
             for pg in optimizer.param_groups:
                 pg["lr"] = lr_now
             ent_coef = args.ent_start + (args.ent_end - args.ent_start) * frac
+            if args.ent_cap > 0.0 and last_entropy > args.ent_cap:
+                overshoot = (last_entropy - args.ent_cap) / max(0.05, args.ent_cap)
+                ent_coef = ent_coef * max(0.05, math.exp(-3.0 * overshoot))
             kl_coef = (
                 args.bc_kl_coef * max(0.0, 1.0 - frac / max(1e-4, args.bc_kl_decay_frac))
                 if ref_model is not None
@@ -541,6 +575,7 @@ def main() -> int:
                     n_mb += 1
 
             opt_s = time.perf_counter() - t_opt
+            last_entropy = ent_l / max(1, n_mb)
             elapsed_m = (time.perf_counter() - t_start) / 60.0
             sps = batch_steps / max(1e-6, roll_s + opt_s)
 
@@ -564,6 +599,7 @@ def main() -> int:
                     "clip_frac": round(clip_f / n_mb, 4),
                     "bc_kl": round(bc_kl_l / n_mb, 4),
                     "lr": round(lr_now, 7),
+                    "ent_coef": round(ent_coef, 6),
                     "sps": round(sps, 1),
                     "roll_s": round(roll_s, 2),
                     "opt_s": round(opt_s, 2),
@@ -661,6 +697,7 @@ def main() -> int:
             stake=args.stake,
             greedy=True,
             use_bf16=use_bf16,
+            auto_hand_order=bool(args.auto_hand_order),
         )
         test_s = evaluate_policy(
             model,
@@ -673,18 +710,44 @@ def main() -> int:
             greedy=False,
             temperature=1.0,
             use_bf16=use_bf16,
+            auto_hand_order=bool(args.auto_hand_order),
         )
-        summary = {"best_ckpt": str(best_path), "meta": ck.get("meta", {}), "greedy": test_g, "sampled": test_s}
+        test_nodrag = evaluate_policy(
+            model,
+            device,
+            num_seeds=args.test_seeds,
+            seed_offset=args.test_seed_offset,
+            num_threads=args.threads,
+            deck=args.deck,
+            stake=args.stake,
+            greedy=True,
+            use_bf16=use_bf16,
+            auto_hand_order=False,
+        )
+        summary = {
+            "best_ckpt": str(best_path),
+            "meta": ck.get("meta", {}),
+            "greedy": test_g,
+            "sampled": test_s,
+            "greedy_no_drag": test_nodrag,
+        }
         (args.out_dir / "test_report.json").write_text(json.dumps(summary, indent=2))
         print(
             f"=== FINAL TEST-{args.test_seeds} ({best_path.name}) ===\n"
-            f"  GREEDY : wr={test_g['win_rate']:.4f} ({test_g['wins']}/{args.test_seeds}, 95% CI {test_g['ci95']}) "
+            f"  GREEDY (drag=1): wr={test_g['win_rate']:.4f} ({test_g['wins']}/{args.test_seeds}, 95% CI {test_g['ci95']}) "
             f"mean_ante={test_g['mean_ante']:.2f} loss_by_ante={test_g['loss_by_ante']}\n"
-            f"  SAMPLED: wr={test_s['win_rate']:.4f} ({test_s['wins']}/{args.test_seeds}, 95% CI {test_s['ci95']}) "
-            f"mean_ante={test_s['mean_ante']:.2f}",
+            f"  SAMPLED(drag=1): wr={test_s['win_rate']:.4f} ({test_s['wins']}/{args.test_seeds}, 95% CI {test_s['ci95']}) "
+            f"mean_ante={test_s['mean_ante']:.2f}\n"
+            f"  GREEDY (drag=0): wr={test_nodrag['win_rate']:.4f} ({test_nodrag['wins']}/{args.test_seeds}, 95% CI {test_nodrag['ci95']}) "
+            f"mean_ante={test_nodrag['mean_ante']:.2f}",
             flush=True,
         )
-        log_f.write(json.dumps({"phase": "final_test", "greedy": test_g, "sampled": test_s}) + "\n")
+        log_f.write(
+            json.dumps(
+                {"phase": "final_test", "greedy": test_g, "sampled": test_s, "greedy_no_drag": test_nodrag}
+            )
+            + "\n"
+        )
 
     log_f.close()
     return 0

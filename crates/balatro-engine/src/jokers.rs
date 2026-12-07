@@ -4,13 +4,13 @@
 //!
 //! Includes cycle-safe `Blueprint` / `Brainstorm` resolution respecting `blueprint_compat`.
 
-use crate::hand_eval::{evaluate_hand, HandEvalResult};
+use crate::hand_eval::evaluate_hand;
 use crate::pools::{
     make_consumable_instance, poll_consumable_key, poll_joker_key, random_playing_card_front,
 };
 use crate::types::{
     hand_key_to_idx, hand_type_to_key, make_event, CardInstance, Event, EventStage, JokerInstance,
-    Rank, Suit, TransitionTrace, HAND_KEYS, HAND_NAMES,
+    Phase, Rank, Suit, TransitionTrace, HAND_KEYS, HAND_NAMES,
 };
 use crate::Engine;
 
@@ -32,6 +32,9 @@ pub fn resolve_copy_target(
     let max_hops = jokers.len() + 1;
     for _ in 0..max_hops {
         let j = jokers.get(cur)?;
+        if j.debuffed {
+            return None;
+        }
         match j.joker_id.as_str() {
             "j_blueprint" => {
                 let next = cur + 1;
@@ -99,6 +102,78 @@ impl Engine {
         -(self.count_active_joker("j_credit_card") as i32) * 20
     }
 
+    /// Toggle a Joker's `debuffed` flag while keeping passive `add_to_deck`/`remove_from_deck` balanced.
+    pub(crate) fn set_joker_debuffed(&mut self, idx: usize, debuffed: bool) {
+        let Some(cur) = self.state.jokers.get(idx).map(|j| j.debuffed) else {
+            return;
+        };
+        if cur == debuffed {
+            return;
+        }
+        self.state.jokers[idx].debuffed = debuffed;
+        let snap = self.state.jokers[idx].clone();
+        if debuffed {
+            self.apply_joker_remove_from_deck(&snap);
+        } else {
+            self.apply_joker_add_to_deck(&snap);
+        }
+    }
+
+    /// Roll a visible poker hand index for `To Do List` (`card.lua:311-323`).
+    pub(crate) fn roll_todo_hand_idx(&mut self, exclude_idx: Option<usize>) -> usize {
+        let mut cands: Vec<String> = self
+            .state
+            .hand_stats
+            .iter()
+            .filter(|(_, st)| st.visible)
+            .map(|(nm, _)| nm.clone())
+            .collect();
+        cands.sort_unstable();
+        if let Some(ex) = exclude_idx {
+            let ex_key = HAND_KEYS[ex.min(HAND_KEYS.len() - 1)];
+            let filtered: Vec<&str> = cands
+                .iter()
+                .map(|s| s.as_str())
+                .filter(|&nm| hand_type_to_key(nm) != ex_key)
+                .collect();
+            if !filtered.is_empty() {
+                let pick = self.lua_rng.pick_sorted_key(&filtered, "to_do");
+                return hand_key_to_idx(hand_type_to_key(pick));
+            }
+        }
+        let refs: Vec<&str> = cands.iter().map(|s| s.as_str()).collect();
+        if refs.is_empty() {
+            return 0;
+        }
+        let pick = self.lua_rng.pick_sorted_key(&refs, "to_do");
+        hand_key_to_idx(hand_type_to_key(pick))
+    }
+
+    /// Mirror the first owned `To Do List`'s target hand into `state.todo_list_target`.
+    pub(crate) fn sync_todo_list_target(&mut self) {
+        if let Some(j) = self
+            .state
+            .jokers
+            .iter()
+            .find(|j| j.joker_id == "j_todo_list")
+        {
+            if let Some(&idx) = j.runtime_state.get("todo_hand_idx") {
+                let i = (idx as usize).min(HAND_KEYS.len() - 1);
+                self.state.todo_list_target = Some(HAND_KEYS[i].to_string());
+            }
+        }
+    }
+
+    /// Resolve a specific `To Do List` joker instance's target hand key.
+    #[inline]
+    pub(crate) fn todo_target_for_joker<'a>(&'a self, j: &JokerInstance) -> Option<&'a str> {
+        if let Some(&idx) = j.runtime_state.get("todo_hand_idx") {
+            HAND_KEYS.get(idx as usize).copied()
+        } else {
+            self.state.todo_list_target.as_deref()
+        }
+    }
+
     /// Apply passive `Card:add_to_deck` effects when a Joker enters `state.jokers`.
     pub(crate) fn apply_joker_add_to_deck(&mut self, j: &JokerInstance) {
         match j.joker_id.as_str() {
@@ -115,7 +190,6 @@ impl Engine {
             "j_troubadour" => {
                 self.state.hand_size = self.state.hand_size.saturating_add(2);
                 self.state.base_plays = (self.state.base_plays - 1).max(1);
-                self.state.plays = (self.state.plays - 1).max(1);
             }
             "j_stuntman" => {
                 self.state.hand_size = self.state.hand_size.saturating_sub(2).max(1);
@@ -129,6 +203,15 @@ impl Engine {
                 self.recalculate_reroll_cost();
             }
             "j_astronomer" => self.refresh_all_shop_costs(),
+            "j_chicot" => {
+                if self.state.phase == Phase::Blind
+                    && self.state.active_boss_effect.is_some()
+                    && !self.state.boss_blind_disabled
+                {
+                    let mut ev = Vec::new();
+                    self.disable_active_boss(&mut ev);
+                }
+            }
             _ => {}
         }
     }
@@ -149,7 +232,6 @@ impl Engine {
             "j_troubadour" => {
                 self.state.hand_size = self.state.hand_size.saturating_sub(2).max(1);
                 self.state.base_plays += 1;
-                self.state.plays += 1;
             }
             "j_stuntman" => {
                 self.state.hand_size = self.state.hand_size.saturating_add(2);
@@ -196,9 +278,10 @@ impl Engine {
                         .or_insert(1.0);
                     *xm += 0.5;
                     let new_xm = *xm;
-                    let destructible: Vec<usize> = (0..self.state.jokers.len())
+                    let mut destructible: Vec<usize> = (0..self.state.jokers.len())
                         .filter(|&i| i != target && !self.state.jokers[i].eternal)
                         .collect();
+                    destructible.sort_by_key(|&i| self.state.jokers[i].sort_id);
                     if !destructible.is_empty() {
                         let pick = self.lua_rng.pick_array_index(destructible.len(), "madness");
                         let rem = self.remove_owned_joker(destructible[pick]);
@@ -434,17 +517,21 @@ impl Engine {
         }
     }
 
-    /// `context.selling_self` (`Luchador`, `Diet Cola`, `Invisible Joker`).
+    /// `context.selling_self` (`Luchador`, `Diet Cola`, `Invisible Joker`,
+    /// plus `Blueprint`/`Brainstorm` copying `Luchador` or `Diet Cola`).
     pub(crate) fn trigger_joker_selling_self(
         &mut self,
         sold: &JokerInstance,
+        copied_target_id: Option<&str>,
         events: &mut Vec<Event>,
         trace: &mut TransitionTrace,
     ) {
         if sold.debuffed {
             return;
         }
-        match sold.joker_id.as_str() {
+        let eff_id = copied_target_id.unwrap_or(sold.joker_id.as_str());
+        let is_bp_copy = copied_target_id.is_some();
+        match eff_id {
             "j_luchador" => {
                 if self.state.active_boss_effect.is_some() && !self.state.boss_blind_disabled {
                     self.disable_active_boss(events);
@@ -453,33 +540,42 @@ impl Engine {
             "j_diet_cola" => {
                 self.add_tag("tag_double", None, events, trace);
             }
-            "j_invisible" => {
+            "j_invisible" if !is_bp_copy => {
                 let rounds = sold
                     .runtime_state
                     .get("invis_rounds")
                     .copied()
                     .unwrap_or(0.0) as i32;
-                if rounds >= 2 && !self.state.jokers.is_empty() {
-                    if self.state.jokers.len() < self.effective_joker_slot_limit() {
-                        let pick = self
-                            .lua_rng
-                            .pick_array_index(self.state.jokers.len(), "invisible");
-                        let mut copy = self.state.jokers[pick].clone();
-                        if copy.edition.as_deref() == Some("e_negative") {
-                            copy.edition = None;
-                        }
-                        if copy.joker_id == "j_invisible" {
-                            copy.runtime_state.insert("invis_rounds".into(), 0.0);
-                        }
-                        copy.sort_id = self.alloc_sort_id();
-                        let nm = copy.name.clone();
-                        self.push_owned_joker(copy);
-                        events.push(make_event(
-                            EventStage::Shop,
-                            "joker_duplicated",
-                            format!("Invisible Joker duplicated {nm}"),
-                        ));
+                let was_negative = sold.edition.as_deref() == Some("e_negative");
+                let has_room = if was_negative {
+                    self.state.jokers.len() <= self.effective_joker_slot_limit()
+                } else {
+                    self.state.jokers.len() < self.effective_joker_slot_limit()
+                };
+                if rounds >= 2 && !self.state.jokers.is_empty() && has_room {
+                    let mut idxs: Vec<usize> = (0..self.state.jokers.len()).collect();
+                    idxs.sort_by_key(|&i| self.state.jokers[i].sort_id);
+                    let pick = idxs[self.lua_rng.pick_array_index(idxs.len(), "invisible")];
+                    let mut copy = self.state.jokers[pick].clone();
+                    let stripped_neg = copy.edition.as_deref() == Some("e_negative");
+                    if stripped_neg {
+                        copy.edition = None;
                     }
+                    if copy.joker_id == "j_invisible" {
+                        copy.runtime_state.insert("invis_rounds".into(), 0.0);
+                    }
+                    copy.sort_id = self.alloc_sort_id();
+                    let nm = copy.name.clone();
+                    self.push_owned_joker(copy);
+                    if stripped_neg {
+                        let last = self.state.jokers.len() - 1;
+                        self.refresh_joker_cost(last);
+                    }
+                    events.push(make_event(
+                        EventStage::Shop,
+                        "joker_duplicated",
+                        format!("Invisible Joker duplicated {nm}"),
+                    ));
                 }
             }
             _ => {}
@@ -500,14 +596,16 @@ impl Engine {
             };
             if self.state.jokers[target].joker_id == "j_perkeo" && !self.state.consumables.is_empty()
             {
-                let pick = self
-                    .lua_rng
-                    .pick_array_index(self.state.consumables.len(), "perkeo");
+                let mut idxs: Vec<usize> = (0..self.state.consumables.len()).collect();
+                idxs.sort_by_key(|&i| self.state.consumables[i].sort_id);
+                let pick = idxs[self.lua_rng.pick_array_index(idxs.len(), "perkeo")];
                 let mut copy = self.state.consumables[pick].clone();
                 copy.edition = Some("e_negative".to_string());
                 copy.sort_id = self.alloc_sort_id();
                 let nm = copy.name.clone();
                 self.push_owned_consumable(copy);
+                let last = self.state.consumables.len() - 1;
+                self.refresh_consumable_cost(last);
                 events.push(make_event(
                     EventStage::Shop,
                     "joker_ending_shop",
@@ -595,7 +693,7 @@ impl Engine {
         let pareidolia = self.has_active_joker("j_pareidolia");
         let castle_suit = self.state.castle_suit;
         let mail_rank = self.state.mail_rank;
-        let is_first_discard = !from_hook && self.state.discards_used_this_round == 0;
+        let is_first_discard = self.state.discards_used_this_round == 0;
         let mut ramen_eaten: Vec<u32> = Vec::new();
 
         for (ci, card) in discarded.iter().enumerate() {
@@ -711,17 +809,19 @@ impl Engine {
         permanently_removed
     }
 
-    /// `context.end_of_round` joker effects (decay, growth, extinction, perishable tick)
-    /// + `calculate_dollar_bonus` payouts + held-in-hand Gold Cards & Blue Seals.
+    /// `context.end_of_round` joker effects (decay, growth, extinction, perishable tick, rental)
+    /// + held-in-hand Gold Cards & Blue Seals + `calculate_dollar_bonus` payouts.
+    /// Returns `(pre_interest_dollars, cashout_joker_dollars)` (`state_events.lua:108-109, 221-222, 1191-1202`).
     pub(crate) fn trigger_end_of_round_effects(
         &mut self,
         cleared_boss: bool,
         events: &mut Vec<Event>,
         trace: &mut TransitionTrace,
-    ) -> i32 {
+    ) -> (i32, i32) {
+        let mut pre_interest_dollars = 0_i32;
         let mut joker_dollars = 0_i32;
 
-        // 1. Held-in-hand end-of-round: Gold Cards (+$3) & Blue Seals (Planet of last played hand)
+        // 1. Held-in-hand end-of-round: Gold Cards (+$3 applied BEFORE interest!) & Blue Seals
         // Retriggered by Red Seal and Mime (including Blueprint/Brainstorm copying Mime!).
         let mime_count = self.count_effective_joker("j_mime");
         let last_hand_key = self.state.last_hand_played.clone();
@@ -739,7 +839,7 @@ impl Engine {
             let passes = 1 + red + mime_count;
             for _ in 0..passes {
                 if has_gold {
-                    joker_dollars += 3;
+                    pre_interest_dollars += 3;
                 }
                 if has_blue
                     && self.state.consumables.len() < self.effective_consumable_slot_limit()
@@ -776,7 +876,147 @@ impl Engine {
             }
         }
 
-        // 2. Joker end_of_round payouts (`calculate_dollar_bonus`) + Rental -$3 deduction
+        // 2. Joker `end_of_round` mutations + Rental (-$3 BEFORE interest!) + Perishable tick
+        //    (runs BEFORE `calculate_dollar_bonus` so Rocket +$2 applies & expiring Perishable is debuffed!)
+        let probs = self.probabilities_normal();
+        let mut to_remove_sids: Vec<(u32, String)> = Vec::new();
+        let mut gift_card_triggers = 0_i32;
+
+        for i in 0..self.state.jokers.len() {
+            if !self.state.jokers[i].debuffed {
+                let jid = self.state.jokers[i].joker_id.clone();
+                let sid = self.state.jokers[i].sort_id;
+                match jid.as_str() {
+                    "j_campfire" if cleared_boss => {
+                        self.state.jokers[i]
+                            .runtime_state
+                            .insert("x_mult".into(), 1.0);
+                    }
+                    "j_rocket" if cleared_boss => {
+                        let d = self.state.jokers[i]
+                            .runtime_state
+                            .entry("dollars".into())
+                            .or_insert(1.0);
+                        *d += 2.0;
+                    }
+                    "j_turtle_bean" => {
+                        let cur = self.state.jokers[i]
+                            .runtime_state
+                            .get("h_size")
+                            .copied()
+                            .unwrap_or(5.0);
+                        if cur - 1.0 <= 0.0 {
+                            to_remove_sids.push((sid, "Turtle Bean eaten".into()));
+                        } else {
+                            self.state.jokers[i]
+                                .runtime_state
+                                .insert("h_size".into(), cur - 1.0);
+                            self.state.hand_size = self.state.hand_size.saturating_sub(1).max(1);
+                        }
+                    }
+                    "j_invisible" => {
+                        let r = self.state.jokers[i]
+                            .runtime_state
+                            .entry("invis_rounds".into())
+                            .or_insert(0.0);
+                        *r += 1.0;
+                    }
+                    "j_popcorn" => {
+                        let m = self.state.jokers[i]
+                            .runtime_state
+                            .get("mult")
+                            .copied()
+                            .unwrap_or(20.0);
+                        if m - 4.0 <= 0.0 {
+                            to_remove_sids.push((sid, "Popcorn eaten".into()));
+                        } else {
+                            self.state.jokers[i]
+                                .runtime_state
+                                .insert("mult".into(), m - 4.0);
+                        }
+                    }
+                    "j_todo_list" => {
+                        let cur_idx = self.state.jokers[i]
+                            .runtime_state
+                            .get("todo_hand_idx")
+                            .map(|&v| v as usize);
+                        let next_idx = self.roll_todo_hand_idx(cur_idx);
+                        self.state.jokers[i]
+                            .runtime_state
+                            .insert("todo_hand_idx".into(), next_idx as f64);
+                    }
+                    "j_egg" => {
+                        self.state.jokers[i].extra_sell_value += 3;
+                        self.refresh_joker_cost(i);
+                    }
+                    "j_gift" => {
+                        gift_card_triggers += 1;
+                    }
+                    "j_hit_the_road" => {
+                        self.state.jokers[i]
+                            .runtime_state
+                            .insert("x_mult".into(), 1.0);
+                    }
+                    "j_gros_michel" => {
+                        let r = self.lua_rng.pseudorandom("gros_michel");
+                        trace.add_rng_call("gros_michel", format!("{r:.6}"), vec![]);
+                        if r < probs / 6.0 {
+                            self.state
+                                .pool_flags
+                                .insert("gros_michel_extinct".to_string());
+                            to_remove_sids.push((sid, "Gros Michel extinct!".into()));
+                        }
+                    }
+                    "j_cavendish" => {
+                        let r = self.lua_rng.pseudorandom("cavendish");
+                        trace.add_rng_call("cavendish", format!("{r:.6}"), vec![]);
+                        if r < probs / 1000.0 {
+                            to_remove_sids.push((sid, "Cavendish extinct!".into()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // Rental -$3 ticks BEFORE interest regardless of debuff (`state_events.lua:108`)
+            if self.state.jokers[i].rental {
+                pre_interest_dollars -= 3;
+            }
+            // Perishable countdown ticks even while Crimson Heart debuffs the Joker (`state_events.lua:109`)
+            let expired_now = if let Some(ref mut tally) = self.state.jokers[i].perishable_tally {
+                if *tally > 0 {
+                    *tally -= 1;
+                    *tally == 0
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if expired_now {
+                self.set_joker_debuffed(i, true);
+            }
+        }
+        self.sync_todo_list_target();
+
+        if gift_card_triggers > 0 {
+            for i in 0..self.state.jokers.len() {
+                self.state.jokers[i].extra_sell_value += gift_card_triggers;
+                self.refresh_joker_cost(i);
+            }
+            for i in 0..self.state.consumables.len() {
+                self.state.consumables[i].extra_sell_value += gift_card_triggers;
+                self.refresh_consumable_cost(i);
+            }
+        }
+
+        for (sid, msg) in to_remove_sids {
+            if let Some(pos) = self.state.jokers.iter().position(|j| j.sort_id == sid) {
+                self.remove_owned_joker(pos);
+                events.push(make_event(EventStage::EndOfRound, "joker_destroyed", msg));
+            }
+        }
+
+        // 3. Joker end_of_round payouts (`calculate_dollar_bonus` inside `evaluate_round`)
         let nines = self
             .state
             .master_deck
@@ -784,9 +1024,6 @@ impl Engine {
             .filter(|c| !c.is_stone() && c.rank == Rank::Nine)
             .count() as i32;
         for j in &self.state.jokers {
-            if j.rental {
-                joker_dollars -= 3;
-            }
             if j.debuffed {
                 continue;
             }
@@ -806,151 +1043,7 @@ impl Engine {
             }
         }
 
-        // 3. Joker end_of_round state mutations (not blueprintable!)
-        let probs = self.probabilities_normal();
-        let mut to_remove_sids: Vec<(u32, String)> = Vec::new();
-        let mut gift_card_triggers = 0_i32;
-
-        let visible_hands: Vec<String> = self
-            .state
-            .hand_stats
-            .iter()
-            .filter(|(_, st)| st.visible)
-            .map(|(nm, _)| nm.clone())
-            .collect();
-
-        for i in 0..self.state.jokers.len() {
-            if self.state.jokers[i].debuffed {
-                continue;
-            }
-            let jid = self.state.jokers[i].joker_id.clone();
-            let sid = self.state.jokers[i].sort_id;
-            match jid.as_str() {
-                "j_campfire" if cleared_boss => {
-                    self.state.jokers[i]
-                        .runtime_state
-                        .insert("x_mult".into(), 1.0);
-                }
-                "j_rocket" if cleared_boss => {
-                    let d = self.state.jokers[i]
-                        .runtime_state
-                        .entry("dollars".into())
-                        .or_insert(1.0);
-                    *d += 2.0;
-                }
-                "j_turtle_bean" => {
-                    let cur = self.state.jokers[i]
-                        .runtime_state
-                        .get("h_size")
-                        .copied()
-                        .unwrap_or(5.0);
-                    if cur - 1.0 <= 0.0 {
-                        to_remove_sids.push((sid, "Turtle Bean eaten".into()));
-                    } else {
-                        self.state.jokers[i]
-                            .runtime_state
-                            .insert("h_size".into(), cur - 1.0);
-                        self.state.hand_size = self.state.hand_size.saturating_sub(1).max(1);
-                    }
-                }
-                "j_invisible" => {
-                    let r = self.state.jokers[i]
-                        .runtime_state
-                        .entry("invis_rounds".into())
-                        .or_insert(0.0);
-                    *r += 1.0;
-                }
-                "j_popcorn" => {
-                    let m = self.state.jokers[i]
-                        .runtime_state
-                        .get("mult")
-                        .copied()
-                        .unwrap_or(20.0);
-                    if m - 4.0 <= 0.0 {
-                        to_remove_sids.push((sid, "Popcorn eaten".into()));
-                    } else {
-                        self.state.jokers[i]
-                            .runtime_state
-                            .insert("mult".into(), m - 4.0);
-                    }
-                }
-                "j_todo_list" => {
-                    let cur = self.state.todo_list_target.as_deref().unwrap_or("");
-                    let mut cands: Vec<&str> = visible_hands
-                        .iter()
-                        .map(|s| s.as_str())
-                        .filter(|&nm| hand_type_to_key(nm) != cur)
-                        .collect();
-                    cands.sort_unstable();
-                    if !cands.is_empty() {
-                        let pick = self.lua_rng.pick_sorted_key(&cands, "to_do");
-                        self.state.todo_list_target = Some(hand_type_to_key(pick).to_string());
-                    }
-                }
-                "j_egg" => {
-                    self.state.jokers[i].extra_sell_value += 3;
-                    self.refresh_joker_cost(i);
-                }
-                "j_gift" => {
-                    gift_card_triggers += 1;
-                }
-                "j_hit_the_road" => {
-                    self.state.jokers[i]
-                        .runtime_state
-                        .insert("x_mult".into(), 1.0);
-                }
-                "j_gros_michel" => {
-                    let r = self.lua_rng.pseudorandom("gros_michel");
-                    trace.add_rng_call("gros_michel", format!("{r:.6}"), vec![]);
-                    if r < probs / 6.0 {
-                        self.state
-                            .pool_flags
-                            .insert("gros_michel_extinct".to_string());
-                        to_remove_sids.push((sid, "Gros Michel extinct!".into()));
-                    }
-                }
-                "j_cavendish" => {
-                    let r = self.lua_rng.pseudorandom("cavendish");
-                    trace.add_rng_call("cavendish", format!("{r:.6}"), vec![]);
-                    if r < probs / 1000.0 {
-                        to_remove_sids.push((sid, "Cavendish extinct!".into()));
-                    }
-                }
-                _ => {}
-            }
-            // Perishable sticker countdown (Stake 7+)
-            if let Some(ref mut tally) = self.state.jokers[i].perishable_tally {
-                if *tally > 0 {
-                    *tally -= 1;
-                    if *tally == 0 {
-                        self.state.jokers[i].debuffed = true;
-                    }
-                }
-            }
-        }
-
-        if gift_card_triggers > 0 {
-            for i in 0..self.state.jokers.len() {
-                self.state.jokers[i].extra_sell_value += gift_card_triggers;
-                self.refresh_joker_cost(i);
-            }
-            for c in self.state.consumables.iter_mut() {
-                c.extra_sell_value += gift_card_triggers;
-                c.sell_value += gift_card_triggers;
-            }
-        }
-
-        for (sid, msg) in to_remove_sids {
-            if let Some(pos) = self.state.jokers.iter().position(|j| j.sort_id == sid) {
-                self.remove_owned_joker(pos);
-                events.push(make_event(EventStage::EndOfRound, "joker_destroyed", msg));
-            }
-        }
-
-        // 4. Reset per-round target cards (Idol, Mail-In Rebate, Ancient, Castle)
-        self.reset_per_round_target_cards();
-
-        joker_dollars
+        (pre_interest_dollars, joker_dollars)
     }
 
     pub(crate) fn count_effective_joker(&self, target_id: &str) -> usize {
@@ -991,52 +1084,66 @@ impl Engine {
     }
 
     /// Reset `idol_card`, `mail_card`, `ancient_card`, `castle_card` using exact vanilla RNG keys.
-    pub(crate) fn reset_per_round_target_cards(&mut self) {
+    /// When `initial` is true (at `start_run`), `ancient_suit` draws from all 4 suits.
+    pub(crate) fn reset_per_round_target_cards(&mut self, initial: bool) {
         let ante = self.state.ante;
-        // Idol & Mail & Castle draw from non-Stone cards in master_deck
-        let valid: Vec<(Suit, Rank)> = self
+        // Idol & Mail & Castle draw from non-Stone cards in master_deck (sorted by sort_id)
+        let mut valid_cards: Vec<(u32, Suit, Rank)> = self
             .state
             .master_deck
             .iter()
             .filter(|c| !c.is_stone())
-            .map(|c| (c.suit, c.rank))
+            .map(|c| (c.sort_id, c.suit, c.rank))
             .collect();
-        if !valid.is_empty() {
+        valid_cards.sort_by_key(|x| x.0);
+        if !valid_cards.is_empty() {
             let ik = format!("idol{ante}");
-            let i_idx = self.lua_rng.pick_array_index(valid.len(), &ik);
-            self.state.idol_suit = valid[i_idx].0;
-            self.state.idol_rank = valid[i_idx].1;
+            let i_idx = self.lua_rng.pick_array_index(valid_cards.len(), &ik);
+            self.state.idol_suit = valid_cards[i_idx].1;
+            self.state.idol_rank = valid_cards[i_idx].2;
 
             let mk = format!("mail{ante}");
-            let m_idx = self.lua_rng.pick_array_index(valid.len(), &mk);
-            self.state.mail_rank = valid[m_idx].1;
+            let m_idx = self.lua_rng.pick_array_index(valid_cards.len(), &mk);
+            self.state.mail_rank = valid_cards[m_idx].2;
 
             let ck = format!("cas{ante}");
-            let c_idx = self.lua_rng.pick_array_index(valid.len(), &ck);
-            self.state.castle_suit = valid[c_idx].0;
+            let c_idx = self.lua_rng.pick_array_index(valid_cards.len(), &ck);
+            self.state.castle_suit = valid_cards[c_idx].1;
         }
-        // Ancient Joker switches to one of the other 3 suits
-        let others: Vec<Suit> = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds]
-            .into_iter()
-            .filter(|&s| s != self.state.ancient_suit)
-            .collect();
+        // Ancient Joker switches to one of the other 3 suits (or all 4 at run start)
+        let all_suits = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds];
+        let others: Vec<Suit> = if initial {
+            all_suits.to_vec()
+        } else {
+            all_suits
+                .into_iter()
+                .filter(|&s| s != self.state.ancient_suit)
+                .collect()
+        };
         let ak = format!("anc{ante}");
         let a_idx = self.lua_rng.pick_array_index(others.len(), &ak);
         self.state.ancient_suit = others[a_idx];
     }
 
     /// Pure calculation of a single Joker's `joker_main` effect (`card.lua:3632-4058`).
-    /// Used by BOTH `scoring.rs` (live play) AND `fast_api.rs` (visible-info preview)!
+    /// Used by BOTH `scoring.rs` (live play) AND `fast_api.rs` (visible-info preview & lineup probes)!
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn compute_joker_main_effect(
         &self,
         joker: &JokerInstance,
         is_blueprint: bool,
-        eval: &HandEvalResult,
-        played: &[CardInstance],
+        lineup: &[JokerInstance],
+        joker_limit: usize,
+        smeared: bool,
+        discards_left: i32,
+        stat_override: Option<(f64, f64, f64)>, // (chips, mult, x_mult)
+        deck_tallies: Option<(usize, usize, usize)>, // (stone, steel, enhanced)
+        contained_mask: u16,
+        played_len: usize,
         scoring_cards: &[&CardInstance],
-        held_cards: &[CardInstance],
+        held_cards: &[&CardInstance],
         effective_money: i32,
+        vagabond_money: i32,
         hands_left_after_play: i32,
         deck_len: usize,
         full_deck_len: usize,
@@ -1045,11 +1152,11 @@ impl Engine {
         played_this_round_of_top_hand: i32,
     ) -> (f64, f64, f64, i32, Option<&'static str>) {
         // Returns (chips_add, mult_add, xmult_mul, dollars_add, spawn_consumable_set)
-        let smeared = self.has_active_joker("j_smeared");
+        let contains = |idx: usize| -> bool { (contained_mask & (1_u16 << idx)) != 0 };
         let spec = self.pools.joker_by_id.get(&joker.joker_id);
         let jid = joker.joker_id.as_str();
 
-        // Loyalty Card: every 6th hand (`every=5`, activates when `rem == every`)
+        // Loyalty Card: every 6th hand (`every=5`, activates when `rem == 5`, with `total_hands_played` incremented AFTER scoring!)
         if jid == "j_loyalty_card" {
             let rem = (5 - 1 - (self.state.total_hands_played - joker.hands_played_at_create))
                 .rem_euclid(6);
@@ -1064,7 +1171,7 @@ impl Engine {
             if let Some(ht_name) = sp.config.get("type").and_then(|v| v.as_str()) {
                 if !ht_name.is_empty() {
                     let req_idx = hand_key_to_idx(hand_type_to_key(ht_name));
-                    if eval.contains(req_idx) {
+                    if contains(req_idx) {
                         let xm = sp
                             .config
                             .get("Xmult")
@@ -1092,13 +1199,13 @@ impl Engine {
         match jid {
             "j_joker" => (0.0, 4.0, 1.0, 0, None),
             "j_half" => {
-                if played.len() <= 3 {
+                if played_len <= 3 {
                     (0.0, 20.0, 1.0, 0, None)
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
                 }
             }
-            "j_abstract" => (0.0, (self.state.jokers.len() * 3) as f64, 1.0, 0, None),
+            "j_abstract" => (0.0, (lineup.len() * 3) as f64, 1.0, 0, None),
             "j_acrobat" => {
                 if hands_left_after_play == 0 {
                     (0.0, 0.0, 3.0, 0, None)
@@ -1107,7 +1214,7 @@ impl Engine {
                 }
             }
             "j_mystic_summit" => {
-                if self.state.discards == 0 {
+                if discards_left == 0 {
                     (0.0, 15.0, 1.0, 0, None)
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
@@ -1115,8 +1222,8 @@ impl Engine {
             }
             "j_misprint" => (0.0, misprint_val.unwrap_or(11.5), 1.0, 0, None),
             "j_banner" => {
-                if self.state.discards > 0 {
-                    ((self.state.discards * 30) as f64, 0.0, 1.0, 0, None)
+                if discards_left > 0 {
+                    ((discards_left * 30) as f64, 0.0, 1.0, 0, None)
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
                 }
@@ -1132,13 +1239,17 @@ impl Engine {
             "j_supernova" => (0.0, played_count_of_top_hand.max(0) as f64, 1.0, 0, None),
             "j_ceremonial" | "j_trousers" | "j_ride_the_bus" | "j_flash" | "j_popcorn"
             | "j_green_joker" | "j_red_card" => {
-                let m = joker.runtime_state.get("mult").copied().unwrap_or(0.0);
+                let m = stat_override
+                    .map(|s| s.1)
+                    .unwrap_or_else(|| joker.runtime_state.get("mult").copied().unwrap_or(0.0));
                 (0.0, m.max(0.0), 1.0, 0, None)
             }
             "j_constellation" | "j_madness" | "j_vampire" | "j_hologram" | "j_obelisk"
             | "j_lucky_cat" | "j_campfire" | "j_hit_the_road" | "j_glass" | "j_caino"
             | "j_yorick" | "j_ramen" => {
-                let xm = joker.runtime_state.get("x_mult").copied().unwrap_or(1.0);
+                let xm = stat_override
+                    .map(|s| s.2)
+                    .unwrap_or_else(|| joker.runtime_state.get("x_mult").copied().unwrap_or(1.0));
                 (0.0, 0.0, xm.max(1.0), 0, None)
             }
             "j_throwback" => {
@@ -1146,24 +1257,23 @@ impl Engine {
                 (0.0, 0.0, xm, 0, None)
             }
             "j_vagabond" => {
-                if effective_money <= 4 {
+                if vagabond_money <= 4 {
                     (0.0, 0.0, 1.0, 0, Some("Tarot_vag"))
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
                 }
             }
             "j_superposition" => {
-                let has_ace = scoring_cards
-                    .iter()
-                    .any(|c| !c.debuffed && c.effective_rank_id() == 14);
-                if has_ace && eval.contains(4) {
+                // Vanilla checks `v:get_id() == 14` on scoring hand (includes debuffed Aces).
+                let has_ace = scoring_cards.iter().any(|c| c.effective_rank_id() == 14);
+                if has_ace && contains(4) {
                     (0.0, 0.0, 1.0, 0, Some("Tarot_sup"))
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
                 }
             }
             "j_seance" => {
-                if eval.contains(8) {
+                if contains(8) {
                     (0.0, 0.0, 1.0, 0, Some("Spectral_sea"))
                 } else {
                     (0.0, 0.0, 1.0, 0, None)
@@ -1229,7 +1339,9 @@ impl Engine {
                 }
             }
             "j_wee" | "j_castle" | "j_square" | "j_runner" | "j_ice_cream" => {
-                let ch = joker.runtime_state.get("chips").copied().unwrap_or(0.0);
+                let ch = stat_override
+                    .map(|s| s.0)
+                    .unwrap_or_else(|| joker.runtime_state.get("chips").copied().unwrap_or(0.0));
                 (ch.max(0.0), 0.0, 1.0, 0, None)
             }
             "j_blue_joker" => ((deck_len * 2) as f64, 0.0, 1.0, 0, None),
@@ -1238,21 +1350,23 @@ impl Engine {
                 (0.0, (diff * 4) as f64, 1.0, 0, None)
             }
             "j_stone" => {
-                let tally = self
-                    .state
-                    .master_deck
-                    .iter()
-                    .filter(|c| c.is_stone())
-                    .count();
+                let tally = deck_tallies.map(|t| t.0).unwrap_or_else(|| {
+                    self.state
+                        .master_deck
+                        .iter()
+                        .filter(|c| c.is_stone())
+                        .count()
+                });
                 ((tally * 25) as f64, 0.0, 1.0, 0, None)
             }
             "j_steel_joker" => {
-                let tally = self
-                    .state
-                    .master_deck
-                    .iter()
-                    .filter(|c| c.enhancement.as_deref() == Some("m_steel"))
-                    .count();
+                let tally = deck_tallies.map(|t| t.1).unwrap_or_else(|| {
+                    self.state
+                        .master_deck
+                        .iter()
+                        .filter(|c| c.enhancement.as_deref() == Some("m_steel"))
+                        .count()
+                });
                 (0.0, 0.0, 1.0 + 0.2 * (tally as f64), 0, None)
             }
             "j_bull" => {
@@ -1260,12 +1374,13 @@ impl Engine {
                 (ch, 0.0, 1.0, 0, None)
             }
             "j_drivers_license" => {
-                let enhanced = self
-                    .state
-                    .master_deck
-                    .iter()
-                    .filter(|c| c.enhancement.is_some())
-                    .count();
+                let enhanced = deck_tallies.map(|t| t.2).unwrap_or_else(|| {
+                    self.state
+                        .master_deck
+                        .iter()
+                        .filter(|c| c.enhancement.is_some())
+                        .count()
+                });
                 if enhanced >= 16 {
                     (0.0, 0.0, 3.0, 0, None)
                 } else {
@@ -1284,22 +1399,13 @@ impl Engine {
                 }
             }
             "j_stencil" => {
-                let empty = self
-                    .effective_joker_slot_limit()
-                    .saturating_sub(self.state.jokers.len());
-                let stencils = self
-                    .state
-                    .jokers
-                    .iter()
-                    .filter(|j| j.joker_id == "j_stencil")
-                    .count();
+                let empty = joker_limit.saturating_sub(lineup.len());
+                let stencils = lineup.iter().filter(|j| j.joker_id == "j_stencil").count();
                 let xm = (empty + stencils).max(1) as f64;
                 (0.0, 0.0, xm, 0, None)
             }
             "j_swashbuckler" => {
-                let sum: i32 = self
-                    .state
-                    .jokers
+                let sum: i32 = lineup
                     .iter()
                     .filter(|j| j.sort_id != joker.sort_id || is_blueprint)
                     .map(|j| j.sell_value)

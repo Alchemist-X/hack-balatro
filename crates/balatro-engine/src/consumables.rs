@@ -5,12 +5,12 @@
 //! across the entire run!) as well as the live `state.available` hand.
 
 use crate::pools::{
-    make_consumable_instance, poll_consumable_key, poll_edition, poll_enhancement, poll_joker_key,
+    make_consumable_instance, poll_consumable_key, poll_edition, poll_joker_key,
     random_playing_card_front,
 };
 use crate::types::{
-    hand_type_to_key, make_event, CardInstance, ConsumableInstance, Event, EventStage, Rank, Suit,
-    TransitionTrace,
+    hand_type_to_key, make_event, CardInstance, ConsumableInstance, Event, EventStage, Phase, Rank,
+    Suit, TransitionTrace,
 };
 use crate::Engine;
 
@@ -27,6 +27,86 @@ impl Engine {
         }
     }
 
+    /// Exact port of vanilla `Card:can_use_consumeable` + `Card:check_use` (`card.lua:1523-1588`).
+    /// When `ignore_highlight_count` is true, checks whether a valid target selection *exists* in hand
+    /// (used by macro-action builders before setting `selected_slots`).
+    pub fn can_use_consumable_id(
+        &self,
+        id: &str,
+        set: &str,
+        from_inventory: bool,
+        ignore_highlight_count: bool,
+    ) -> bool {
+        if set == "Planet" || matches!(id, "c_hermit" | "c_temperance" | "c_black_hole") {
+            return true;
+        }
+        let j_limit = self.effective_joker_slot_limit();
+        let c_limit = self.effective_consumable_slot_limit();
+        match id {
+            "c_wheel_of_fortune" | "c_ectoplasm" | "c_hex" => {
+                return self.state.jokers.iter().any(|j| j.edition.is_none());
+            }
+            "c_ankh" => {
+                return !self.state.jokers.is_empty()
+                    && j_limit > 1
+                    && self.state.jokers.len() < j_limit;
+            }
+            "c_emperor" | "c_high_priestess" => {
+                return from_inventory || self.state.consumables.len() < c_limit;
+            }
+            "c_fool" => {
+                return (from_inventory || self.state.consumables.len() < c_limit)
+                    && matches!(self.state.last_tarot_planet.as_deref(), Some(k) if k != "c_fool");
+            }
+            "c_judgement" | "c_soul" | "c_wraith" => {
+                return self.state.jokers.len() < j_limit;
+            }
+            _ => {}
+        }
+        let in_hand = self.state.phase == Phase::Blind || self.state.pack_dealt_hand;
+        if !in_hand {
+            return false;
+        }
+        if id == "c_aura" {
+            if ignore_highlight_count {
+                return self.state.available.iter().any(|c| c.edition.is_none());
+            }
+            let sel: Vec<usize> = self
+                .state
+                .selected_slots
+                .iter()
+                .copied()
+                .filter(|&s| s < self.state.available.len())
+                .collect();
+            return sel.len() == 1 && self.state.available[sel[0]].edition.is_none();
+        }
+        if matches!(
+            id,
+            "c_familiar" | "c_grim" | "c_incantation" | "c_immolate" | "c_sigil" | "c_ouija"
+        ) {
+            return self.state.available.len() > 1;
+        }
+        let (min_t, max_t) = Self::consumable_target_limits(id);
+        if max_t > 0 {
+            if ignore_highlight_count {
+                return self.state.available.len() >= min_t;
+            }
+            let sel_n = self
+                .state
+                .selected_slots
+                .iter()
+                .filter(|&&s| s < self.state.available.len())
+                .count();
+            return sel_n >= min_t && sel_n <= max_t;
+        }
+        false
+    }
+
+    /// Check whether `cons` is legally usable in the current state (`card.lua:1523-1588`).
+    pub fn can_use_consumable(&self, cons: &ConsumableInstance, from_inventory: bool) -> bool {
+        self.can_use_consumable_id(&cons.consumable_id, &cons.set, from_inventory, false)
+    }
+
     /// Execute a consumable card (either from inventory or directly from an open booster pack).
     /// Mutates persistent `master_deck`, updates `last_tarot_planet` for `The Fool`,
     /// increments `tarot_used_count` / `unique_planets_used`, and fires `context.using_consumeable`.
@@ -40,23 +120,6 @@ impl Engine {
         let prev_fool = self.state.last_tarot_planet.clone();
         let id = cons.consumable_id.as_str();
 
-        // Trigger Glass Joker on Hanged Man before cards are removed.
-        if id == "c_hanged_man" {
-            let selected = self.current_selected_cards_clamped(2);
-            let glass_n = selected
-                .iter()
-                .filter(|c| c.enhancement.as_deref() == Some("m_glass"))
-                .count() as f64;
-            if glass_n > 0.0 {
-                for j in self.state.jokers.iter_mut() {
-                    if !j.debuffed && j.joker_id == "j_glass" {
-                        let xm = j.runtime_state.entry("x_mult".into()).or_insert(1.0);
-                        *xm += 0.75 * glass_n;
-                    }
-                }
-            }
-        }
-
         match cons.set.as_str() {
             "Planet" => self.apply_planet_effect(cons, events),
             "Tarot" => self.apply_tarot_effect(cons, prev_fool.as_deref(), events, trace),
@@ -64,13 +127,11 @@ impl Engine {
             _ => return false,
         }
 
-        // Update persistent consumable usage stats
+        // Update persistent consumable usage stats (`c_fool` sets `last_tarot_planet = "c_fool"`, blocking double-Fool!)
         match cons.set.as_str() {
             "Tarot" => {
                 self.state.tarot_used_total += 1;
-                if id != "c_fool" {
-                    self.state.last_tarot_planet = Some(id.to_string());
-                }
+                self.state.last_tarot_planet = Some(id.to_string());
             }
             "Planet" => {
                 self.state.unique_planets_set.insert(id.to_string());
@@ -89,15 +150,6 @@ impl Engine {
 
         self.refresh_all_card_debuffs();
         true
-    }
-
-    fn current_selected_cards_clamped(&self, max_n: usize) -> Vec<CardInstance> {
-        self.state
-            .selected_slots
-            .iter()
-            .filter_map(|&slot| self.state.available.get(slot).cloned())
-            .take(max_n)
-            .collect()
     }
 
     /// Resolve target cards in hand; if none highlighted, fall back to the first `min_n`
@@ -171,22 +223,19 @@ impl Engine {
         self.state.available.retain(|c| !card_ids.contains(&c.card_id));
         self.state.deck.retain(|c| !card_ids.contains(&c.card_id));
         self.state.discarded.retain(|c| !card_ids.contains(&c.card_id));
-        self.state.selected_slots.clear();
+        self.reassert_cerulean_bell_selection();
 
-        // Trigger Canio (+X1 per face card destroyed) & Glass Joker (+X0.75 per shattered glass)
+        // Trigger Canio (+X1 per face card destroyed) & Glass Joker (+X0.75 per ANY destroyed Glass card)
+        let _ = is_glass_shatter;
         let pareidolia = self.has_active_joker("j_pareidolia");
         let faces = removed
             .iter()
             .filter(|c| c.is_face_with_pareidolia(pareidolia, false))
             .count() as f64;
-        let glass_n = if is_glass_shatter {
-            removed
-                .iter()
-                .filter(|c| c.enhancement.as_deref() == Some("m_glass"))
-                .count() as f64
-        } else {
-            0.0
-        };
+        let glass_n = removed
+            .iter()
+            .filter(|c| c.enhancement.as_deref() == Some("m_glass"))
+            .count() as f64;
         for j in self.state.jokers.iter_mut() {
             if j.debuffed {
                 continue;
@@ -225,6 +274,9 @@ impl Engine {
                 self.state.deck.push(c);
             }
         }
+        if to_hand {
+            self.sort_hand();
+        }
         // Trigger Hologram (+X0.25 mult per playing card added!)
         for j in self.state.jokers.iter_mut() {
             if !j.debuffed && j.joker_id == "j_hologram" {
@@ -255,10 +307,14 @@ impl Engine {
     ) {
         let id = cons.consumable_id.as_str();
         let in_pack = self.state.open_pack.is_some();
+        let neg_spawn_bonus = usize::from(cons.edition.as_deref() == Some("e_negative"));
         match id {
             "c_fool" => {
                 if let Some(last_id) = prev_fool {
-                    if self.state.consumables.len() < self.effective_consumable_slot_limit() {
+                    if last_id != "c_fool"
+                        && self.state.consumables.len()
+                            < self.effective_consumable_slot_limit() + neg_spawn_bonus
+                    {
                         if let Some(spec) = self.pools.consumable_by_id.get(last_id).cloned() {
                             let sid = self.alloc_sort_id();
                             let copy = make_consumable_instance(
@@ -336,6 +392,7 @@ impl Engine {
                         c.edition = right.edition.clone();
                         c.seal = right.seal.clone();
                         c.perma_bonus = right.perma_bonus;
+                        c.played_this_ante = right.played_this_ante;
                     });
                     events.push(make_event(
                         EventStage::Shop,
@@ -365,8 +422,9 @@ impl Engine {
             }
             "c_emperor" => {
                 let mut created = 0;
+                let cap = self.effective_consumable_slot_limit() + neg_spawn_bonus;
                 for _ in 0..2 {
-                    if self.state.consumables.len() < self.effective_consumable_slot_limit() {
+                    if self.state.consumables.len() < cap {
                         let q = self.pool_query();
                         let cid = poll_consumable_key(
                             &self.pools,
@@ -400,8 +458,9 @@ impl Engine {
             }
             "c_high_priestess" => {
                 let mut created = 0;
+                let cap = self.effective_consumable_slot_limit() + neg_spawn_bonus;
                 for _ in 0..2 {
-                    if self.state.consumables.len() < self.effective_consumable_slot_limit() {
+                    if self.state.consumables.len() < cap {
                         let q = self.pool_query();
                         let cid = poll_consumable_key(
                             &self.pools,
@@ -457,7 +516,7 @@ impl Engine {
                 }
             }
             "c_wheel_of_fortune" => {
-                let eligible: Vec<usize> = self
+                let mut eligible: Vec<usize> = self
                     .state
                     .jokers
                     .iter()
@@ -465,6 +524,7 @@ impl Engine {
                     .filter(|(_, j)| j.edition.is_none())
                     .map(|(i, _)| i)
                     .collect();
+                eligible.sort_by_key(|&i| self.state.jokers[i].sort_id);
                 if !eligible.is_empty() {
                     let hit = self.lua_rng.pseudorandom("wheel_of_fortune")
                         < self.probabilities_normal() / 4.0;
@@ -572,7 +632,7 @@ impl Engine {
                 }
             }
             "c_sigil" => {
-                let suits = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds];
+                let suits = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
                 let s = suits[self.lua_rng.pick_array_index(4, "sigil")];
                 let ids: Vec<u32> = self.state.available.iter().map(|c| c.card_id).collect();
                 for cid in ids {
@@ -598,7 +658,7 @@ impl Engine {
                 ));
             }
             "c_ectoplasm" => {
-                let eligible: Vec<usize> = self
+                let mut eligible: Vec<usize> = self
                     .state
                     .jokers
                     .iter()
@@ -606,6 +666,7 @@ impl Engine {
                     .filter(|(_, j)| j.edition.is_none())
                     .map(|(i, _)| i)
                     .collect();
+                eligible.sort_by_key(|&i| self.state.jokers[i].sort_id);
                 if !eligible.is_empty() {
                     let pick = self.lua_rng.pick_array_index(eligible.len(), "ectoplasm");
                     let ji = eligible[pick];
@@ -623,15 +684,10 @@ impl Engine {
             }
             "c_immolate" => {
                 let n = 5.min(self.state.available.len());
-                let mut pool: Vec<u32> = self.state.available.iter().map(|c| c.card_id).collect();
-                let mut to_kill = Vec::with_capacity(n);
-                for _ in 0..n {
-                    if pool.is_empty() {
-                        break;
-                    }
-                    let idx = self.lua_rng.pick_array_index(pool.len(), "immolate");
-                    to_kill.push(pool.remove(idx));
-                }
+                let mut temp_hand: Vec<u32> = self.state.available.iter().map(|c| c.card_id).collect();
+                temp_hand.sort_unstable();
+                self.lua_rng.pseudoshuffle(&mut temp_hand, "immolate");
+                let to_kill: Vec<u32> = temp_hand.into_iter().take(n).collect();
                 self.destroy_playing_cards(&to_kill, false, events);
                 self.state.money += 20;
                 events.push(make_event(
@@ -642,11 +698,12 @@ impl Engine {
             }
             "c_ankh" => {
                 if !self.state.jokers.is_empty() {
-                    let pick = self
-                        .lua_rng
-                        .pick_array_index(self.state.jokers.len(), "ankh_choice");
+                    let mut idxs: Vec<usize> = (0..self.state.jokers.len()).collect();
+                    idxs.sort_by_key(|&i| self.state.jokers[i].sort_id);
+                    let pick = idxs[self.lua_rng.pick_array_index(idxs.len(), "ankh_choice")];
                     let mut chosen = self.state.jokers[pick].clone();
-                    if chosen.edition.as_deref() == Some("e_negative") {
+                    let stripped_neg = chosen.edition.as_deref() == Some("e_negative");
+                    if stripped_neg {
                         chosen.edition = None;
                     }
                     chosen.sort_id = self.alloc_sort_id();
@@ -660,6 +717,10 @@ impl Engine {
                     }
                     if self.state.jokers.len() < self.effective_joker_slot_limit() {
                         self.push_owned_joker(chosen);
+                        if stripped_neg {
+                            let last = self.state.jokers.len() - 1;
+                            self.refresh_joker_cost(last);
+                        }
                     }
                     events.push(make_event(
                         EventStage::Shop,
@@ -669,7 +730,7 @@ impl Engine {
                 }
             }
             "c_hex" => {
-                let eligible: Vec<usize> = self
+                let mut eligible: Vec<usize> = self
                     .state
                     .jokers
                     .iter()
@@ -677,6 +738,7 @@ impl Engine {
                     .filter(|(_, j)| j.edition.is_none())
                     .map(|(i, _)| i)
                     .collect();
+                eligible.sort_by_key(|&i| self.state.jokers[i].sort_id);
                 if !eligible.is_empty() {
                     let pick = self.lua_rng.pick_array_index(eligible.len(), "hex");
                     let chosen_idx = eligible[pick];
@@ -835,31 +897,40 @@ impl Engine {
         events: &mut Vec<Event>,
     ) {
         if !self.state.available.is_empty() {
-            let mut pool: Vec<u32> = self.state.available.iter().map(|c| c.card_id).collect();
+            let mut pool: Vec<(u32, u32)> = self
+                .state
+                .available
+                .iter()
+                .map(|c| (c.sort_id, c.card_id))
+                .collect();
+            pool.sort_by_key(|x| x.0);
             let mut kill = Vec::new();
             for _ in 0..destroy_n.min(pool.len()) {
-                let idx = self.lua_rng.pick_array_index(pool.len(), rng_key);
-                kill.push(pool.remove(idx));
+                let idx = self.lua_rng.pick_array_index(pool.len(), "random_destroy");
+                kill.push(pool.remove(idx).1);
             }
             self.destroy_playing_cards(&kill, false, events);
         }
+        // Vanilla `card.lua:1319-1336`: Familiar/Grim/Incantation keys & non-Stone `Enhanced` pool.
+        const NON_STONE_ENH: [&str; 7] = [
+            "m_bonus", "m_mult", "m_wild", "m_glass", "m_steel", "m_gold", "m_lucky",
+        ];
+        let create_key = format!("{rng_key}_create");
         let mut added = Vec::with_capacity(add_n);
         let suits = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
-        for i in 0..add_n {
-            let k = format!("{rng_key}_add_{i}");
+        for _ in 0..add_n {
             let (suit, rank) = match kind {
                 "face" => {
-                    let s = suits[self.lua_rng.pick_array_index(4, &k)];
                     let faces = [Rank::Jack, Rank::Queen, Rank::King];
-                    let r = faces[self.lua_rng.pick_array_index(3, &k)];
+                    let r = faces[self.lua_rng.pick_array_index(3, &create_key)];
+                    let s = suits[self.lua_rng.pick_array_index(4, &create_key)];
                     (s, r)
                 }
                 "ace" => {
-                    let s = suits[self.lua_rng.pick_array_index(4, &k)];
+                    let s = suits[self.lua_rng.pick_array_index(4, &create_key)];
                     (s, Rank::Ace)
                 }
                 "num" => {
-                    let s = suits[self.lua_rng.pick_array_index(4, &k)];
                     let nums = [
                         Rank::Two,
                         Rank::Three,
@@ -871,14 +942,16 @@ impl Engine {
                         Rank::Nine,
                         Rank::Ten,
                     ];
-                    let r = nums[self.lua_rng.pick_array_index(nums.len(), &k)];
+                    let r = nums[self.lua_rng.pick_array_index(nums.len(), &create_key)];
+                    let s = suits[self.lua_rng.pick_array_index(4, &create_key)];
                     (s, r)
                 }
-                _ => random_playing_card_front(&mut self.lua_rng, &k),
+                _ => random_playing_card_front(&mut self.lua_rng, &create_key),
             };
             let cid = self.alloc_card_id();
             let mut card = CardInstance::new(cid, rank, suit);
-            card.enhancement = Some(poll_enhancement(&mut self.lua_rng, &format!("{rng_key}_enh")));
+            let eidx = self.lua_rng.pick_array_index(NON_STONE_ENH.len(), "spe_card");
+            card.enhancement = Some(NON_STONE_ENH[eidx].to_string());
             added.push(card);
         }
         self.add_playing_cards_to_deck(added, true);

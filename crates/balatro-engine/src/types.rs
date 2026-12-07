@@ -503,11 +503,22 @@ impl Rank {
     }
 }
 
+/// Vanilla `CardArea` hand sorting mode (`cardarea.lua:23,577-590`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum HandSortMode {
+    #[default]
+    RankDesc,
+    SuitDesc,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CardInstance {
     pub card_id: u32,
     pub rank: Rank,
     pub suit: Suit,
+    /// Original suit before any suit-conversion Tarot/Spectral (`base.suit_nominal_original` in `card.lua:138-141`).
+    #[serde(default)]
+    pub original_suit: Option<Suit>,
     pub enhancement: Option<String>,
     pub edition: Option<String>,
     pub seal: Option<String>,
@@ -537,6 +548,7 @@ impl CardInstance {
             card_id,
             rank,
             suit,
+            original_suit: Some(suit),
             enhancement: None,
             edition: None,
             seal: None,
@@ -547,6 +559,43 @@ impl CardInstance {
             face_down: false,
             forced_selection: false,
         }
+    }
+
+    /// Exact port of vanilla `Card:get_nominal(mod)` (`card.lua:122-141, 950-955`).
+    /// Used by `CardArea:sort('desc' | 'suit desc')` descending.
+    #[inline]
+    pub fn vanilla_nominal(&self, sort_by_suit: bool) -> f64 {
+        let base_nominal = self.rank.chip_value() as f64;
+        let face_nominal = match self.rank {
+            Rank::Jack => 0.1,
+            Rank::Queen => 0.2,
+            Rank::King => 0.3,
+            Rank::Ace => 0.4,
+            _ => 0.0,
+        };
+        let suit_nom = |s: Suit| -> f64 {
+            match s {
+                Suit::Diamonds => 0.01,
+                Suit::Clubs => 0.02,
+                Suit::Hearts => 0.03,
+                Suit::Spades => 0.04,
+            }
+        };
+        let suit_nominal = suit_nom(self.suit);
+        let suit_nominal_original = suit_nom(self.original_suit.unwrap_or(self.suit)) * 0.1;
+        let mult = if self.is_stone() {
+            -1000.0
+        } else if sort_by_suit {
+            1000.0
+        } else {
+            1.0
+        };
+        let unique_val = 1.0 - (self.card_id as f64) / 1_603_301.0;
+        base_nominal
+            + suit_nominal * mult
+            + suit_nominal_original * 0.0001 * mult
+            + face_nominal
+            + 0.000001 * unique_val
     }
 
     /// Key format matching real BalatroBot client (`"S_A"`, `"D_T"`, `"C_9"`).
@@ -599,15 +648,14 @@ impl CardInstance {
         !self.is_stone() && self.rank.is_face()
     }
 
+    /// Exact port of vanilla `Card:is_face(from_boss)` (`card.lua:964-970`):
+    /// with `Pareidolia`, even Stone Cards count as face cards!
     #[inline]
     pub fn is_face_with_pareidolia(&self, pareidolia: bool, from_boss: bool) -> bool {
         if self.debuffed && !from_boss {
             return false;
         }
-        if self.is_stone() {
-            return false;
-        }
-        pareidolia || self.rank.is_face()
+        pareidolia || (!self.is_stone() && self.rank.is_face())
     }
 
     /// Vanilla `Card:is_suit(suit, bypass_debuff, flush_calc)`.

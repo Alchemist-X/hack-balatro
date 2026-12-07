@@ -554,7 +554,7 @@ pub fn encode_candidates(
                     };
                     p[18] = if eng.has_active_joker_pub("j_yorick") { 1.0 } else { 0.0 };
                     p[19] = if eng.has_active_joker_pub("j_burnt")
-                        && eng.discards() == eng.base_discards()
+                        && eng.discards_used_this_round() == 0
                     {
                         1.0
                     } else {
@@ -610,26 +610,30 @@ pub fn encode_candidates(
             MacroAction::SellJoker { slot, .. } => {
                 if let Some(j) = eng.jokers().get(*slot) {
                     p[0] = j.sell_value as f32 / 20.0;
-                    p[6] = j.rarity as f32 / 4.0;
-                    for i in 0..8 {
-                        p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                    if !j.face_down {
+                        p[6] = j.rarity as f32 / 4.0;
+                        for i in 0..8 {
+                            p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                        }
+                        p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                        p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        p[23] = if j.joker_id == "j_luchador"
+                            || j.joker_id == "j_diet_cola"
+                            || (j.joker_id == "j_invisible"
+                                && j.runtime_state.get("invis_rounds").copied().unwrap_or(0.0) >= 2.0)
+                        {
+                            1.0
+                        } else {
+                            0.0
+                        };
                     }
-                    p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
-                    p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
-                    p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
-                    p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
-                    p[23] = if j.joker_id == "j_luchador"
-                        || j.joker_id == "j_diet_cola"
-                        || (j.joker_id == "j_invisible"
-                            && j.runtime_state.get("invis_rounds").copied().unwrap_or(0.0) >= 2.0)
-                    {
-                        1.0
-                    } else {
-                        0.0
-                    };
                 }
             }
-            MacroAction::UseConsumable { slot, target_mask } => {
+            MacroAction::UseConsumable {
+                slot, target_mask, ..
+            } => {
                 if let Some(c) = eng.consumables().get(*slot) {
                     fill_cons_payload(
                         eng,
@@ -689,6 +693,7 @@ pub fn encode_candidates(
             MacroAction::PickPack {
                 choice_idx,
                 target_mask,
+                ..
             } => {
                 if let Some(pk) = eng.open_pack() {
                     if let Some(ch) = pk.choices.get(*choice_idx) {
@@ -812,6 +817,41 @@ pub fn encode_candidates(
                     p[24] = oj.sell_value as f32 / 15.0;
                 }
             }
+            MacroAction::ReplaceJokerFromPack {
+                sell_slot,
+                choice_idx,
+                ..
+            } => {
+                let after_m = money - cand.cost; // cand.cost == -sell_value (free pack pick!)
+                let after_int = interest_for_money(after_m, cap, no_int, ttm);
+                p[0] = cand.cost as f32 / 20.0;
+                p[1] = 0.0;
+                p[2] = 0.0;
+                p[3] = after_int as f32 / 10.0;
+                p[4] = (*sell_slot as f32) / 7.0;
+                if let Some(pk) = eng.open_pack() {
+                    if let Some(ch) = pk.choices.get(*choice_idx) {
+                        if let Some(ref j) = ch.joker {
+                            p[5] = 1.0;
+                            p[6] = j.rarity as f32 / 4.0;
+                            p[7] = if j.edition.as_deref() == Some("e_foil") { 1.0 } else { 0.0 };
+                            p[8] = if j.edition.as_deref() == Some("e_holo") { 1.0 } else { 0.0 };
+                            p[9] = if j.edition.as_deref() == Some("e_polychrome") { 1.0 } else { 0.0 };
+                            for i in 0..8 {
+                                p[11 + i] = (cand.joker_delta[i] / 5.0).clamp(-2.0, 2.0);
+                            }
+                            p[19] = (cand.weighted_delta / 5.0).clamp(-2.0, 2.0);
+                            p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        }
+                    }
+                }
+                if let Some(oj) = eng.jokers().get(*sell_slot) {
+                    p[23] = if is_xmult_joker(&oj.joker_id) { 1.0 } else if is_econ_joker(&oj.joker_id) { -1.0 } else { 0.0 };
+                    p[24] = oj.sell_value as f32 / 15.0;
+                }
+            }
             MacroAction::SelectBlind(_) | MacroAction::RerollBoss | MacroAction::NextRound => {}
         }
     }
@@ -855,7 +895,9 @@ fn fill_cons_payload(
     } else {
         0.2
     };
-    out[10] = if cid == "c_fool" && eng.last_tarot_planet_id().is_some() {
+    out[10] = if cid == "c_fool"
+        && matches!(eng.last_tarot_planet_id(), Some(k) if k != "c_fool")
+    {
         1.0
     } else {
         0.0

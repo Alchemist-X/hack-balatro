@@ -145,7 +145,7 @@
       "base_chips": 160,
       "base_mult": 16,
       "level_chips": 50,
-      "level_mult": 4
+      "level_mult": 3
     }
   ],
   "ante_base_scores": [

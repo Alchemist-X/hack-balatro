@@ -28,11 +28,11 @@ pub use types::{
     action_name, balatro_hand_order_for_key, balatro_seed_str_to_u64, f64_to_i32_sat,
     hand_key_to_idx, hand_type_to_key, stake_int_to_name, ActionDescriptor, ActiveTag, BlindKind,
     BoosterPackChoice, BoosterPackInstance, BossEffect, CardInstance, ConsumableInstance,
-    EngineError, Event, EventStage, HandStats, JokerInstance, JokerResolutionTrace, PackType,
-    Phase, Rank, RngTraceEntry, RunConfig, ShopCard, ShopItemKind, ShopSlot, Snapshot, Suit,
-    TagInfo, Transition, TransitionTrace, VoucherInstance, ACTION_DIM, CONSUMABLE_SLOT_LIMIT,
-    HAND_KEYS, HAND_LIMIT, HAND_NAMES, JOKER_LIMIT, NUM_HAND_TYPES, SHOP_CONSUMABLE_SLOTS,
-    SHOP_LIMIT,
+    EngineError, Event, EventStage, HandSortMode, HandStats, JokerInstance, JokerResolutionTrace,
+    PackType, Phase, Rank, RngTraceEntry, RunConfig, ShopCard, ShopItemKind, ShopSlot, Snapshot,
+    Suit, TagInfo, Transition, TransitionTrace, VoucherInstance, ACTION_DIM,
+    CONSUMABLE_SLOT_LIMIT, HAND_KEYS, HAND_LIMIT, HAND_NAMES, JOKER_LIMIT, NUM_HAND_TYPES,
+    SHOP_CONSUMABLE_SLOTS, SHOP_LIMIT,
 };
 
 use balatro_spec::{BlindSpec, JokerSpec, RulesetBundle};
@@ -117,6 +117,8 @@ pub(crate) struct EngineState {
     pub available: Vec<CardInstance>,
     pub selected_slots: BTreeSet<usize>,
     pub discarded: Vec<CardInstance>,
+    /// Current `CardArea:sort` mode for `available` (`RankDesc` default, matching `cardarea.lua:23`).
+    pub hand_sort_mode: HandSortMode,
     /// Temporary backup of `available` while a pack deals a temporary hand during Shop/PreBlind.
     pub pack_dealt_hand: bool,
     pub saved_phase_before_pack: Option<Phase>,
@@ -379,9 +381,134 @@ impl Engine {
         self.state.current_ante_voucher_id = Some(vid);
         self.roll_ante_tags(&mut trace);
 
-        // Initialize per-round joker targets (does not pollute boss/voucher/tag/nr1 RNG keys!)
+        // Initialize per-round joker targets (independent RNG streams: idol1/mail1/cas1/anc1)
         self.state.todo_list_target = Some("high_card".to_string());
+        self.reset_per_round_target_cards(true);
+        // Shuffle starting deck with `'shuffle'` (`Game:start_run`) so PreBlind tag packs draw authentically.
+        self.state.deck = self.state.master_deck.clone();
+        self.state.deck.sort_by_key(|c| c.sort_id);
+        self.lua_rng.pseudoshuffle(&mut self.state.deck, "shuffle");
         self.prepare_preblind_state();
+    }
+
+    /// Re-sort `state.available` descending by exact vanilla `Card:get_nominal` (`cardarea.lua:577-590`),
+    /// preserving `selected_slots` by `card_id`.
+    pub(crate) fn sort_hand(&mut self) {
+        if self.state.available.len() <= 1 {
+            return;
+        }
+        let selected_ids: Vec<u32> = self
+            .state
+            .selected_slots
+            .iter()
+            .filter_map(|&s| self.state.available.get(s).map(|c| c.card_id))
+            .collect();
+        let by_suit = self.state.hand_sort_mode == HandSortMode::SuitDesc;
+        self.state.available.sort_by(|a, b| {
+            b.vanilla_nominal(by_suit)
+                .total_cmp(&a.vanilla_nominal(by_suit))
+        });
+        if !selected_ids.is_empty() {
+            self.state.selected_slots.clear();
+            for (i, c) in self.state.available.iter().enumerate() {
+                if selected_ids.contains(&c.card_id) {
+                    self.state.selected_slots.insert(i);
+                }
+            }
+        }
+    }
+
+    /// Clear `selected_slots` and re-highlight any surviving `Cerulean Bell` forced card.
+    pub(crate) fn reassert_cerulean_bell_selection(&mut self) {
+        self.state.selected_slots.clear();
+        if !self.state.boss_blind_disabled
+            && self.state.active_boss_effect == Some(BossEffect::CeruleanBell)
+        {
+            if let Some(fp) = self.state.available.iter().position(|c| c.forced_selection) {
+                self.state.selected_slots.insert(fp);
+            }
+        }
+    }
+
+    #[inline]
+    pub fn hand_sort_mode(&self) -> HandSortMode {
+        self.state.hand_sort_mode
+    }
+
+    /// Toggle vanilla Rank/Suit hand sort button (`G.FUNCS.sort_hand_value` / `sort_hand_suit`).
+    pub fn set_hand_sort_mode(&mut self, mode: HandSortMode) {
+        self.state.hand_sort_mode = mode;
+        if self.state.phase == Phase::Blind || self.state.pack_dealt_hand {
+            self.sort_hand();
+        }
+    }
+
+    /// Legally swap two hand card positions (equivalent to dragging a card in `G.hand`).
+    pub fn swap_hand_slots(&mut self, a: usize, b: usize) -> Result<(), EngineError> {
+        let in_hand = self.state.phase == Phase::Blind || self.state.pack_dealt_hand;
+        let len = self.state.available.len();
+        if !in_hand || a >= len || b >= len {
+            return Err(EngineError::IllegalAction(0));
+        }
+        if a == b {
+            return Ok(());
+        }
+        let sel_a = self.state.selected_slots.contains(&a);
+        let sel_b = self.state.selected_slots.contains(&b);
+        self.state.available.swap(a, b);
+        self.state.selected_slots.remove(&a);
+        self.state.selected_slots.remove(&b);
+        if sel_a {
+            self.state.selected_slots.insert(b);
+        }
+        if sel_b {
+            self.state.selected_slots.insert(a);
+        }
+        Ok(())
+    }
+
+    /// Legally reorder `state.available` according to permutation `perm` (`new[i] = old[perm[i]]`),
+    /// preserving `selected_slots` by `card_id`. Matches free manual dragging in vanilla Balatro.
+    pub fn rearrange_hand(&mut self, perm: &[usize]) -> Result<(), EngineError> {
+        let in_hand = self.state.phase == Phase::Blind || self.state.pack_dealt_hand;
+        let len = self.state.available.len();
+        if !in_hand || perm.len() != len {
+            return Err(EngineError::IllegalAction(0));
+        }
+        if len <= 1 {
+            return Ok(());
+        }
+        let mut seen = vec![false; len];
+        for &p in perm {
+            if p >= len || seen[p] {
+                return Err(EngineError::IllegalAction(0));
+            }
+            seen[p] = true;
+        }
+        let is_identity = perm.iter().enumerate().all(|(i, &p)| i == p);
+        if is_identity {
+            return Ok(());
+        }
+        let old_selected: BTreeSet<usize> = self.state.selected_slots.clone();
+        let old_cards = std::mem::take(&mut self.state.available);
+        let mut slots: Vec<Option<CardInstance>> = old_cards.into_iter().map(Some).collect();
+        let mut new_cards = Vec::with_capacity(len);
+        self.state.selected_slots.clear();
+        for (new_i, &old_i) in perm.iter().enumerate() {
+            if let Some(c) = slots[old_i].take() {
+                new_cards.push(c);
+            }
+            if old_selected.contains(&old_i) {
+                self.state.selected_slots.insert(new_i);
+            }
+        }
+        self.state.available = new_cards;
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn can_afford(&self, cost: i32) -> bool {
+        cost <= 0 || self.state.money - cost >= self.bankrupt_at()
     }
 
     pub(crate) fn alloc_card_id(&mut self) -> u32 {
@@ -459,17 +586,49 @@ impl Engine {
     pub(crate) fn push_owned_joker(&mut self, mut j: JokerInstance) {
         j.couponed = false;
         j.slot_index = self.state.jokers.len();
-        self.apply_joker_add_to_deck(&j);
+        let old_hs = self.state.hand_size;
+        let is_debuffed = j.debuffed;
+        let is_todo = j.joker_id == "j_todo_list";
+        if !is_debuffed {
+            self.apply_joker_add_to_deck(&j);
+        }
         self.state.jokers.push(j);
         self.reindex_jokers();
+        if is_todo {
+            self.sync_todo_list_target();
+        }
         self.refresh_all_card_debuffs();
+        if self.state.hand_size > old_hs
+            && self.state.phase == Phase::Blind
+            && self.state.open_pack.is_none()
+            && self.state.plays > 0
+            && !self.state.available.is_empty()
+        {
+            let gain = self.state.hand_size - old_hs;
+            self.draw_cards_to_hand(gain);
+        }
     }
 
     pub(crate) fn remove_owned_joker(&mut self, idx: usize) -> JokerInstance {
+        let old_hs = self.state.hand_size;
         let j = self.state.jokers.remove(idx);
-        self.apply_joker_remove_from_deck(&j);
+        if !j.debuffed {
+            self.apply_joker_remove_from_deck(&j);
+        }
         self.reindex_jokers();
+        if j.joker_id == "j_todo_list" {
+            self.sync_todo_list_target();
+        }
         self.refresh_all_card_debuffs();
+        if self.state.hand_size > old_hs
+            && self.state.phase == Phase::Blind
+            && self.state.open_pack.is_none()
+            && self.state.plays > 0
+            && !self.state.available.is_empty()
+        {
+            let gain = self.state.hand_size - old_hs;
+            self.draw_cards_to_hand(gain);
+        }
         j
     }
 
@@ -478,6 +637,25 @@ impl Engine {
         c.slot_index = self.state.consumables.len();
         self.state.consumables.push(c);
         self.reindex_consumables();
+    }
+
+    pub(crate) fn refresh_consumable_cost(&mut self, idx: usize) {
+        let astro = self.has_active_joker("j_astronomer");
+        if let Some(c) = self.state.consumables.get_mut(idx) {
+            let (buy, sell) = compute_card_costs(
+                c.cost,
+                c.edition.as_deref(),
+                self.state.discount_percent,
+                self.state.inflation,
+                c.extra_sell_value,
+                c.set == "Planet",
+                astro,
+                false,
+                c.couponed,
+            );
+            c.buy_cost = buy;
+            c.sell_value = sell;
+        }
     }
 
     pub(crate) fn refresh_joker_cost(&mut self, idx: usize) {
@@ -577,6 +755,38 @@ impl Engine {
                 p.couponed,
             );
             p.cost = b;
+        }
+        // Vanilla `card.lua:616-622, 1917-1924`: Clearance Sale / Liquidation / Astronomer
+        // call `set_cost()` on ALL cards in `G.I.CARD` including owned Jokers & Consumables!
+        for j in self.state.jokers.iter_mut() {
+            let (b, s) = compute_card_costs(
+                j.base_cost,
+                j.edition.as_deref(),
+                disc,
+                infl,
+                j.extra_sell_value,
+                false,
+                false,
+                j.rental,
+                j.couponed,
+            );
+            j.buy_cost = b;
+            j.sell_value = s;
+        }
+        for c in self.state.consumables.iter_mut() {
+            let (b, s) = compute_card_costs(
+                c.cost,
+                c.edition.as_deref(),
+                disc,
+                infl,
+                c.extra_sell_value,
+                c.set == "Planet",
+                astro,
+                false,
+                c.couponed,
+            );
+            c.buy_cost = b;
+            c.sell_value = s;
         }
         self.sync_primary_voucher();
     }
@@ -750,7 +960,7 @@ impl Engine {
             (false, false, false)
         };
         let sid = self.alloc_sort_id();
-        Some(make_joker_instance(
+        let mut inst = make_joker_instance(
             &spec,
             sid,
             self.state.total_hands_played,
@@ -761,7 +971,13 @@ impl Engine {
             perishable,
             rental,
             couponed,
-        ))
+        );
+        if inst.joker_id == "j_todo_list" {
+            let hidx = self.roll_todo_hand_idx(None);
+            inst.runtime_state
+                .insert("todo_hand_idx".into(), hidx as f64);
+        }
+        Some(inst)
     }
 
     pub(crate) fn roll_orbital_hand(&mut self) -> String {
@@ -857,7 +1073,11 @@ impl Engine {
             entry.played_this_round += 1;
             entry.visible = true;
         }
-        // Recompute `most_played_poker_hand` (tiebreak by lowest `order`, matching vanilla `state_events.lua`!)
+    }
+
+    /// Recompute `most_played_poker_hand` (used by `The Ox`) — vanilla `state_events.lua:129-138`
+    /// locks this per Ante and updates it ONLY on Boss Blind defeat!
+    pub(crate) fn recompute_most_played_poker_hand(&mut self) {
         let mut best_name = "High Card".to_string();
         let mut best_played = -1_i32;
         let mut best_order = 100_i32;
@@ -984,7 +1204,9 @@ impl Engine {
         self.state.selected_slots.clear();
         self.state.discarded.clear();
         self.state.available.clear();
-        self.state.deck = self.state.master_deck.clone();
+        if self.state.deck.is_empty() && !self.state.master_deck.is_empty() {
+            self.state.deck = self.state.master_deck.clone();
+        }
         self.state.shop_cards.clear();
         self.state.shop_packs.clear();
         self.state.shop_vouchers.clear();
@@ -1037,14 +1259,19 @@ impl Engine {
     }
 
     pub(crate) fn draw_cards_to_hand(&mut self, count: usize) {
+        let mut drew = false;
         for _ in 0..count {
             if let Some(mut card) = self.state.deck.pop() {
                 card.face_down = self.boss_should_flip_drawn_card(&card);
                 card.forced_selection = false;
                 self.state.available.push(card);
+                drew = true;
             } else {
                 break;
             }
+        }
+        if drew {
+            self.sort_hand();
         }
     }
 
@@ -1109,6 +1336,9 @@ impl Engine {
 
         // `context.setting_blind` Jokers (Chicot, Madness, Burglar, Riff-raff, Cartomancer, Ceremonial, Marble)
         self.trigger_jokers_setting_blind(is_boss, &mut events, trace);
+
+        // Amber Acorn flips & shuffles Jokers AFTER `setting_blind` (unless disabled by Chicot!).
+        self.apply_amber_acorn_post_setting_blind();
 
         // Populate `deck` from persistent `master_deck`, sorted by `sort_id` ascending,
         // then `pseudoshuffle('nr' .. ante)` — matches `state_events.lua:new_round` 100%!
@@ -1192,12 +1422,18 @@ impl Engine {
 
     fn populate_shop_cards(&mut self, events: &mut Vec<Event>, trace: &mut TransitionTrace) {
         self.state.shop_cards.clear();
+        self.fill_shop_cards_to_size(events, trace);
+    }
+
+    /// Refill `state.shop_cards` up to `state.shop_size` (used by shop entry, reroll, and Overstock!).
+    fn fill_shop_cards_to_size(&mut self, events: &mut Vec<Event>, trace: &mut TransitionTrace) {
         let slots = self.state.shop_size;
         let has_astro = self.has_active_joker("j_astronomer");
         let has_illusion = self.state.used_vouchers.contains("v_illusion");
         let ante = self.state.ante;
 
-        for slot in 0..slots {
+        while self.state.shop_cards.len() < slots {
+            let slot = self.state.shop_cards.len();
             // Check `store_joker_create` tags first (Rare Tag / Uncommon Tag)
             if let Some(mut forced_joker) = self.try_tag_store_joker_create(events, trace) {
                 forced_joker.slot_index = slot;
@@ -1465,7 +1701,7 @@ impl Engine {
                         &mut self.lua_rng,
                         &q.as_ref(),
                         if is_spectral { "Spectral" } else { "Tarot" },
-                        "ar1",
+                        if is_spectral { "ar2" } else { "ar1" },
                         true,
                         trace,
                     );
@@ -1486,13 +1722,33 @@ impl Engine {
                     });
                 }
                 "Celestial" => {
-                    let cid = if has_telescope && i == 0 {
+                    let telescope_hand: Option<String> = if has_telescope && i == 0 {
+                        let mut best_name: Option<String> = None;
+                        let mut best_played = 0_i32;
+                        let mut best_order = 100_i32;
+                        for (nm, st) in &self.state.hand_stats {
+                            if st.visible
+                                && (st.played > best_played
+                                    || (st.played == best_played
+                                        && best_played > 0
+                                        && st.order < best_order))
+                            {
+                                best_played = st.played;
+                                best_order = st.order;
+                                best_name = Some(nm.clone());
+                            }
+                        }
+                        best_name
+                    } else {
+                        None
+                    };
+                    let cid = if let Some(ref th) = telescope_hand {
                         self.pools
                             .planets
                             .iter()
                             .find(|p| {
                                 p.config.get("hand_type").and_then(|v| v.as_str())
-                                    == Some(self.state.most_played_poker_hand.as_str())
+                                    == Some(th.as_str())
                             })
                             .map(|p| p.id.clone())
                             .unwrap_or_else(|| "c_pluto".to_string())
@@ -1614,13 +1870,9 @@ impl Engine {
             }
         }
 
-        // For Arcana & Spectral packs, deal a `hand_size` hand from `master_deck` so
-        // card-targeting Tarots & Spectrals work immediately (exact vanilla behavior!).
+        // For Arcana & Spectral packs, draw directly from `state.deck` (already shuffled on
+        // `start_run` with `'shuffle'` or `cash_out` with `'cashout'..ante` — NEVER reshuffle `nr{ante}`!).
         if matches!(pack.kind.as_str(), "Arcana" | "Spectral") {
-            self.state.deck = self.state.master_deck.clone();
-            self.state.deck.sort_by_key(|c| c.sort_id);
-            let sk = format!("nr{ante}");
-            self.lua_rng.pseudoshuffle(&mut self.state.deck, &sk);
             self.state.available.clear();
             self.state.selected_slots.clear();
             let draw_n = self.state.hand_size.min(self.state.deck.len());
@@ -1629,6 +1881,7 @@ impl Engine {
                     self.state.available.push(c);
                 }
             }
+            self.sort_hand();
             self.state.pack_dealt_hand = true;
         }
 
@@ -1646,9 +1899,9 @@ impl Engine {
     fn close_open_pack(&mut self, events: &mut Vec<Event>, trace: &mut TransitionTrace) {
         self.state.open_pack = None;
         if self.state.pack_dealt_hand {
-            self.state.available.clear();
+            // Return surviving pack hand cards to `state.deck` without resetting shuffle order.
+            self.state.deck.append(&mut self.state.available);
             self.state.selected_slots.clear();
-            self.state.deck = self.state.master_deck.clone();
             self.state.pack_dealt_hand = false;
         }
         if let Some(prev) = self.state.saved_phase_before_pack.take() {
@@ -1656,6 +1909,29 @@ impl Engine {
         }
         // If Double Tag queued another free tag pack, open it right away!
         self.pop_next_pending_free_pack(events, trace);
+    }
+
+    /// Helper: is picking booster pack choice `cidx` currently legal (`button_callbacks.lua:2113` + `card.lua:1523`)?
+    pub fn can_pick_pack_choice(&self, cidx: usize, ignore_highlight_count: bool) -> bool {
+        let Some(ref pack) = self.state.open_pack else {
+            return false;
+        };
+        let Some(ch) = pack.choices.get(cidx) else {
+            return false;
+        };
+        if let Some(ref cid) = ch.consumable_id {
+            let set = self
+                .pools
+                .consumable_by_id
+                .get(cid)
+                .map(|s| s.set.as_str())
+                .unwrap_or("Tarot");
+            self.can_use_consumable_id(cid, set, false, ignore_highlight_count)
+        } else if let Some(ref j) = ch.joker {
+            self.can_fit_joker(j.edition.as_deref())
+        } else {
+            ch.card.is_some()
+        }
     }
 
     // --- Public step / action-space / snapshot API ---
@@ -1674,13 +1950,25 @@ impl Engine {
                 }
             }
             for i in 0..pack.choices.len().min(5) {
-                mask[31 + i] = 1;
+                if self.can_pick_pack_choice(i, false) {
+                    mask[31 + i] = 1;
+                }
             }
             mask[36] = 1; // skip_pack
+            // Vanilla allows selling jokers/consumables, using held consumables, and reordering jokers inside open packs!
+            self.fill_sell_joker_mask(&mut mask);
+            self.fill_reorder_joker_mask(&mut mask);
+            for i in 0..self.state.consumables.len().min(2) {
+                mask[26 + i] = 1;
+            }
+            for i in 0..self.state.consumables.len().min(8) {
+                if self.can_use_consumable(&self.state.consumables[i], true) {
+                    mask[71 + i] = 1;
+                }
+            }
             return mask;
         }
 
-        let debt_floor = self.bankrupt_at();
         match self.state.phase {
             Phase::PreBlind => {
                 mask[self.state.current_blind_slot.action_index()] = 1;
@@ -1691,7 +1979,7 @@ impl Engine {
                 let can_reroll_boss = (self.state.used_vouchers.contains("v_retcon")
                     || (self.state.used_vouchers.contains("v_directors_cut")
                         && !self.state.boss_rerolled_this_ante))
-                    && self.state.money - 10 >= debt_floor;
+                    && self.can_afford(10);
                 if can_reroll_boss {
                     mask[65] = 1;
                 }
@@ -1705,33 +1993,33 @@ impl Engine {
                 for i in 8..avail.min(16) {
                     mask[57 + (i - 8)] = 1;
                 }
-                if self.state.plays > 0 {
-                    // Check Cerulean Bell forced card & 1..=5 selected (empty falls back to slot 0)
-                    let forced_ok = if !self.state.boss_blind_disabled
-                        && self.state.active_boss_effect == Some(BossEffect::CeruleanBell)
-                    {
-                        self.state
-                            .available
-                            .iter()
-                            .position(|c| c.forced_selection)
-                            .map(|fp| {
-                                self.state.selected_slots.is_empty()
-                                    || self.state.selected_slots.contains(&fp)
-                            })
-                            .unwrap_or(true)
-                    } else {
-                        true
-                    };
-                    if forced_ok && self.state.selected_slots.len() <= 5 {
-                        mask[8] = 1;
-                    }
+                // Cerulean Bell: forced card must be included in BOTH play (8) and discard (9)!
+                let forced_ok = if !self.state.boss_blind_disabled
+                    && self.state.active_boss_effect == Some(BossEffect::CeruleanBell)
+                {
+                    self.state
+                        .available
+                        .iter()
+                        .position(|c| c.forced_selection)
+                        .map(|fp| {
+                            self.state.selected_slots.is_empty()
+                                || self.state.selected_slots.contains(&fp)
+                        })
+                        .unwrap_or(true)
+                } else {
+                    true
+                };
+                if self.state.plays > 0 && forced_ok && self.state.selected_slots.len() <= 5 {
+                    mask[8] = 1;
                 }
-                if self.state.discards > 0 && self.state.selected_slots.len() <= 5 {
+                if self.state.discards > 0 && forced_ok && self.state.selected_slots.len() <= 5 {
                     mask[9] = 1;
                 }
-                // Use held consumables during blind
+                // Use held consumables during blind (exact `Card:can_use_consumeable`)
                 for i in 0..self.state.consumables.len().min(8) {
-                    mask[71 + i] = 1;
+                    if self.can_use_consumable(&self.state.consumables[i], true) {
+                        mask[71 + i] = 1;
+                    }
                 }
                 // Sell non-eternal Jokers during blind (for Luchador, Verdant Leaf, Diet Cola, Invisible)
                 self.fill_sell_joker_mask(&mut mask);
@@ -1743,12 +2031,12 @@ impl Engine {
             }
             Phase::Shop => {
                 mask[70] = 1; // next_round
-                if self.state.money - self.state.shop_current_reroll_cost >= debt_floor {
+                if self.can_afford(self.state.shop_current_reroll_cost) {
                     mask[79] = 1;
                 }
                 let mut cons_compat_idx = 0_usize;
                 for sc in &self.state.shop_cards {
-                    let affordable = self.state.money - sc.buy_cost() >= debt_floor;
+                    let affordable = self.can_afford(sc.buy_cost());
                     if !affordable {
                         if matches!(sc.item, ShopItemKind::Consumable(_)) {
                             cons_compat_idx += 1;
@@ -1775,24 +2063,26 @@ impl Engine {
                     mask[26 + i] = 1;
                 }
                 if let Some(v0) = self.state.shop_vouchers.first() {
-                    if self.state.money - v0.cost >= debt_floor {
+                    if self.can_afford(v0.cost) {
                         mask[28] = 1;
                     }
                 }
                 if let Some(v1) = self.state.shop_vouchers.get(1) {
-                    if self.state.money - v1.cost >= debt_floor {
+                    if self.can_afford(v1.cost) {
                         mask[66] = 1;
                     }
                 }
                 for (i, p) in self.state.shop_packs.iter().enumerate().take(2) {
-                    if self.state.money - p.cost >= debt_floor {
+                    if self.can_afford(p.cost) {
                         mask[29 + i] = 1;
                     }
                 }
                 self.fill_sell_joker_mask(&mut mask);
                 self.fill_reorder_joker_mask(&mut mask);
                 for i in 0..self.state.consumables.len().min(8) {
-                    mask[71 + i] = 1;
+                    if self.can_use_consumable(&self.state.consumables[i], true) {
+                        mask[71 + i] = 1;
+                    }
                 }
             }
             Phase::CashOut => {
@@ -2016,8 +2306,24 @@ impl Engine {
             .take(5)
             .collect();
         chosen.sort_unstable();
+        let cerulean_fpos = if !self.state.boss_blind_disabled
+            && self.state.active_boss_effect == Some(BossEffect::CeruleanBell)
+        {
+            self.state.available.iter().position(|c| c.forced_selection)
+        } else {
+            None
+        };
         if chosen.is_empty() {
-            chosen.push(0);
+            chosen.push(cerulean_fpos.unwrap_or(0));
+        }
+        if let Some(fpos) = cerulean_fpos {
+            if !chosen.contains(&fpos) {
+                if chosen.len() >= 5 {
+                    chosen.pop();
+                }
+                chosen.push(fpos);
+                chosen.sort_unstable();
+            }
         }
         let mut removed = Vec::with_capacity(chosen.len());
         let mut remaining = Vec::with_capacity(self.state.available.len());
@@ -2050,6 +2356,16 @@ impl Engine {
             "discard",
             format!("Discarded {} card(s)", chosen.len()),
         ));
+        // Empty hand + empty deck after discard -> Mr. Bones or GAME_OVER (no softlock!).
+        if self.state.available.is_empty() {
+            if self.try_mr_bones_save(&mut events) {
+                self.finish_blind_cleared(true, &mut events, trace);
+            } else {
+                self.state.phase = Phase::End;
+                self.state.over = true;
+                self.state.won = false;
+            }
+        }
         events
     }
 
@@ -2082,13 +2398,16 @@ impl Engine {
         if self.state.discards > 0 && self.state.money_per_discard > 0 {
             payout += self.state.discards * self.state.money_per_discard;
         }
-        // 4. Joker dollar bonuses + held Gold Cards + Blue Seals + decay/extinction
-        payout += self.trigger_end_of_round_effects(cleared_boss, &mut events, trace);
+        // 4. Held Gold Cards (+$3) & Rental (-$3) apply BEFORE interest (`state_events.lua:108,221-222,1191-1202`)!
+        let (pre_interest_dollars, joker_cashout) =
+            self.trigger_end_of_round_effects(cleared_boss, &mut events, trace);
+        self.state.money += pre_interest_dollars;
+        payout += joker_cashout;
         // 5. Investment Tag (+$25 on Boss defeat)
         if cleared_boss {
             payout += self.apply_tags_eval_boss(&mut events);
         }
-        // 6. Interest: $1 per $5 held BEFORE cashout, capped at `interest_cap / 5`, plus +$1 per $5 per `To the Moon`!
+        // 6. Interest: $1 per $5 held BEFORE cashout (AFTER Gold Cards & Rental!), capped at `interest_cap / 5`, plus +$1 per $5 per `To the Moon`!
         if !self.state.no_interest && self.state.money >= 5 {
             let per_5 = 1 + self.count_active_joker("j_to_the_moon") as i32;
             let capped_dollars = self.state.money.min(self.state.interest_cap);
@@ -2100,6 +2419,11 @@ impl Engine {
         // Anaglyph Deck: gain a free Double Tag after defeating each Boss Blind!
         if cleared_boss && self.config.deck_key == "anaglyph" {
             self.add_tag("tag_double", None, &mut events, trace);
+        }
+
+        // Vanilla `state_events.lua:129-138`: update `most_played_poker_hand` ONLY on Boss defeat!
+        if cleared_boss {
+            self.recompute_most_played_poker_hand();
         }
 
         // Clear boss effects & restore Juggle Tag temp hand size
@@ -2115,7 +2439,6 @@ impl Engine {
         self.state.available.clear();
         self.state.discarded.clear();
         self.state.selected_slots.clear();
-        self.state.deck = self.state.master_deck.clone();
 
         if cleared_boss {
             // Exact vanilla timing (`state_events.lua:end_round` + `button_callbacks.lua:cash_out`):
@@ -2130,19 +2453,30 @@ impl Engine {
             self.set_active_preblind_progress();
         }
 
+        // Reset per-round targets (Idol/Mail/Castle/Ancient) AFTER `advance_ante_state`!
+        self.reset_per_round_target_cards(false);
+
+        // Vanilla `button_callbacks.lua:2918`: shuffle deck with `'cashout'..ante` on cash_out!
+        self.state.deck = self.state.master_deck.clone();
+        self.state.deck.sort_by_key(|c| c.sort_id);
+        let ck = format!("cashout{}", self.state.ante);
+        self.lua_rng.pseudoshuffle(&mut self.state.deck, &ck);
+
         // Enter Shop
         self.enter_shop(&mut events, trace);
         events.push(make_event(
             EventStage::CashOut,
             "cashout",
-            format!("Collected ${payout} and entered Shop"),
+            format!(
+                "Collected ${} and entered Shop",
+                payout + pre_interest_dollars
+            ),
         ));
         events
     }
 
     fn handle_shop(&mut self, action_index: usize, trace: &mut TransitionTrace) -> Vec<Event> {
         let mut events = Vec::new();
-        let debt_floor = self.bankrupt_at();
 
         // Buy main shop item `14..=23` (REMOVES item from `shop_cards`!)
         if (14..24).contains(&action_index) {
@@ -2154,7 +2488,7 @@ impl Engine {
                     ShopItemKind::Consumable(c) => self.can_fit_consumable(c.edition.as_deref()),
                     ShopItemKind::PlayingCard { .. } => true,
                 };
-                if fits && self.state.money - cost >= debt_floor {
+                if fits && self.can_afford(cost) {
                     let bought = self.state.shop_cards.remove(pos);
                     self.state.money -= cost;
                     self.reindex_shop_cards();
@@ -2235,13 +2569,18 @@ impl Engine {
             let vslot = if action_index == 28 { 0 } else { 1 };
             if vslot < self.state.shop_vouchers.len() {
                 let cost = self.state.shop_vouchers[vslot].cost;
-                if self.state.money - cost >= debt_floor {
+                if self.can_afford(cost) {
                     let v = self.state.shop_vouchers.remove(vslot);
                     self.state.money -= cost;
-                    if self.state.current_ante_voucher_id.as_deref() == Some(v.voucher_id.as_str()) {
-                        self.state.current_ante_voucher_id = None;
-                    }
+                    // Vanilla quirk (`card.lua:redeem`): buying any shop voucher clears `current_round.voucher`.
+                    self.state.current_ante_voucher_id = None;
                     self.redeem_voucher_by_id(&v.voucher_id);
+                    if matches!(
+                        v.voucher_id.as_str(),
+                        "v_overstock_norm" | "v_overstock_plus"
+                    ) {
+                        self.fill_shop_cards_to_size(&mut events, trace);
+                    }
                     self.sync_primary_voucher();
                     events.push(make_event(
                         EventStage::Shop,
@@ -2258,7 +2597,7 @@ impl Engine {
             let pslot = action_index - 29;
             if pslot < self.state.shop_packs.len() {
                 let cost = self.state.shop_packs[pslot].cost;
-                if self.state.money - cost >= debt_floor {
+                if self.can_afford(cost) {
                     let pack = self.state.shop_packs.remove(pslot);
                     self.state.money -= cost;
                     self.open_booster_pack(pack, &mut events, trace);
@@ -2275,7 +2614,7 @@ impl Engine {
         // Reroll shop `79` (exact vanilla: +$1 per paid reroll, packs & vouchers untouched!)
         if action_index == 79 {
             let cost = self.state.shop_current_reroll_cost;
-            if self.state.money - cost >= debt_floor {
+            if self.can_afford(cost) {
                 self.state.money -= cost;
                 let was_free = self.state.free_rerolls > 0;
                 if was_free {
@@ -2333,6 +2672,19 @@ impl Engine {
         if slot >= self.state.jokers.len() || self.state.jokers[slot].eternal {
             return events;
         }
+        // Vanilla: selling Blueprint/Brainstorm copying Luchador or Diet Cola triggers `selling_self`!
+        let copied_target_id: Option<String> = crate::jokers::resolve_copy_target(
+            &self.state.jokers,
+            slot,
+            |id| self.is_joker_blueprint_compat(id),
+        )
+        .and_then(|(t, is_bp)| {
+            if is_bp {
+                Some(self.state.jokers[t].joker_id.clone())
+            } else {
+                None
+            }
+        });
         let sold = self.remove_owned_joker(slot);
         self.state.money += sold.sell_value;
         // Verdant Leaf: selling ANY Joker disables the boss blind!
@@ -2342,7 +2694,7 @@ impl Engine {
         {
             self.disable_active_boss(&mut events);
         }
-        self.trigger_joker_selling_self(&sold, &mut events, trace);
+        self.trigger_joker_selling_self(&sold, copied_target_id.as_deref(), &mut events, trace);
         self.trigger_jokers_selling_card();
         events.push(make_event(
             EventStage::Shop,
@@ -2391,10 +2743,32 @@ impl Engine {
         if slot >= self.state.consumables.len() {
             return events;
         }
+        if !self.can_use_consumable(&self.state.consumables[slot], true) {
+            return events;
+        }
         let cons = self.state.consumables.remove(slot);
         self.reindex_consumables();
         self.execute_consumable(&cons, &mut events, trace);
-        self.state.selected_slots.clear();
+        self.reassert_cerulean_bell_selection();
+        // Empty hand mid-blind after card destruction (Hanged Man / Immolate): draw or trigger game over!
+        if self.state.phase == Phase::Blind
+            && self.state.open_pack.is_none()
+            && self.state.available.is_empty()
+        {
+            if !self.state.deck.is_empty() {
+                self.draw_after_action();
+                self.apply_boss_drawn_to_hand(&mut events);
+            }
+            if self.state.available.is_empty() {
+                if self.try_mr_bones_save(&mut events) {
+                    self.finish_blind_cleared(true, &mut events, trace);
+                } else {
+                    self.state.phase = Phase::End;
+                    self.state.over = true;
+                    self.state.won = false;
+                }
+            }
+        }
         events
     }
 
@@ -2408,6 +2782,31 @@ impl Engine {
             if (57..=64).contains(&action_index) {
                 return self.toggle_hand_slot(8 + (action_index - 57));
             }
+        }
+        // Vanilla allows selling Jokers, selling consumables, using held consumables, and reordering Jokers while a pack is open!
+        if let Some(jslot) = decode_sell_joker_action(action_index) {
+            return self.handle_sell_joker(jslot, trace);
+        }
+        if let Some(ev) = self.try_handle_reorder_joker(action_index) {
+            return ev;
+        }
+        if (26..=27).contains(&action_index) {
+            let slot = action_index - 26;
+            if slot < self.state.consumables.len() {
+                let sold = self.state.consumables.remove(slot);
+                self.reindex_consumables();
+                self.state.money += sold.sell_value;
+                self.trigger_jokers_selling_card();
+                events.push(make_event(
+                    EventStage::Shop,
+                    "sell_consumable",
+                    format!("Sold {}", sold.name),
+                ));
+            }
+            return events;
+        }
+        if (71..=78).contains(&action_index) {
+            return self.handle_use_consumable_slot(action_index - 71, trace);
         }
         if action_index == 36 {
             let pname = self
@@ -2427,6 +2826,9 @@ impl Engine {
         }
         if (31..=35).contains(&action_index) {
             let cidx = action_index - 31;
+            if !self.can_pick_pack_choice(cidx, false) {
+                return events;
+            }
             let choice = match self.state.open_pack.as_ref().and_then(|p| p.choices.get(cidx)) {
                 Some(c) => c.clone(),
                 None => return events,
@@ -2444,6 +2846,7 @@ impl Engine {
                         None,
                     );
                     self.execute_consumable(&inst, &mut events, trace);
+                    self.state.selected_slots.clear();
                     events.push(make_event(
                         EventStage::Shop,
                         "pack_pick",
@@ -2716,6 +3119,7 @@ impl EngineState {
             available: Vec::new(),
             selected_slots: BTreeSet::new(),
             discarded: Vec::new(),
+            hand_sort_mode: HandSortMode::RankDesc,
             pack_dealt_hand: false,
             saved_phase_before_pack: None,
             jokers: Vec::new(),

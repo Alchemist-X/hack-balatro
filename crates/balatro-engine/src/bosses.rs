@@ -5,11 +5,35 @@
 //! mirrors `blind.lua` 1.0.1o-FULL directly.
 
 use crate::types::{
-    make_event, BossEffect, CardInstance, Event, EventStage, Suit, HAND_KEYS, HAND_NAMES,
+    make_event, BossEffect, CardInstance, Event, EventStage, Phase, Suit, TransitionTrace,
+    HAND_KEYS, HAND_NAMES,
 };
 use crate::Engine;
 
 impl Engine {
+    /// Check whether a single card should be debuffed by the active Boss Blind.
+    #[inline]
+    pub(crate) fn is_card_debuffed(&self, c: &CardInstance) -> bool {
+        if self.state.boss_blind_disabled {
+            return false;
+        }
+        let Some(eff) = self.state.active_boss_effect else {
+            return false;
+        };
+        let smeared = self.has_active_joker("j_smeared");
+        let pareidolia = self.has_active_joker("j_pareidolia");
+        match eff {
+            BossEffect::TheGoad => c.matches_suit(Suit::Spades, smeared, true, false),
+            BossEffect::TheHead => c.matches_suit(Suit::Hearts, smeared, true, false),
+            BossEffect::TheClub => c.matches_suit(Suit::Clubs, smeared, true, false),
+            BossEffect::TheWindow => c.matches_suit(Suit::Diamonds, smeared, true, false),
+            BossEffect::ThePlant => c.is_face_with_pareidolia(pareidolia, true),
+            BossEffect::ThePillar => c.played_this_ante,
+            BossEffect::VerdantLeaf => true,
+            _ => false,
+        }
+    }
+
     /// Recompute `card.debuffed` across `master_deck`, `deck`, `available`, `discarded`
     /// and sync `debuffed_cards` set. Matches `Blind:debuff_card`.
     pub(crate) fn refresh_all_card_debuffs(&mut self) {
@@ -104,16 +128,7 @@ impl Engine {
                 self.state.hand_size = self.state.hand_size.saturating_sub(1).max(1);
             }
             BossEffect::AmberAcorn => {
-                for j in self.state.jokers.iter_mut() {
-                    j.face_down = true;
-                }
-                if self.state.jokers.len() > 1 {
-                    for _ in 0..3 {
-                        self.state.jokers.sort_by_key(|j| j.sort_id);
-                        self.lua_rng.pseudoshuffle(&mut self.state.jokers, "aajk");
-                    }
-                    self.reindex_jokers();
-                }
+                // Flipped & shuffled AFTER `context.setting_blind` jokers (`state_events.lua`).
             }
             BossEffect::TheGoad
             | BossEffect::TheHead
@@ -144,6 +159,25 @@ impl Engine {
             "boss_effect",
             format!("Boss active: {}", self.state.boss_blind.name),
         ));
+    }
+
+    /// Flip & shuffle Jokers for `Amber Acorn` after `context.setting_blind` (`Chicot`/`Dagger`/`Riff-raff`).
+    pub(crate) fn apply_amber_acorn_post_setting_blind(&mut self) {
+        if self.state.boss_blind_disabled
+            || self.state.active_boss_effect != Some(BossEffect::AmberAcorn)
+        {
+            return;
+        }
+        for j in self.state.jokers.iter_mut() {
+            j.face_down = true;
+        }
+        if self.state.jokers.len() > 1 {
+            for _ in 0..3 {
+                self.state.jokers.sort_by_key(|j| j.sort_id);
+                self.lua_rng.pseudoshuffle(&mut self.state.jokers, "aajk");
+            }
+            self.reindex_jokers();
+        }
     }
 
     /// Exact port of `Blind:stay_flipped(G.hand, card)` when drawing a card into hand.
@@ -197,16 +231,16 @@ impl Engine {
                         .filter(|&i| !self.state.jokers[i].debuffed || n < 2)
                         .collect();
                     eligible.sort_by_key(|&i| self.state.jokers[i].sort_id);
-                    for j in self.state.jokers.iter_mut() {
+                    for i in 0..n {
                         // Only clear Crimson Heart debuff (preserve expired perishable debuff!)
-                        if j.perishable_tally != Some(0) {
-                            j.debuffed = false;
+                        if self.state.jokers[i].perishable_tally != Some(0) {
+                            self.set_joker_debuffed(i, false);
                         }
                     }
                     if !eligible.is_empty() {
                         let pick = self.lua_rng.pick_array_index(eligible.len(), "crimson_heart");
                         let target = eligible[pick];
-                        self.state.jokers[target].debuffed = true;
+                        self.set_joker_debuffed(target, true);
                         let name = self.state.jokers[target].name.clone();
                         events.push(make_event(
                             EventStage::BlindPrePlay,
@@ -214,6 +248,7 @@ impl Engine {
                             format!("Crimson Heart disabled {name}"),
                         ));
                     }
+                    self.refresh_all_card_debuffs();
                 }
                 _ => {}
             }
@@ -386,10 +421,11 @@ impl Engine {
             return;
         };
         self.state.boss_blind_disabled = true;
-        for j in self.state.jokers.iter_mut() {
-            j.face_down = false;
-            if j.perishable_tally != Some(0) {
-                j.debuffed = false;
+        let nj = self.state.jokers.len();
+        for i in 0..nj {
+            self.state.jokers[i].face_down = false;
+            if self.state.jokers[i].perishable_tally != Some(0) {
+                self.set_joker_debuffed(i, false);
             }
         }
         match eff {
@@ -426,6 +462,16 @@ impl Engine {
             "boss_disabled",
             format!("Disabled {}", self.state.boss_blind.name),
         ));
+        // Vanilla `blind.lua:397-406`: disabling The Wall / Violet Vessel mid-blind lowers
+        // required score immediately and clears the blind if current score now suffices.
+        if self.state.phase == Phase::Blind
+            && !self.state.over
+            && matches!(eff, BossEffect::TheWall | BossEffect::VioletVessel)
+            && self.state.score_f64 >= self.required_score_f64()
+        {
+            let mut tr = TransitionTrace::default();
+            self.finish_blind_cleared(false, events, &mut tr);
+        }
     }
 
     /// Exact port of `Blind:defeat()` cleanup at round end.
@@ -442,10 +488,11 @@ impl Engine {
         self.state.boss_triggered = false;
         self.state.boss_discards_sub = 0;
         self.state.boss_hands_sub = 0;
-        for j in self.state.jokers.iter_mut() {
-            j.face_down = false;
-            if j.perishable_tally != Some(0) {
-                j.debuffed = false;
+        let nj = self.state.jokers.len();
+        for i in 0..nj {
+            self.state.jokers[i].face_down = false;
+            if self.state.jokers[i].perishable_tally != Some(0) {
+                self.set_joker_debuffed(i, false);
             }
         }
         for c in self.state.master_deck.iter_mut() {

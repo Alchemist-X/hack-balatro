@@ -6,11 +6,15 @@ pub mod heuristic;
 
 use balatro_engine::{Engine, Phase, RulesetIndex, RunConfig};
 use balatro_spec::RulesetBundle;
-use candidates::{execute_macro, generate_candidates, Candidate, MacroAction, VocabMap, MAX_CANDS, VOCAB_SIZE};
+use candidates::{
+    execute_macro, generate_candidates_ex, Candidate, MacroAction, VocabMap, MAX_CANDS, VOCAB_SIZE,
+};
 use features::{encode_candidates, encode_state, CAND_DIM, STATE_DIM, STATE_IDS_DIM};
 use heuristic::pick_heuristic_action;
 use std::ffi::CStr;
+use std::hash::{Hash, Hasher};
 use std::os::raw::c_char;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -48,16 +52,52 @@ impl Default for RewardConfig {
     }
 }
 
+fn compute_ref_cache_key(eng: &Engine) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let jokers = eng.jokers();
+    jokers.len().hash(&mut h);
+    for j in jokers {
+        j.sort_id.hash(&mut h);
+        j.debuffed.hash(&mut h);
+        j.face_down.hash(&mut h);
+        j.sell_value.hash(&mut h);
+        j.edition.hash(&mut h);
+        for (k, v) in &j.runtime_state {
+            k.hash(&mut h);
+            v.to_bits().hash(&mut h);
+        }
+    }
+    for i in 0..8 {
+        eng.hand_level_by_idx(i).hash(&mut h);
+        eng.hand_played_by_idx(i).hash(&mut h);
+    }
+    eng.money().hash(&mut h);
+    eng.master_deck_len().hash(&mut h);
+    (eng.plays() <= 1).hash(&mut h);
+    eng.discards().hash(&mut h);
+    eng.base_discards().hash(&mut h);
+    (*eng.phase() == Phase::Shop).hash(&mut h);
+    eng.joker_slot_limit_eff().hash(&mut h);
+    eng.skipped_blind_count().hash(&mut h);
+    eng.tarot_used_total().hash(&mut h);
+    eng.ancient_suit_idx().hash(&mut h);
+    eng.total_hands_played().hash(&mut h);
+    h.finish()
+}
+
 pub struct EnvSlot {
     pub engine: Engine,
     pub config: RunConfig,
     pub cands: Vec<Candidate>,
     pub base_ref: [f64; 8],
+    pub base_ref_key: u64,
+    pub base_ref_valid: bool,
     pub best_play_det: f64,
     pub steps: u32,
     pub seed_cursor: u64,
     pub seed_stride: u64,
     pub auto_reset: bool,
+    pub auto_hand_order: bool,
     pub ep_return: f32,
 }
 
@@ -68,6 +108,7 @@ impl EnvSlot {
         bundle: RulesetBundle,
         config: RunConfig,
         auto_reset: bool,
+        auto_hand_order: bool,
         index: &RulesetIndex,
     ) -> Self {
         let engine = Engine::new(seed, bundle, config.clone());
@@ -76,11 +117,14 @@ impl EnvSlot {
             config,
             cands: Vec::with_capacity(MAX_CANDS),
             base_ref: [0.0; 8],
+            base_ref_key: 0,
+            base_ref_valid: false,
             best_play_det: 0.0,
             steps: 0,
             seed_cursor: seed,
             seed_stride,
             auto_reset,
+            auto_hand_order,
             ep_return: 0.0,
         };
         s.advance_trivial();
@@ -91,6 +135,7 @@ impl EnvSlot {
     pub fn reset_seed(&mut self, seed: u64, index: &RulesetIndex) {
         self.seed_cursor = seed;
         self.engine.reset_in_place(seed, self.config.clone());
+        self.base_ref_valid = false;
         self.steps = 0;
         self.ep_return = 0.0;
         self.advance_trivial();
@@ -129,9 +174,18 @@ impl EnvSlot {
 
     fn refresh_cands(&mut self, index: &RulesetIndex) {
         let vocab = VocabMap { idx: index };
-        let (cands, base_ref, best_det) = generate_candidates(&self.engine, &vocab);
+        let key = compute_ref_cache_key(&self.engine);
+        let cached = if self.base_ref_valid && self.base_ref_key == key {
+            Some(self.base_ref)
+        } else {
+            None
+        };
+        let (cands, base_ref, best_det) =
+            generate_candidates_ex(&self.engine, &vocab, self.auto_hand_order, cached);
         self.cands = cands;
         self.base_ref = base_ref;
+        self.base_ref_key = key;
+        self.base_ref_valid = true;
         self.best_play_det = best_det;
     }
 
@@ -293,6 +347,7 @@ enum WorkerCmd {
 struct SharedDispatch {
     cmd: Mutex<WorkerCmd>,
     rcfg: Mutex<RewardConfig>,
+    auto_hand_order: AtomicBool,
     start_barrier: Barrier,
     done_barrier: Barrier,
 }
@@ -328,6 +383,7 @@ impl BalatroVecEnv {
         let shared = Arc::new(SharedDispatch {
             cmd: Mutex::new(WorkerCmd::Idle),
             rcfg: Mutex::new(RewardConfig::default()),
+            auto_hand_order: AtomicBool::new(true),
             start_barrier: Barrier::new(num_threads + 1),
             done_barrier: Barrier::new(num_threads + 1),
         });
@@ -351,6 +407,7 @@ impl BalatroVecEnv {
                             b.clone(),
                             cfg.clone(),
                             auto_reset,
+                            true,
                             &idx,
                         )
                     })
@@ -383,10 +440,15 @@ impl BalatroVecEnv {
                             let cf = cand_f as *mut f32;
                             let ci = cand_ids as *mut i32;
                             let cm = cand_mask as *mut u8;
+                            let aho = sh.auto_hand_order.load(Ordering::Relaxed);
                             for (local_i, slot) in slots.iter_mut().enumerate() {
                                 let ei = start + local_i;
+                                let changed = slot.auto_hand_order != aho;
+                                slot.auto_hand_order = aho;
                                 if let Some(sp) = seeds {
                                     slot.reset_seed(*sp.add(ei), &idx);
+                                } else if changed {
+                                    slot.refresh_cands(&idx);
                                 }
                                 slot.write_obs(
                                     &idx,
@@ -410,6 +472,7 @@ impl BalatroVecEnv {
                             infos,
                         } => {
                             let rcfg = *sh.rcfg.lock().unwrap();
+                            let aho = sh.auto_hand_order.load(Ordering::Relaxed);
                             unsafe {
                                 let acts = actions_ptr as *const i32;
                                 let sf = state_f as *mut f32;
@@ -422,6 +485,7 @@ impl BalatroVecEnv {
                                 let inf = infos as *mut f32;
                                 for (local_i, slot) in slots.iter_mut().enumerate() {
                                     let ei = start + local_i;
+                                    slot.auto_hand_order = aho;
                                     let a = (*acts.add(ei)).max(0) as usize;
                                     let (r, d, info) = slot.step_one(a, &rcfg, &idx);
                                     *rw.add(ei) = r;
@@ -463,6 +527,10 @@ impl BalatroVecEnv {
 
     pub fn set_reward_config(&self, rcfg: RewardConfig) {
         *self.shared.rcfg.lock().unwrap() = rcfg;
+    }
+
+    pub fn set_auto_hand_order(&self, enabled: bool) {
+        self.shared.auto_hand_order.store(enabled, Ordering::Relaxed);
     }
 
     pub fn reset(
@@ -694,6 +762,13 @@ pub unsafe extern "C" fn bvec_heuristic_actions(ptr: *mut BalatroVecEnv, out_act
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn bvec_set_auto_hand_order(ptr: *mut BalatroVecEnv, enabled: u8) {
+    if !ptr.is_null() {
+        (&*ptr).set_auto_hand_order(enabled != 0);
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn bvec_set_rewards(
     ptr: *mut BalatroVecEnv,
     win_reward: f32,
@@ -734,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_raw_step_parity_across_25_full_games() {
+    fn canonical_raw_step_parity_across_50_full_games() {
         let bundle = load_bundle();
         let index = RulesetIndex::from_bundle(&bundle);
         let vocab = VocabMap { idx: &index };
@@ -747,59 +822,65 @@ mod tests {
 
         let mut total_macro = 0_usize;
         let mut total_raw = 0_usize;
-        for seed in 1000..1025_u64 {
-            let mut fast = Engine::new(seed, bundle.clone(), cfg.clone());
-            let mut canon = Engine::new(seed, bundle.clone(), cfg.clone());
+        for (mode_i, auto_order) in [false, true].into_iter().enumerate() {
+            for seed in 1000..1025_u64 {
+                let mut fast = Engine::new(seed, bundle.clone(), cfg.clone());
+                let mut canon = Engine::new(seed, bundle.clone(), cfg.clone());
 
-            for step_i in 0..350 {
-                // Auto-advance PostBlind/CashOut identically on both
-                while !fast.over()
-                    && fast.open_pack().is_none()
-                    && matches!(fast.phase(), Phase::PostBlind | Phase::CashOut)
-                {
-                    let raw = if *fast.phase() == Phase::PostBlind { 13 } else { 70 };
-                    fast.fast_step_raw(raw).unwrap();
-                    canon.step(raw).unwrap();
-                    total_raw += 1;
-                }
-                if fast.over() {
-                    break;
-                }
-                let (cands, _, _) = generate_candidates(&fast, &vocab);
-                assert!(!cands.is_empty(), "seed={seed} step={step_i} phase={:?}", fast.phase());
-                let pick = pick_heuristic_action(&fast, &cands);
-                let act = &cands[pick].action;
-                let in_hand = (*fast.phase() == Phase::Blind && fast.open_pack().is_none())
-                    || fast.pack_dealt_hand();
-                let raw_seq = act.to_raw_actions(in_hand);
+                for step_i in 0..350 {
+                    // Auto-advance PostBlind/CashOut identically on both
+                    while !fast.over()
+                        && fast.open_pack().is_none()
+                        && matches!(fast.phase(), Phase::PostBlind | Phase::CashOut)
+                    {
+                        let raw = if *fast.phase() == Phase::PostBlind { 13 } else { 70 };
+                        fast.fast_step_raw(raw).unwrap();
+                        canon.step(raw).unwrap();
+                        total_raw += 1;
+                    }
+                    if fast.over() {
+                        break;
+                    }
+                    let (cands, _, _) = generate_candidates_ex(&fast, &vocab, auto_order, None);
+                    assert!(
+                        !cands.is_empty(),
+                        "mode={mode_i} seed={seed} step={step_i} phase={:?}",
+                        fast.phase()
+                    );
+                    let pick = pick_heuristic_action(&fast, &cands);
+                    let act = &cands[pick].action;
+                    let in_hand = (*fast.phase() == Phase::Blind && fast.open_pack().is_none())
+                        || fast.pack_dealt_hand();
 
-                execute_macro(&mut fast, act).unwrap();
-                for &r in &raw_seq {
-                    canon
-                        .step(r)
-                        .unwrap_or_else(|e| panic!("seed={seed} step={step_i} act={act:?} raw={r} err={e:?}"));
-                    total_raw += 1;
-                }
-                total_macro += 1;
+                    execute_macro(&mut fast, act).unwrap_or_else(|e| {
+                        panic!("fast err mode={mode_i} seed={seed} step={step_i} act={act:?} err={e:?}")
+                    });
+                    let used = act.apply_canonical(&mut canon, in_hand).unwrap_or_else(|e| {
+                        panic!("canon err mode={mode_i} seed={seed} step={step_i} act={act:?} err={e:?}")
+                    });
+                    total_raw += used;
+                    total_macro += 1;
 
-                let sf = fast.snapshot();
-                let sc = canon.snapshot();
-                assert_eq!(sf.phase, sc.phase, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.ante, sc.ante, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.round, sc.round, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.score_f64, sc.score_f64, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.money, sc.money, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.plays, sc.plays, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.discards, sc.discards, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.available, sc.available, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.jokers, sc.jokers, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.consumables, sc.consumables, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.shop_cards, sc.shop_cards, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.deck.len(), sc.deck.len(), "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.won, sc.won, "seed={seed} step={step_i} act={act:?}");
-                assert_eq!(sf.over, sc.over, "seed={seed} step={step_i} act={act:?}");
+                    let sf = fast.snapshot();
+                    let sc = canon.snapshot();
+                    assert_eq!(sf.phase, sc.phase, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.ante, sc.ante, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.round, sc.round, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.score_f64, sc.score_f64, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.money, sc.money, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.plays, sc.plays, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.discards, sc.discards, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.available, sc.available, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.jokers, sc.jokers, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.consumables, sc.consumables, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.shop_cards, sc.shop_cards, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.deck.len(), sc.deck.len(), "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.won, sc.won, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                    assert_eq!(sf.over, sc.over, "mode={mode_i} seed={seed} step={step_i} act={act:?}");
+                }
             }
         }
+        assert!(total_macro > 1000 && total_raw > total_macro);
         assert!(total_macro > 200);
         assert!(total_raw >= total_macro);
     }

@@ -60,6 +60,55 @@ class CandSelfAttentionBlock(nn.Module):
         return x * mask.unsqueeze(-1).to(x.dtype)
 
 
+class CandJokerCrossAttentionBlock(nn.Module):
+    """Pre-norm multi-head cross-attention from candidates to owned Joker tokens (+ live stats).
+
+    Directly models pairwise Joker synergies (Photo+Chad, Baron+Mime, Blueprint+XMult,
+    Baseball+Uncommons, ReplaceJoker sell-vs-buy comparison) without collapsing owned Jokers
+    into a single pooled vector.
+    """
+
+    def __init__(self, dim: int, num_heads: int = 4) -> None:
+        super().__init__()
+        assert dim % num_heads == 0
+        self.num_heads = num_heads
+        self.head_dim = dim // num_heads
+        self.q_norm = nn.LayerNorm(dim)
+        self.kv_norm = nn.LayerNorm(dim)
+        self.q_proj = nn.Linear(dim, dim)
+        self.kv_proj = nn.Linear(dim, dim * 2)
+        self.out_proj = nn.Linear(dim, dim)
+
+    def forward(
+        self,
+        cand_x: torch.Tensor,
+        cand_mask: torch.Tensor,
+        joker_kv: torch.Tensor,
+        joker_valid: torch.Tensor,
+    ) -> torch.Tensor:
+        # cand_x: (B, K, D), cand_mask: (B, K) bool
+        # joker_kv: (B, 8, D), joker_valid: (B, 8) bool
+        b, k, d = cand_x.shape
+        has_any_j = joker_valid.any(dim=-1, keepdim=True)  # (B, 1)
+        safe_j_valid = joker_valid.clone()
+        safe_j_valid[:, 0] = safe_j_valid[:, 0] | (~has_any_j.squeeze(-1))
+
+        q = self.q_proj(self.q_norm(cand_x)).view(b, k, self.num_heads, self.head_dim).transpose(1, 2)
+        kv = self.kv_proj(self.kv_norm(joker_kv)).view(b, 8, 2, self.num_heads, self.head_dim)
+        kk, vv = kv.unbind(dim=2)
+        kk = kk.transpose(1, 2)
+        vv = vv.transpose(1, 2)
+
+        scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
+        jv_exp = safe_j_valid.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, 8)
+        scores = scores.masked_fill(~jv_exp, -1e4)
+        attn = F.softmax(scores, dim=-1) * jv_exp.to(scores.dtype)
+        ctx = torch.matmul(attn, vv).transpose(1, 2).contiguous().view(b, k, d)
+        gate = has_any_j.unsqueeze(-1).to(cand_x.dtype)
+        out = cand_x + self.out_proj(ctx) * gate
+        return out * cand_mask.unsqueeze(-1).to(cand_x.dtype)
+
+
 class BalatroActorCritic(nn.Module):
     """Shared-embedding state encoder + comparative candidate-set scorer + candidate-aware critic."""
 
@@ -72,12 +121,14 @@ class BalatroActorCritic(nn.Module):
         item_emb_dim: int = 32,
         num_heads: int = 4,
         num_attn_layers: int = 2,
+        use_joker_cross_attn: bool = False,
     ) -> None:
         super().__init__()
         self.state_dim = state_dim
         self.cand_dim = cand_dim
         self.vocab_size = vocab_size
         self.d_model = d_model
+        self.use_joker_cross_attn = use_joker_cross_attn
 
         self.item_emb = nn.Embedding(vocab_size, item_emb_dim, padding_idx=0)
         self.joker_pos_emb = nn.Parameter(torch.randn(1, 8, item_emb_dim) * 0.02)
@@ -93,6 +144,9 @@ class BalatroActorCritic(nn.Module):
         # Candidate encoder conditioned on state via FiLM + concat
         self.cand_in = nn.Linear(cand_dim + item_emb_dim, d_model)
         self.state_to_cand = nn.Linear(d_model, d_model * 2)  # scale + shift
+        if use_joker_cross_attn:
+            self.joker_tok_proj = nn.Linear(item_emb_dim + 6, d_model)
+            self.joker_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
         self.attn_layers = nn.ModuleList(
             [CandSelfAttentionBlock(d_model, num_heads=num_heads) for _ in range(num_attn_layers)]
         )
@@ -169,6 +223,12 @@ class BalatroActorCritic(nn.Module):
         gamma, beta = self.state_to_cand(s_emb).chunk(2, dim=-1)
         c_h = F.silu(c_emb * (1.0 + torch.tanh(gamma).unsqueeze(1)) + beta.unsqueeze(1))
         c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
+
+        if self.use_joker_cross_attn:
+            # Slice owned joker runtime numeric features from state_f[:, 56:104] -> (B, 8, 6)
+            j_rt = state_f[:, 56:104].view(-1, 8, 6)
+            j_tok = F.silu(self.joker_tok_proj(torch.cat([j_emb, j_rt], dim=-1)))
+            c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_valid.squeeze(-1))
 
         for layer in self.attn_layers:
             c_h = layer(c_h, safe_mask)

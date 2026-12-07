@@ -52,6 +52,7 @@ def evaluate_policy(
     greedy: bool = True,
     temperature: float = 1.0,
     use_bf16: bool = False,
+    auto_hand_order: bool = True,
     lib_path: Path | None = None,
     ruleset_path: Path | None = None,
 ) -> Dict:
@@ -68,6 +69,7 @@ def evaluate_policy(
         lib_path=lib_path,
         ruleset_path=ruleset_path,
     )
+    env.set_auto_hand_order(auto_hand_order)
     wins = 0
     truncs = 0
     ante_sum = 0.0
@@ -157,6 +159,7 @@ def evaluate_policy(
 
     return {
         "mode": "greedy" if greedy else f"sampled_t{temperature}",
+        "auto_hand_order": auto_hand_order,
         "num_seeds": num_seeds,
         "seed_offset": seed_offset,
         "deck": deck,
@@ -196,6 +199,7 @@ def main() -> int:
     ap.add_argument("--deck", type=str, default="red")
     ap.add_argument("--stake", type=int, default=1)
     ap.add_argument("--device", type=str, default="auto")
+    ap.add_argument("--auto-hand-order", type=int, default=1, choices=[0, 1])
     ap.add_argument("--also-sampled", action="store_true")
     ap.add_argument("--out-json", type=Path, default=None)
     args = ap.parse_args()
@@ -222,9 +226,10 @@ def main() -> int:
         stake=args.stake,
         greedy=True,
         use_bf16=(dev.type == "cuda"),
+        auto_hand_order=bool(args.auto_hand_order),
     )
     print(
-        f"[GREEDY ] wr={res_greedy['win_rate']:.4f} ({res_greedy['wins']}/{res_greedy['num_seeds']}, "
+        f"[GREEDY  drag={args.auto_hand_order}] wr={res_greedy['win_rate']:.4f} ({res_greedy['wins']}/{res_greedy['num_seeds']}, "
         f"95% CI {res_greedy['ci95']}) | mean_ante={res_greedy['mean_ante']:.2f} "
         f"mean_round={res_greedy['mean_round']:.2f} | trunc={res_greedy['truncs']} | "
         f"{res_greedy['steps_per_sec']:.0f} steps/s ({res_greedy['seconds']:.1f}s)"
@@ -246,6 +251,7 @@ def main() -> int:
             greedy=False,
             temperature=1.0,
             use_bf16=(dev.type == "cuda"),
+            auto_hand_order=bool(args.auto_hand_order),
         )
         print(
             f"[SAMPLED] wr={res_samp['win_rate']:.4f} ({res_samp['wins']}/{res_samp['num_seeds']}, "

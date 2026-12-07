@@ -216,6 +216,23 @@ pub fn pick_heuristic_action(eng: &Engine, cands: &[Candidate]) -> usize {
                         best_i = i;
                     }
                 }
+            } else if let MacroAction::ReplaceJokerFromPack {
+                sell_slot,
+                choice_idx,
+                ..
+            } = c.action
+            {
+                if let (Some(ch), Some(oj)) = (pack.choices.get(choice_idx), eng.jokers().get(sell_slot)) {
+                    if let Some(ref nj) = ch.joker {
+                        let new_v = joker_archetype_bonus(eng, nj, c.weighted_delta.max(0.0));
+                        let old_v = joker_archetype_bonus(eng, oj, 0.0);
+                        let gain = new_v - old_v;
+                        if gain > 5.0 && gain > best_v {
+                            best_v = gain;
+                            best_i = i;
+                        }
+                    }
+                }
             }
         }
         return best_i;
@@ -263,7 +280,10 @@ pub fn pick_heuristic_action(eng: &Engine, cands: &[Candidate]) -> usize {
             if is_boss {
                 if let Some(li) = cands.iter().position(|c| {
                     if let MacroAction::SellJoker { slot, .. } = c.action {
-                        eng.jokers().get(slot).map(|j| j.joker_id == "j_luchador").unwrap_or(false)
+                        eng.jokers()
+                            .get(slot)
+                            .map(|j| !j.face_down && j.joker_id == "j_luchador")
+                            .unwrap_or(false)
                     } else {
                         false
                     }

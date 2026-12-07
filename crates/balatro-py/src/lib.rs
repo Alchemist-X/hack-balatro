@@ -1,4 +1,4 @@
-use balatro_engine::{action_name, ActionDescriptor, BoosterPackInstance, CardInstance, ConsumableInstance, Engine, JokerInstance, RunConfig, Snapshot, TagInfo, Transition, VoucherInstance};
+use balatro_engine::{action_name, ActionDescriptor, BoosterPackInstance, CardInstance, ConsumableInstance, Engine, HandSortMode, JokerInstance, RunConfig, Snapshot, TagInfo, Transition, VoucherInstance};
 use balatro_spec::RulesetBundle;
 use pyo3::exceptions::{PyFileNotFoundError, PyValueError};
 use pyo3::prelude::*;
@@ -595,6 +595,28 @@ impl PyEngine {
             .step(index)
             .map(|inner| PyTransition { inner })
             .map_err(|err| PyValueError::new_err(err.to_string()))
+    }
+
+    fn rearrange_hand(&mut self, perm: Vec<usize>) -> PyResult<()> {
+        self.inner
+            .rearrange_hand(&perm)
+            .map_err(|err| PyValueError::new_err(err.to_string()))
+    }
+
+    fn swap_hand_slots(&mut self, a: usize, b: usize) -> PyResult<()> {
+        self.inner
+            .swap_hand_slots(a, b)
+            .map_err(|err| PyValueError::new_err(err.to_string()))
+    }
+
+    fn set_hand_sort_mode(&mut self, mode: &str) -> PyResult<()> {
+        let m = match mode.trim().to_lowercase().as_str() {
+            "rank" | "desc" | "rank_desc" | "value" => HandSortMode::RankDesc,
+            "suit" | "suit desc" | "suit_desc" => HandSortMode::SuitDesc,
+            other => return Err(PyValueError::new_err(format!("unknown hand sort mode {other}"))),
+        };
+        self.inner.set_hand_sort_mode(m);
+        Ok(())
     }
 
     #[pyo3(signature = (seed=None))]

@@ -20,20 +20,32 @@ pub enum MacroAction {
     SelectBlind(usize),                 // raw 10 / 11 / 12
     SkipBlind,                          // raw 85
     RerollBoss,                         // raw 65
-    Play { mask: u16 },                 // toggle bits -> raw 8
-    Discard { mask: u16 },              // toggle bits -> raw 9
-    UseConsumable { slot: usize, target_mask: u16 }, // toggle bits (if blind) -> raw 71 + slot
+    Play {
+        mask: u16,
+        hand_perm: Option<Vec<usize>>,
+    }, // optional legal rearrange_hand -> toggle bits -> raw 8
+    Discard { mask: u16 }, // toggle bits -> raw 9
+    UseConsumable {
+        slot: usize,
+        target_mask: u16,
+        swap_pair: Option<(usize, usize)>,
+    }, // optional legal swap_hand_slots (Death) -> toggle bits -> raw 71 + slot
     SellConsumable { slot: usize },     // raw 26 + slot
     BuyShopCard { slot: usize },        // raw 14 + slot
     BuyVoucher { idx: usize },          // raw 28 or 66
     BuyPack { idx: usize },             // raw 29 or 30
-    PickPack { choice_idx: usize, target_mask: u16 }, // toggle bits (if dealt hand) -> raw 31 + choice_idx
+    PickPack {
+        choice_idx: usize,
+        target_mask: u16,
+        swap_pair: Option<(usize, usize)>,
+    }, // optional legal swap_hand_slots (Death) -> toggle bits -> raw 31 + choice_idx
     SkipPack,                           // raw 36
     RerollShop,                         // raw 79
     NextRound,                          // raw 70
     SellJoker { slot: usize, raw: usize }, // raw 80..=84 or 67..=69
     AutoReorder { swaps: Vec<usize>, log_gain: f32 }, // sequence of raw 37..=46 (move_left)
     ReplaceJoker { sell_slot: usize, sell_raw: usize, buy_slot: usize }, // [sell_raw, 14 + buy_slot]
+    ReplaceJokerFromPack { sell_slot: usize, sell_raw: usize, choice_idx: usize }, // [sell_raw, 31 + choice_idx]
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +88,7 @@ impl MacroAction {
             MacroAction::SelectBlind(raw) => out.push(*raw),
             MacroAction::SkipBlind => out.push(85),
             MacroAction::RerollBoss => out.push(65),
-            MacroAction::Play { mask } => {
+            MacroAction::Play { mask, .. } => {
                 for s in 0..16 {
                     if (mask & (1_u16 << s)) != 0 {
                         out.push(Engine::slot_to_select_action(s));
@@ -92,7 +104,9 @@ impl MacroAction {
                 }
                 out.push(9);
             }
-            MacroAction::UseConsumable { slot, target_mask } => {
+            MacroAction::UseConsumable {
+                slot, target_mask, ..
+            } => {
                 if in_blind_or_pack_hand {
                     for s in 0..16 {
                         if (target_mask & (1_u16 << s)) != 0 {
@@ -109,6 +123,7 @@ impl MacroAction {
             MacroAction::PickPack {
                 choice_idx,
                 target_mask,
+                ..
             } => {
                 if in_blind_or_pack_hand {
                     for s in 0..16 {
@@ -130,8 +145,98 @@ impl MacroAction {
                 out.push(*sell_raw);
                 out.push(14 + buy_slot);
             }
+            MacroAction::ReplaceJokerFromPack {
+                sell_raw,
+                choice_idx,
+                ..
+            } => {
+                out.push(*sell_raw);
+                out.push(31 + choice_idx);
+            }
         }
         out
+    }
+
+    /// Execute via legal hand-reordering (`rearrange_hand`/`swap_hand_slots`) + canonical raw
+    /// `0..86` `Engine::step()` calls. Returns count of raw `step()` calls executed.
+    /// Note: accounts for any pre-highlighted `Cerulean Bell` forced card (so toggling it doesn't fail/deselect).
+    pub fn apply_canonical(
+        &self,
+        eng: &mut Engine,
+        in_blind_or_pack_hand: bool,
+    ) -> Result<usize, EngineError> {
+        match self {
+            MacroAction::Play {
+                hand_perm: Some(perm),
+                ..
+            } => eng.rearrange_hand(perm)?,
+            MacroAction::UseConsumable {
+                swap_pair: Some((a, b)),
+                ..
+            }
+            | MacroAction::PickPack {
+                swap_pair: Some((a, b)),
+                ..
+            } => eng.swap_hand_slots(*a, *b)?,
+            _ => {}
+        }
+        // Snapshot currently highlighted slots (e.g., Cerulean Bell forced card stays highlighted!)
+        let pre_sel: Vec<usize> = eng.snapshot().selected_slots;
+        let toggle_diff = |eng: &mut Engine, want_mask: u16, count: &mut usize| -> Result<(), EngineError> {
+            for &s in &pre_sel {
+                if s < 16 && (want_mask & (1_u16 << s)) == 0 {
+                    eng.step(Engine::slot_to_select_action(s))?;
+                    *count += 1;
+                }
+            }
+            for s in 0..16 {
+                if (want_mask & (1_u16 << s)) != 0 && !pre_sel.contains(&s) {
+                    eng.step(Engine::slot_to_select_action(s))?;
+                    *count += 1;
+                }
+            }
+            Ok(())
+        };
+        let mut cnt = 0_usize;
+        match self {
+            MacroAction::Play { mask, .. } => {
+                toggle_diff(eng, *mask, &mut cnt)?;
+                eng.step(8)?;
+                cnt += 1;
+            }
+            MacroAction::Discard { mask } => {
+                toggle_diff(eng, *mask, &mut cnt)?;
+                eng.step(9)?;
+                cnt += 1;
+            }
+            MacroAction::UseConsumable {
+                slot, target_mask, ..
+            } => {
+                if in_blind_or_pack_hand {
+                    toggle_diff(eng, *target_mask, &mut cnt)?;
+                }
+                eng.step(71 + slot)?;
+                cnt += 1;
+            }
+            MacroAction::PickPack {
+                choice_idx,
+                target_mask,
+                ..
+            } => {
+                if in_blind_or_pack_hand {
+                    toggle_diff(eng, *target_mask, &mut cnt)?;
+                }
+                eng.step(31 + choice_idx)?;
+                cnt += 1;
+            }
+            _ => {
+                for r in self.to_raw_actions(in_blind_or_pack_hand) {
+                    eng.step(r)?;
+                    cnt += 1;
+                }
+            }
+        }
+        Ok(cnt)
     }
 
     pub fn kind_idx(&self) -> usize {
@@ -152,20 +257,32 @@ impl MacroAction {
             MacroAction::NextRound => 13,
             MacroAction::SellJoker { .. } => 14,
             MacroAction::AutoReorder { .. } => 15,
-            MacroAction::ReplaceJoker { .. } => 16,
+            MacroAction::ReplaceJoker { .. } | MacroAction::ReplaceJokerFromPack { .. } => 16,
         }
     }
 }
 
-/// Execute macro action via fast engine methods (bit-identical to `to_raw_actions` + `Engine::step`).
+/// Execute macro action via fast engine methods (bit-identical to `apply_canonical`!).
 pub fn execute_macro(eng: &mut Engine, act: &MacroAction) -> Result<(), EngineError> {
     match act {
         MacroAction::SelectBlind(raw) => eng.fast_step_raw(*raw),
         MacroAction::SkipBlind => eng.fast_step_raw(85),
         MacroAction::RerollBoss => eng.fast_step_raw(65),
-        MacroAction::Play { mask } => eng.fast_select_and_play(*mask),
+        MacroAction::Play { mask, hand_perm } => {
+            if let Some(ref p) = hand_perm {
+                eng.rearrange_hand(p)?;
+            }
+            eng.fast_select_and_play(*mask)
+        }
         MacroAction::Discard { mask } => eng.fast_select_and_discard(*mask),
-        MacroAction::UseConsumable { slot, target_mask } => {
+        MacroAction::UseConsumable {
+            slot,
+            target_mask,
+            swap_pair,
+        } => {
+            if let Some((a, b)) = swap_pair {
+                eng.swap_hand_slots(*a, *b)?;
+            }
             eng.fast_use_consumable(*slot, *target_mask)
         }
         MacroAction::SellConsumable { slot } => eng.fast_step_raw(26 + slot),
@@ -175,7 +292,13 @@ pub fn execute_macro(eng: &mut Engine, act: &MacroAction) -> Result<(), EngineEr
         MacroAction::PickPack {
             choice_idx,
             target_mask,
-        } => eng.fast_pick_pack(*choice_idx, *target_mask),
+            swap_pair,
+        } => {
+            if let Some((a, b)) = swap_pair {
+                eng.swap_hand_slots(*a, *b)?;
+            }
+            eng.fast_pick_pack(*choice_idx, *target_mask)
+        }
         MacroAction::SkipPack => eng.fast_step_raw(36),
         MacroAction::RerollShop => eng.fast_step_raw(79),
         MacroAction::NextRound => eng.fast_step_raw(70),
@@ -191,6 +314,14 @@ pub fn execute_macro(eng: &mut Engine, act: &MacroAction) -> Result<(), EngineEr
         } => {
             eng.fast_step_raw(*sell_raw)?;
             eng.fast_step_raw(14 + buy_slot)
+        }
+        MacroAction::ReplaceJokerFromPack {
+            sell_raw,
+            choice_idx,
+            ..
+        } => {
+            eng.fast_step_raw(*sell_raw)?;
+            eng.fast_pick_pack(*choice_idx, 0)
         }
     }
 }
@@ -299,6 +430,13 @@ pub fn compute_optimal_joker_reorder(
                 | "j_caino"
                 | "j_yorick"
                 | "j_baseball"
+                | "j_photograph"
+                | "j_triboulet"
+                | "j_ancient"
+                | "j_bloodstone"
+                | "j_idol"
+                | "j_baron"
+                | "j_midas_mask"
         ) || j.edition.as_deref() == Some("e_polychrome")
     });
     if !order_matters {
@@ -453,17 +591,34 @@ fn card_keep_score(c: &CardInstance, dom_suit: usize, eng: &Engine) -> f32 {
     s
 }
 
-/// Choose a strong, deterministic, strictly visible-info target mask for a Tarot/Spectral consumable.
-pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> {
+/// Choose a strong, deterministic, strictly visible-info target mask (plus optional legal
+/// `swap_hand_slots` pair for `c_death` when `auto_hand_order == true`) for a Tarot/Spectral consumable.
+pub fn smart_consumable_target_mask(
+    eng: &Engine,
+    cons_id: &str,
+    auto_hand_order: bool,
+) -> Option<(u16, Option<(usize, usize)>)> {
     let (min_t, max_t) = Engine::consumable_target_limits(cons_id);
     if min_t == 0 && max_t == 0 {
-        return Some(0);
+        return Some((0, None));
     }
     let hand = eng.available();
     let n = hand.len().min(16);
     if n < min_t {
         return None;
     }
+    // Note: when Cerulean Bell has a forced card during Blind (not pack), a consumable can only be
+    // executed via canonical `Engine::step()` if the forced card is included (cannot deselect forced card!).
+    let forced_pos = if eng.open_pack().is_none()
+        && *eng.phase() == Phase::Blind
+        && !eng.boss_blind_disabled()
+        && eng.active_boss_effect_pub() == Some(BossEffect::CeruleanBell)
+    {
+        hand[..n].iter().position(|c| c.forced_selection)
+    } else {
+        None
+    };
+
     let (m_suits, _, _) = eng.master_deck_summary();
     let dom_suit = m_suits
         .iter()
@@ -477,24 +632,98 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
         .map(|c| card_keep_score(c, dom_suit, eng))
         .collect();
 
+    let force_include = |mut mask: u16| -> u16 {
+        if let Some(fp) = forced_pos {
+            if (mask & (1_u16 << fp)) == 0 {
+                if (mask.count_ones() as usize) >= max_t {
+                    // Drop the highest set bit
+                    let drop_b = 15 - mask.leading_zeros();
+                    mask &= !(1_u16 << drop_b);
+                }
+                mask |= 1_u16 << fp;
+            }
+        }
+        mask
+    };
+
     match cons_id {
         "c_death" => {
-            // Left slot turns into copy of right slot (`left < right`): maximize vals[right] - vals[left]!
-            let mut best = (0_usize, 1_usize);
+            if n < 2 {
+                return None;
+            }
+            if auto_hand_order {
+                // Allow dragging junk to LEFT of target via a single legal swap_hand_slots!
+                let mut best: Option<(usize, usize)> = None;
+                let mut best_diff = -1e9_f32;
+                for junk in 0..n {
+                    for target in 0..n {
+                        if junk == target || hand[junk].face_down || hand[target].face_down {
+                            continue;
+                        }
+                        if let Some(fp) = forced_pos {
+                            if junk != fp && target != fp {
+                                continue;
+                            }
+                        }
+                        let d = vals[target] - vals[junk];
+                        if d > best_diff {
+                            best_diff = d;
+                            best = Some((junk, target));
+                        }
+                    }
+                }
+                let (junk, target) = best.unwrap_or_else(|| {
+                    if let Some(fp) = forced_pos {
+                        (fp, if fp == 0 { 1 } else { 0 })
+                    } else {
+                        (0, 1)
+                    }
+                });
+                let swap = if junk > target {
+                    Some((target, junk))
+                } else {
+                    None
+                };
+                return Some(((1_u16 << junk) | (1_u16 << target), swap));
+            }
+            // Strict no-drag order: left slot (`l < r`) turns into copy of right slot
+            let mut best: Option<(usize, usize)> = None;
             let mut best_diff = -1e9_f32;
             for l in 0..n {
                 for r in (l + 1)..n {
                     if hand[l].face_down || hand[r].face_down {
                         continue;
                     }
+                    if let Some(fp) = forced_pos {
+                        if l != fp && r != fp {
+                            continue;
+                        }
+                    }
                     let d = vals[r] - vals[l];
                     if d > best_diff {
                         best_diff = d;
-                        best = (l, r);
+                        best = Some((l, r));
                     }
                 }
             }
-            Some((1_u16 << best.0) | (1_u16 << best.1))
+            let (l, r) = best.unwrap_or_else(|| {
+                if let Some(fp) = forced_pos {
+                    let o = if fp == 0 { 1 } else { 0 };
+                    (fp.min(o), fp.max(o))
+                } else {
+                    (0, 1)
+                }
+            });
+            Some(((1_u16 << l) | (1_u16 << r), None))
+        }
+        "c_aura" => {
+            // Vanilla `card.lua:1545`: Aura requires exactly 1 editionless card (never peek at face_down!)
+            let mut cands: Vec<usize> = (0..n)
+                .filter(|&i| !hand[i].face_down && hand[i].edition.is_none())
+                .filter(|&i| forced_pos.map(|fp| fp == i).unwrap_or(true))
+                .collect();
+            cands.sort_by(|&a, &b| vals[b].partial_cmp(&vals[a]).unwrap_or(std::cmp::Ordering::Equal));
+            cands.first().map(|&i| (1_u16 << i, None))
         }
         "c_hanged_man" => {
             // Destroy lowest-value cards
@@ -504,7 +733,7 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
             for &i in idxs.iter().take(max_t) {
                 mask |= 1_u16 << i;
             }
-            Some(mask)
+            Some((force_include(mask), None))
         }
         "c_star" | "c_moon" | "c_sun" | "c_world" => {
             let target_suit = match cons_id {
@@ -525,13 +754,13 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
                     .then_with(|| vals[b].partial_cmp(&vals[a]).unwrap_or(std::cmp::Ordering::Equal))
             });
             if cands.is_empty() {
-                cands.push(0);
+                cands.push(forced_pos.unwrap_or(0));
             }
             let mut mask = 0_u16;
             for &i in cands.iter().take(max_t) {
                 mask |= 1_u16 << i;
             }
-            Some(mask)
+            Some((force_include(mask), None))
         }
         "c_strength" => {
             let mut rcnt = [0_u8; 13];
@@ -563,7 +792,7 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
             for &i in idxs.iter().take(max_t) {
                 mask |= 1_u16 << i;
             }
-            Some(mask)
+            Some((force_include(mask), None))
         }
         "c_chariot" | "c_devil" | "c_trance" | "c_medium" | "c_tower" => {
             // Hold-in-hand / discard-fodder enhancements prefer low off-suit unenhanced cards
@@ -585,7 +814,11 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
                     if c.seal.is_some() && matches!(cons_id, "c_trance" | "c_medium") {
                         sc -= 10.0;
                     }
-                    if cons_id == "c_chariot" && c.rank.vanilla_id() == 13 && eng.has_active_joker_pub("j_baron") {
+                    if cons_id == "c_chariot"
+                        && !c.is_stone()
+                        && c.rank.vanilla_id() == 13
+                        && eng.has_active_joker_pub("j_baron")
+                    {
                         sc += 20.0;
                     }
                     sc
@@ -596,10 +829,10 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
             for &i in idxs.iter().take(max_t) {
                 mask |= 1_u16 << i;
             }
-            Some(mask)
+            Some((force_include(mask), None))
         }
         _ => {
-            // Scoring enhancements / Aura / Deja Vu (Red Seal) / Talisman / Cryptid -> best cards!
+            // Scoring enhancements / Deja Vu (Red Seal) / Talisman / Cryptid -> best cards!
             let mut idxs: Vec<usize> = (0..n).collect();
             let prefers_unenhanced = matches!(
                 cons_id,
@@ -615,9 +848,6 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
                     if prefers_unenhanced && c.enhancement.is_some() {
                         sc -= 8.0;
                     }
-                    if cons_id == "c_aura" && c.edition.is_some() {
-                        sc -= 12.0;
-                    }
                     if matches!(cons_id, "c_deja_vu" | "c_talisman") && c.seal.is_some() {
                         sc -= 12.0;
                     }
@@ -629,33 +859,21 @@ pub fn smart_consumable_target_mask(eng: &Engine, cons_id: &str) -> Option<u16> 
             for &i in idxs.iter().take(max_t) {
                 mask |= 1_u16 << i;
             }
-            Some(mask)
+            Some((force_include(mask), None))
         }
     }
 }
 
-/// Is using consumable `cons_id` actually meaningful right now? (Avoids wasting Fool/target cards in Shop!)
-pub fn consumable_is_usable_now(eng: &Engine, cons_id: &str, in_hand: bool) -> bool {
-    let (min_t, _) = Engine::consumable_target_limits(cons_id);
-    if min_t > 0 && (!in_hand || eng.available().len() < min_t) {
+/// Is using consumable `cons_id` strictly vanilla-legal AND meaningful right now?
+pub fn consumable_is_usable_now(eng: &Engine, cons_id: &str, set: &str, from_inventory: bool) -> bool {
+    if !eng.can_use_consumable_id(cons_id, set, from_inventory, true) {
         return false;
     }
     match cons_id {
-        "c_fool" => {
-            eng.last_tarot_planet_id()
-                .map(|id| id != "c_fool")
-                .unwrap_or(false)
+        "c_temperance" if from_inventory => {
+            eng.jokers().iter().map(|j| j.sell_value).sum::<i32>() > 0
         }
-        "c_judgement" | "c_soul" | "c_wraith" => eng.can_fit_joker_pub(None),
-        "c_wheel_of_fortune" | "c_ectoplasm" | "c_hex" => {
-            eng.jokers().iter().any(|j| j.edition.is_none())
-        }
-        "c_ankh" => !eng.jokers().is_empty(),
-        "c_temperance" => eng.jokers().iter().map(|j| j.sell_value).sum::<i32>() > 0,
-        "c_hermit" => eng.money() > 0,
-        "c_immolate" | "c_familiar" | "c_grim" | "c_incantation" | "c_sigil" | "c_ouija" => {
-            in_hand && !eng.available().is_empty()
-        }
+        "c_hermit" if from_inventory => eng.money() > 0,
         _ => true,
     }
 }
@@ -717,6 +935,7 @@ fn eval_discard_info(
     let has_baron = eng.has_active_joker_pub("j_baron");
     let has_four_fingers = eng.has_active_joker_pub("j_four_fingers");
     let smeared = eng.has_active_joker_pub("j_smeared");
+    let pareidolia = eng.has_active_joker_pub("j_pareidolia");
 
     let mut info = DiscardInfo::default();
     let mut kept_suits = [0_u8; 4];
@@ -739,6 +958,9 @@ fn eval_discard_info(
                 if c.seal.as_deref() == Some("Purple") {
                     info.disc_purple_seal += 1;
                 }
+                if c.is_face_with_pareidolia(pareidolia, false) {
+                    disc_faces += 1;
+                }
                 if !c.is_stone() {
                     let ri = c.rank.index();
                     let si = c.suit.index();
@@ -752,15 +974,12 @@ fn eval_discard_info(
                     if c.rank.vanilla_id() == 11 {
                         info.jacks_disc += 1;
                     }
-                    if c.is_face_card() {
-                        disc_faces += 1;
-                    }
                 }
             }
         } else if !c.face_down {
             if matches!(c.enhancement.as_deref(), Some("m_steel") | Some("m_gold"))
                 || c.seal.as_deref() == Some("Blue")
-                || (has_baron && c.rank.vanilla_id() == 13)
+                || (has_baron && !c.is_stone() && c.rank.vanilla_id() == 13)
             {
                 info.kept_hold_value += 1;
             }
@@ -845,7 +1064,7 @@ fn eval_discard_info(
     info.hits_faceless = disc_faces >= 3 && eng.has_active_joker_pub("j_faceless");
     info.hits_trading = info.num_cards == 1
         && eng.has_active_joker_pub("j_trading")
-        && eng.discards() == eng.base_discards();
+        && eng.discards_used_this_round() == 0;
     info.avg_disc_rank = if info.num_cards > 0 {
         (disc_rank_sum as f32) / (info.num_cards as f32 * 13.0)
     } else {
@@ -911,8 +1130,34 @@ pub fn generate_candidates(
     eng: &Engine,
     vocab: &VocabMap<'_>,
 ) -> (Vec<Candidate>, [f64; 8], f64) {
+    generate_candidates_ex(eng, vocab, true, None)
+}
+
+/// Extended candidate generator supporting `auto_hand_order` toggle (zero-loop legal
+/// visible-info hand rearrangement on `Play` and `c_death`) and per-slot `base_ref` cache.
+pub fn generate_candidates_ex(
+    eng: &Engine,
+    vocab: &VocabMap<'_>,
+    auto_hand_order: bool,
+    cached_base_ref: Option<[f64; 8]>,
+) -> (Vec<Candidate>, [f64; 8], f64) {
     let mut out: Vec<Candidate> = Vec::with_capacity(MAX_CANDS);
-    let base_ref = eng.eval_lineup_ref_scores(eng.jokers());
+    let any_j_fd = eng.any_joker_face_down();
+    let base_ref = if let Some(br) = cached_base_ref {
+        br
+    } else if any_j_fd {
+        // Amber Acorn anti-leak: canonicalize by `sort_id` and suppress Blueprint/Brainstorm copying!
+        let mut canon: Vec<JokerInstance> = eng
+            .jokers()
+            .iter()
+            .filter(|j| !matches!(j.joker_id.as_str(), "j_blueprint" | "j_brainstorm"))
+            .cloned()
+            .collect();
+        canon.sort_by_key(|j| j.sort_id);
+        eng.eval_lineup_ref_scores(&canon)
+    } else {
+        eng.eval_lineup_ref_scores(eng.jokers())
+    };
     let w = ref_hand_weights(eng);
     let mut best_play_det = 0.0_f64;
 
@@ -923,6 +1168,8 @@ pub fn generate_candidates(
     // 1. Open booster pack
     if let Some(pack) = eng.open_pack() {
         let dealt = eng.pack_dealt_hand();
+        let mut want_joker_room = false;
+        let mut want_cons_room = false;
         for (i, ch) in pack.choices.iter().enumerate().take(5) {
             if let Some(ref j) = ch.joker {
                 if eng.can_fit_joker_pub(j.edition.as_deref()) {
@@ -932,6 +1179,7 @@ pub fn generate_candidates(
                         action: MacroAction::PickPack {
                             choice_idx: i,
                             target_mask: 0,
+                            swap_pair: None,
                         },
                         preview: None,
                         discard_info: None,
@@ -940,35 +1188,140 @@ pub fn generate_candidates(
                         joker_delta: delta,
                         weighted_delta: wd,
                     });
+                } else {
+                    want_joker_room = true;
                 }
             } else if let Some(ref cid) = ch.consumable_id {
-                let tmask = if dealt {
-                    smart_consumable_target_mask(eng, cid).unwrap_or(0)
+                if matches!(cid.as_str(), "c_judgement" | "c_soul" | "c_wraith" | "c_ankh")
+                    && !eng.can_fit_joker_pub(None)
+                {
+                    want_joker_room = true;
+                }
+                if matches!(cid.as_str(), "c_fool" | "c_emperor" | "c_high_priestess")
+                    && !eng.can_fit_consumable_pub(None)
+                {
+                    want_cons_room = true;
+                }
+                if !eng.can_pick_pack_choice(i, true) {
+                    continue;
+                }
+                let target_res = if dealt {
+                    smart_consumable_target_mask(eng, cid, auto_hand_order)
                 } else {
-                    0
+                    Some((0, None))
                 };
-                out.push(Candidate {
-                    action: MacroAction::PickPack {
-                        choice_idx: i,
-                        target_mask: tmask,
-                    },
-                    preview: None,
-                    discard_info: None,
-                    item_vocab_id: vocab.cons(cid),
-                    cost: 0,
-                    joker_delta: [0.0; 8],
-                    weighted_delta: 0.0,
-                });
+                if let Some((tmask, swap_pair)) = target_res {
+                    out.push(Candidate {
+                        action: MacroAction::PickPack {
+                            choice_idx: i,
+                            target_mask: tmask,
+                            swap_pair,
+                        },
+                        preview: None,
+                        discard_info: None,
+                        item_vocab_id: vocab.cons(cid),
+                        cost: 0,
+                        joker_delta: [0.0; 8],
+                        weighted_delta: 0.0,
+                    });
+                }
             } else if ch.card.is_some() {
                 out.push(Candidate {
                     action: MacroAction::PickPack {
                         choice_idx: i,
                         target_mask: 0,
+                        swap_pair: None,
                     },
                     preview: None,
                     discard_info: None,
                     item_vocab_id: 0,
                     cost: 0,
+                    joker_delta: [0.0; 8],
+                    weighted_delta: 0.0,
+                });
+            }
+        }
+        // Atomic `ReplaceJokerFromPack` inside full Buffoon packs (`[sell_raw, 31 + choice_idx]`)!
+        if pack.kind == "Buffoon"
+            && want_joker_room
+            && !any_j_fd
+            && eng.jokers().len() == eng.joker_slot_limit_eff()
+        {
+            for (i, ch) in pack.choices.iter().enumerate().take(5) {
+                if let Some(ref pj) = ch.joker {
+                    if pj.edition.as_deref() == Some("e_negative") {
+                        continue;
+                    }
+                    for (jslot, owned_j) in eng.jokers().iter().enumerate().take(8) {
+                        if out.len() + 1 >= MAX_CANDS {
+                            break;
+                        }
+                        if owned_j.edition.as_deref() == Some("e_negative")
+                            || (owned_j.joker_id == "j_invisible"
+                                && owned_j
+                                    .runtime_state
+                                    .get("invis_rounds")
+                                    .copied()
+                                    .unwrap_or(0.0)
+                                    >= 2.0
+                                && eng.jokers().len() >= 2)
+                        {
+                            continue;
+                        }
+                        if let Some(sell_raw) = eng.sell_joker_raw_action(jslot) {
+                            let delta = eng.probe_joker_delta(&base_ref, Some(pj), Some(jslot));
+                            let wd = weighted_dot(&delta, &w);
+                            out.push(Candidate {
+                                action: MacroAction::ReplaceJokerFromPack {
+                                    sell_slot: jslot,
+                                    sell_raw,
+                                    choice_idx: i,
+                                },
+                                preview: None,
+                                discard_info: None,
+                                item_vocab_id: vocab.joker(&pj.joker_id),
+                                cost: -owned_j.sell_value,
+                                joker_delta: delta,
+                                weighted_delta: wd,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        // Allow selling a Joker inside Arcana/Spectral pack when Soul/Judgement/Wraith/Ankh needs room!
+        if pack.kind != "Buffoon" && want_joker_room && !any_j_fd {
+            for (jslot, oj) in eng.jokers().iter().enumerate().take(8) {
+                if out.len() + 1 >= MAX_CANDS {
+                    break;
+                }
+                if let Some(raw) = eng.sell_joker_raw_action(jslot) {
+                    let delta = eng.probe_joker_delta(&base_ref, None, Some(jslot));
+                    let wd = weighted_dot(&delta, &w);
+                    out.push(Candidate {
+                        action: MacroAction::SellJoker { slot: jslot, raw },
+                        preview: None,
+                        discard_info: None,
+                        item_vocab_id: vocab.joker(&oj.joker_id),
+                        cost: -oj.sell_value,
+                        joker_delta: delta,
+                        weighted_delta: wd,
+                    });
+                }
+            }
+        }
+        // Allow selling a held consumable inside Arcana/Spectral pack if Fool/Emperor/Priestess needs space
+        if want_cons_room {
+            for (cslot, oc) in eng.consumables().iter().enumerate().take(2) {
+                if out.len() + 1 >= MAX_CANDS {
+                    break;
+                }
+                out.push(Candidate {
+                    action: MacroAction::SellConsumable { slot: cslot },
+                    preview: None,
+                    discard_info: None,
+                    item_vocab_id: vocab.cons(&oc.consumable_id),
+                    cost: -oc.sell_value,
                     joker_delta: [0.0; 8],
                     weighted_delta: 0.0,
                 });
@@ -1038,14 +1391,17 @@ pub fn generate_candidates(
             // Enumerate all 1..=5 subsets (for n <= 12, C(12,<=5)=1585; fast! If n > 11, restrict to top 11 cards + forced)
             let mut active_slots: Vec<usize> = (0..n).collect();
             if n > 11 {
-                // Keep top 11 slots prioritizing forced card, high ranks, enhanced/seals, dominant suit
+                // Keep top 11 slots prioritizing forced card, visible high ranks, enhanced/seals (NEVER peek at face_down!)
                 let mut sc: Vec<(usize, i32)> = (0..n)
                     .map(|i| {
                         let c = &hand[i];
-                        let mut v = c.rank.index() as i32 * 2;
                         if Some(i) == forced_pos {
-                            v += 1000;
+                            return (i, 1000);
                         }
+                        if c.face_down {
+                            return (i, -100);
+                        }
+                        let mut v = if c.is_stone() { 10 } else { c.rank.index() as i32 * 2 };
                         if c.enhancement.is_some() {
                             v += 12;
                         }
@@ -1118,14 +1474,34 @@ pub fn generate_candidates(
                 });
                 best_play_det = all_plays.first().map(|p| p.det_score).unwrap_or(0.0);
 
+                let raw_best_det = best_play_det;
                 let mut seen_masks: Vec<u16> = Vec::with_capacity(24);
-                let mut add_play = |pv: PlayPreview, out: &mut Vec<Candidate>| {
+                let mut add_play = |mut pv: PlayPreview, out: &mut Vec<Candidate>| {
                     if seen_masks.len() >= 20 || seen_masks.contains(&pv.slot_mask) {
                         return;
                     }
                     seen_masks.push(pv.slot_mask);
+                    let hand_perm = if auto_hand_order {
+                        if let Some((perm, new_mask, opt_pv)) =
+                            eng.compute_best_visible_hand_order_for_play(pv.slot_mask)
+                        {
+                            pv = opt_pv;
+                            pv.slot_mask = new_mask;
+                            if pv.det_score > best_play_det {
+                                best_play_det = pv.det_score;
+                            }
+                            Some(perm)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     out.push(Candidate {
-                        action: MacroAction::Play { mask: pv.slot_mask },
+                        action: MacroAction::Play {
+                            mask: pv.slot_mask,
+                            hand_perm,
+                        },
                         preview: Some(pv),
                         discard_info: None,
                         item_vocab_id: 0,
@@ -1136,10 +1512,10 @@ pub fn generate_candidates(
                 };
 
                 // Best 5-card kicker-dig variant matching top play's det_score (free extra card draw!)
-                if n >= 5 && eng.plays() > 1 && best_play_det > 0.0 && best_play_det < rem_score {
+                if n >= 5 && eng.plays() > 1 && raw_best_det > 0.0 && raw_best_det < rem_score {
                     if let Some(dig_top) = all_plays
                         .iter()
-                        .filter(|p| p.num_cards == 5 && p.det_score >= best_play_det * 0.999 && p.gold_held == all_plays[0].gold_held && p.steel_held == all_plays[0].steel_held)
+                        .filter(|p| p.num_cards == 5 && p.det_score >= raw_best_det * 0.999 && p.gold_held == all_plays[0].gold_held && p.steel_held == all_plays[0].steel_held)
                         .min_by_key(|p| p.glass_count)
                     {
                         add_play(*dig_top, &mut out);
@@ -1209,8 +1585,10 @@ pub fn generate_candidates(
                     }
                 }
                 // Best single-6 play on first hand (for Sixth Sense!)
-                if eng.has_active_joker_pub("j_sixth_sense") && eng.plays() == eng.base_plays() {
-                    if let Some(s6) = (0..n).find(|&i| !hand[i].face_down && hand[i].rank.vanilla_id() == 6) {
+                if eng.has_active_joker_pub("j_sixth_sense") && eng.hands_played_this_round() == 0 {
+                    if let Some(s6) = (0..n).find(|&i| {
+                        !hand[i].face_down && !hand[i].is_stone() && hand[i].rank.vanilla_id() == 6
+                    }) {
                         let m6 = 1_u16 << s6;
                         if forced_pos.map(|fp| fp == s6).unwrap_or(true) {
                             add_play(eng.preview_play(m6, true), &mut out);
@@ -1218,7 +1596,7 @@ pub fn generate_candidates(
                     }
                 }
                 // Best single card for DNA on first hand!
-                if eng.has_active_joker_pub("j_dna") && eng.plays() == eng.base_plays() {
+                if eng.has_active_joker_pub("j_dna") && eng.hands_played_this_round() == 0 {
                     let (ms, _, _) = eng.master_deck_summary();
                     let ds = ms.iter().enumerate().max_by_key(|&(_, &c)| c).map(|(i, _)| i).unwrap_or(0);
                     if let Some(best_s) = (0..n)
@@ -1309,7 +1687,16 @@ pub fn generate_candidates(
                 let (rem_suits, rem_ranks, rem_tot_u8) = eng.remaining_deck_histogram();
                 let rem_tot = rem_tot_u8 as u32;
                 let mut disc_masks: Vec<u16> = Vec::with_capacity(14);
-                let mut add_disc = |mask: u16| {
+                let mut add_disc = |mut mask: u16| {
+                    if let Some(fp) = forced_pos {
+                        if mask != 0 && (mask & (1_u16 << fp)) == 0 {
+                            if mask.count_ones() >= 5 {
+                                let drop_b = 15 - mask.leading_zeros();
+                                mask &= !(1_u16 << drop_b);
+                            }
+                            mask |= 1_u16 << fp;
+                        }
+                    }
                     let cnt = mask.count_ones();
                     if cnt == 0 || cnt > 5 || disc_masks.len() >= 14 || disc_masks.contains(&mask) {
                         return;
@@ -1321,14 +1708,25 @@ pub fn generate_candidates(
                     !c.face_down
                         && (matches!(c.enhancement.as_deref(), Some("m_steel") | Some("m_gold"))
                             || c.seal.as_deref() == Some("Blue")
-                            || (eng.has_active_joker_pub("j_baron") && c.rank.vanilla_id() == 13))
+                            || (eng.has_active_joker_pub("j_baron")
+                                && !c.is_stone()
+                                && c.rank.vanilla_id() == 13))
                 };
                 let make_keep_mask = |keep: &[bool]| -> u16 {
-                    let mut cands: Vec<usize> = (0..n).filter(|&i| !keep[i]).collect();
-                    // Prefer discarding purple seals, debuffed, non-gems, low ranks first
+                    let mut cands: Vec<usize> = (0..n)
+                        .filter(|&i| !keep[i] || Some(i) == forced_pos)
+                        .collect();
+                    // Prefer discarding forced card (Cerulean Bell), visible purple seals, debuffed, non-gems, low ranks first
+                    // NEVER inspect rank/seal/debuff of `face_down` cards!
                     cands.sort_by_key(|&i| {
+                        if Some(i) == forced_pos {
+                            return -1000;
+                        }
                         let c = &hand[i];
-                        let mut k = c.rank.index() as i32;
+                        if c.face_down {
+                            return -10;
+                        }
+                        let mut k = if c.is_stone() { 4 } else { c.rank.index() as i32 };
                         if c.seal.as_deref() == Some("Purple") {
                             k -= 40;
                         }
@@ -1502,7 +1900,7 @@ pub fn generate_candidates(
                     let mut dm = 0_u16;
                     let mut k = 0;
                     for i in 0..n {
-                        if !hand[i].face_down && hand[i].rank.vanilla_id() == 11 && k < 5 {
+                        if !hand[i].face_down && !hand[i].is_stone() && hand[i].rank.vanilla_id() == 11 && k < 5 {
                             dm |= 1_u16 << i;
                             k += 1;
                         }
@@ -1510,8 +1908,11 @@ pub fn generate_candidates(
                     add_disc(dm);
                 }
                 if eng.has_active_joker_pub("j_faceless") {
+                    let pareidolia = eng.has_active_joker_pub("j_pareidolia");
                     let faces: Vec<usize> = (0..n)
-                        .filter(|&i| !hand[i].face_down && hand[i].is_face_card())
+                        .filter(|&i| {
+                            !hand[i].face_down && hand[i].is_face_with_pareidolia(pareidolia, false)
+                        })
                         .collect();
                     if faces.len() >= 3 {
                         let mut dm = 0_u16;
@@ -1537,9 +1938,16 @@ pub fn generate_candidates(
                         add_disc(dm);
                     }
                 }
-                // (h) Keep highest 3 cards (e.g. A/K/Q + hold gems)
+                // (h) Keep highest visible cards (e.g. A/K/Q + hold gems; NEVER peek at face_down!)
                 if n >= 4 {
-                    let keep: Vec<bool> = (0..n).map(|i| is_hold_gem(&hand[i]) || hand[i].rank.vanilla_id() >= 12).collect();
+                    let keep: Vec<bool> = (0..n)
+                        .map(|i| {
+                            is_hold_gem(&hand[i])
+                                || (!hand[i].face_down
+                                    && !hand[i].is_stone()
+                                    && hand[i].rank.vanilla_id() >= 12)
+                        })
+                        .collect();
                     add_disc(make_keep_mask(&keep));
                 }
 
@@ -1562,12 +1970,15 @@ pub fn generate_candidates(
                 if out.len() >= MAX_CANDS {
                     break;
                 }
-                if consumable_is_usable_now(eng, &cons.consumable_id, true) {
-                    if let Some(tmask) = smart_consumable_target_mask(eng, &cons.consumable_id) {
+                if consumable_is_usable_now(eng, &cons.consumable_id, &cons.set, true) {
+                    if let Some((tmask, swap_pair)) =
+                        smart_consumable_target_mask(eng, &cons.consumable_id, auto_hand_order)
+                    {
                         out.push(Candidate {
                             action: MacroAction::UseConsumable {
                                 slot,
                                 target_mask: tmask,
+                                swap_pair,
                             },
                             preview: None,
                             discard_info: None,
@@ -1582,8 +1993,8 @@ pub fn generate_candidates(
 
             // Optimal joker reorder macro (check once at start of blind to avoid 120-perm overhead every step)
             if out.len() < MAX_CANDS
-                && eng.plays() == eng.base_plays()
-                && eng.discards() == eng.base_discards()
+                && eng.hands_played_this_round() == 0
+                && eng.discards_used_this_round() == 0
             {
                 if let Some((swaps, gain)) = compute_optimal_joker_reorder(eng, &w) {
                     out.push(Candidate {
@@ -1602,6 +2013,7 @@ pub fn generate_candidates(
             }
 
             // Sell Joker during Blind (critical for Luchador, Verdant Leaf, Diet Cola, Invisible Joker!)
+            // Amber Acorn anti-leak: NEVER inspect `j.joker_id` on a `face_down` Joker!
             let is_verdant = !eng.boss_blind_disabled()
                 && eng.active_boss_effect_pub() == Some(BossEffect::VerdantLeaf);
             let is_boss = eng.blind_slot_idx() == 2 && !eng.boss_blind_disabled();
@@ -1610,19 +2022,28 @@ pub fn generate_candidates(
                     break;
                 }
                 let special = is_verdant
-                    || (is_boss && j.joker_id == "j_luchador")
-                    || j.joker_id == "j_diet_cola"
-                    || (j.joker_id == "j_invisible"
-                        && j.runtime_state.get("invis_rounds").copied().unwrap_or(0.0) >= 2.0);
+                    || (!j.face_down
+                        && ((is_boss && j.joker_id == "j_luchador")
+                            || j.joker_id == "j_diet_cola"
+                            || (j.joker_id == "j_invisible"
+                                && j.runtime_state
+                                    .get("invis_rounds")
+                                    .copied()
+                                    .unwrap_or(0.0)
+                                    >= 2.0)));
                 if special {
                     if let Some(raw) = eng.sell_joker_raw_action(slot) {
-                        let delta = eng.probe_joker_delta(&base_ref, None, Some(slot));
-                        let wd = weighted_dot(&delta, &w);
+                        let (delta, wd, vid) = if j.face_down || any_j_fd {
+                            ([0.0; 8], 0.0, 0)
+                        } else {
+                            let d = eng.probe_joker_delta(&base_ref, None, Some(slot));
+                            (d, weighted_dot(&d, &w), vocab.joker(&j.joker_id))
+                        };
                         out.push(Candidate {
                             action: MacroAction::SellJoker { slot, raw },
                             preview: None,
                             discard_info: None,
-                            item_vocab_id: vocab.joker(&j.joker_id),
+                            item_vocab_id: vid,
                             cost: -j.sell_value,
                             joker_delta: delta,
                             weighted_delta: wd,
@@ -1646,9 +2067,9 @@ pub fn generate_candidates(
                 weighted_delta: 0.0,
             });
 
-            // Reroll shop
+            // Reroll shop ($0 free rerolls always allowed even if money < bankrupt_floor!)
             let rcost = eng.shop_current_reroll_cost();
-            if money - rcost >= floor {
+            if eng.can_afford_pub(rcost) {
                 out.push(Candidate {
                     action: MacroAction::RerollShop,
                     preview: None,
@@ -1666,7 +2087,7 @@ pub fn generate_candidates(
                     break;
                 }
                 let cost = sc.buy_cost();
-                if money - cost < floor {
+                if !eng.can_afford_pub(cost) {
                     continue;
                 }
                 match &sc.item {
@@ -1717,7 +2138,7 @@ pub fn generate_candidates(
                 if out.len() >= MAX_CANDS {
                     break;
                 }
-                if money - v.cost >= floor {
+                if eng.can_afford_pub(v.cost) {
                     out.push(Candidate {
                         action: MacroAction::BuyVoucher { idx },
                         preview: None,
@@ -1735,7 +2156,7 @@ pub fn generate_candidates(
                 if out.len() >= MAX_CANDS {
                     break;
                 }
-                if money - p.cost >= floor {
+                if eng.can_afford_pub(p.cost) {
                     out.push(Candidate {
                         action: MacroAction::BuyPack { idx },
                         preview: None,
@@ -1753,11 +2174,12 @@ pub fn generate_candidates(
                 if out.len() >= MAX_CANDS {
                     break;
                 }
-                if consumable_is_usable_now(eng, &c.consumable_id, false) {
+                if consumable_is_usable_now(eng, &c.consumable_id, &c.set, true) {
                     out.push(Candidate {
                         action: MacroAction::UseConsumable {
                             slot,
                             target_mask: 0,
+                            swap_pair: None,
                         },
                         preview: None,
                         discard_info: None,
@@ -1857,7 +2279,7 @@ pub fn generate_candidates(
                                 } else {
                                     floor
                                 };
-                                if money - net_cost >= eff_floor {
+                                if bcost <= 0 || money - net_cost >= eff_floor {
                                     let delta = eng.probe_joker_delta(&base_ref, Some(shop_j), Some(jslot));
                                     let wd = weighted_dot(&delta, &w);
                                     out.push(Candidate {

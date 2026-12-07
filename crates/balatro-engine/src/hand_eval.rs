@@ -158,11 +158,291 @@ fn union_sorted(a: &[usize], b: &[usize]) -> Vec<usize> {
     out
 }
 
+/// Zero-allocation stack-only hand evaluation result (for up to 16 played cards).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HandEvalMask {
+    /// Index in `HAND_KEYS` (`0 = high_card` .. `11 = flush_five`).
+    pub top_hand: u8,
+    /// Bitmask of all poker hands contained in the played hand (`1 << idx`).
+    pub contained_mask: u16,
+    /// Bitmask of indices into `played` that score (`1 << i`).
+    pub scoring_mask: u16,
+}
+
+impl HandEvalMask {
+    #[inline]
+    pub fn contains(self, hand_idx: usize) -> bool {
+        (self.contained_mask & (1_u16 << hand_idx)) != 0
+    }
+}
+
+/// Pure-stack, zero-allocation port of `evaluate_poker_hand` + `Splash`/`Stone Card`
+/// scoring-hand augmentation for slices of up to 16 cards (`&[&CardInstance]`).
+#[inline]
+pub fn evaluate_hand_refs_mask(played: &[&CardInstance], flags: &HandEvalFlags) -> HandEvalMask {
+    let n = played.len().min(16);
+    if n == 0 {
+        return HandEvalMask::default();
+    }
+
+    let mut rank_masks = [0_u16; 13];
+    let mut stone_mask = 0_u16;
+    let mut suit_masks = [0_u16; 4]; // [Spades, Hearts, Clubs, Diamonds]
+    let min_sf = if flags.four_fingers { 4 } else { 5 };
+    let check_flush = n >= min_sf;
+
+    for i in 0..n {
+        let c = played[i];
+        let bit = 1_u16 << i;
+        if c.is_stone() {
+            stone_mask |= bit;
+        } else {
+            rank_masks[c.rank_index()] |= bit;
+            if check_flush {
+                if c.is_wild() && !c.debuffed {
+                    suit_masks[0] |= bit;
+                    suit_masks[1] |= bit;
+                    suit_masks[2] |= bit;
+                    suit_masks[3] |= bit;
+                } else if flags.smeared {
+                    if c.suit.is_black() {
+                        suit_masks[0] |= bit;
+                        suit_masks[2] |= bit;
+                    } else {
+                        suit_masks[1] |= bit;
+                        suit_masks[3] |= bit;
+                    }
+                } else {
+                    match c.suit {
+                        Suit::Spades => suit_masks[0] |= bit,
+                        Suit::Hearts => suit_masks[1] |= bit,
+                        Suit::Clubs => suit_masks[2] |= bit,
+                        Suit::Diamonds => suit_masks[3] |= bit,
+                    }
+                }
+            }
+        }
+    }
+
+    let mut p5 = 0_u16;
+    let mut p4 = 0_u16;
+    let mut p3 = 0_u16;
+    let mut p2_exact = 0_u16;
+    let mut p2_first = 0_u16;
+    let mut p2_second = 0_u16;
+    let mut highest = 0_u16;
+
+    let mut r = 13_usize;
+    while r > 0 {
+        r -= 1;
+        let m = rank_masks[r];
+        if m == 0 {
+            continue;
+        }
+        if highest == 0 {
+            highest = 1_u16 << m.trailing_zeros();
+        }
+        let cnt = m.count_ones();
+        if cnt >= 5 && p5 == 0 {
+            p5 = m;
+        }
+        if cnt >= 4 && p4 == 0 {
+            p4 = m;
+        }
+        if cnt >= 3 && p3 == 0 {
+            p3 = m;
+        }
+        if cnt == 2 && p2_exact == 0 {
+            p2_exact = m;
+        }
+        if cnt >= 2 {
+            if p2_first == 0 {
+                p2_first = m;
+            } else if p2_second == 0 {
+                p2_second = m;
+            }
+        }
+    }
+
+    let mut flush = 0_u16;
+    if check_flush {
+        for sm in suit_masks {
+            if sm.count_ones() as usize >= min_sf {
+                flush = sm;
+                break;
+            }
+        }
+    }
+
+    let mut straight = 0_u16;
+    if check_flush {
+        let mut slen = 0_usize;
+        let mut skipped = false;
+        let mut cur = 0_u16;
+        let mut rank = 14_i32;
+        while rank >= 1 {
+            let ri = if rank == 1 { 12 } else { (rank - 2) as usize };
+            let rm = rank_masks[ri];
+            if rm != 0 {
+                if rank == 1 && (cur & rank_masks[12]) != 0 {
+                    break;
+                }
+                slen += 1;
+                skipped = false;
+                cur |= rm;
+            } else if flags.shortcut && slen > 0 && !skipped {
+                skipped = true;
+            } else {
+                if slen >= min_sf && straight == 0 {
+                    straight = cur;
+                }
+                slen = 0;
+                skipped = false;
+                cur = 0;
+            }
+            rank -= 1;
+        }
+        if slen >= min_sf && straight == 0 {
+            straight = cur;
+        }
+    }
+
+    let mut mask = 0_u16;
+    let mut top = 255_u8;
+    let mut scoring = 0_u16;
+
+    if p5 != 0 && flush != 0 {
+        mask |= 1 << 11;
+        if top == 255 {
+            top = 11;
+            scoring = p5;
+        }
+    }
+    if p3 != 0 && p2_exact != 0 && flush != 0 {
+        mask |= 1 << 10;
+        if top == 255 {
+            top = 10;
+            scoring = p3 | p2_exact;
+        }
+    }
+    if p5 != 0 {
+        mask |= 1 << 9;
+        if top == 255 {
+            top = 9;
+            scoring = p5;
+        }
+    }
+    if flush != 0 && straight != 0 {
+        mask |= 1 << 8;
+        if top == 255 {
+            top = 8;
+            scoring = flush | straight;
+        }
+    }
+    if p4 != 0 {
+        mask |= 1 << 7;
+        if top == 255 {
+            top = 7;
+            scoring = p4;
+        }
+    }
+    if p3 != 0 && p2_exact != 0 {
+        mask |= 1 << 6;
+        if top == 255 {
+            top = 6;
+            scoring = p3 | p2_exact;
+        }
+    }
+    if flush != 0 {
+        mask |= 1 << 5;
+        if top == 255 {
+            top = 5;
+            scoring = flush;
+        }
+    }
+    if straight != 0 {
+        mask |= 1 << 4;
+        if top == 255 {
+            top = 4;
+            scoring = straight;
+        }
+    }
+    if p3 != 0 {
+        mask |= 1 << 3;
+        if top == 255 {
+            top = 3;
+            scoring = p3;
+        }
+    }
+    if p2_second != 0 {
+        mask |= 1 << 2;
+        if top == 255 {
+            top = 2;
+            scoring = p2_first | p2_second;
+        }
+    }
+    if p2_first != 0 {
+        mask |= 1 << 1;
+        if top == 255 {
+            top = 1;
+            scoring = p2_first;
+        }
+    }
+    if highest != 0 || top == 255 {
+        mask |= 1 << 0;
+        if top == 255 {
+            top = 0;
+            scoring = highest;
+        }
+    }
+
+    if flags.splash {
+        scoring = if n >= 16 { u16::MAX } else { (1_u16 << n) - 1 };
+    } else {
+        scoring |= stone_mask;
+    }
+
+    HandEvalMask {
+        top_hand: if top == 255 { 0 } else { top },
+        contained_mask: mask,
+        scoring_mask: scoring,
+    }
+}
+
+/// Pure-stack, zero-allocation hand evaluation on a contiguous slice (`played.len() <= 16`).
+#[inline]
+pub fn evaluate_hand_mask(played: &[CardInstance], flags: &HandEvalFlags) -> HandEvalMask {
+    let n = played.len().min(16);
+    if n == 0 {
+        return HandEvalMask::default();
+    }
+    let mut refs: [&CardInstance; 16] = [&played[0]; 16];
+    for i in 1..n {
+        refs[i] = &played[i];
+    }
+    evaluate_hand_refs_mask(&refs[..n], flags)
+}
+
 /// Exact port of `evaluate_poker_hand` + `Splash`/`Stone Card` scoring-hand augmentation
 /// from `functions/misc_functions.lua` and `functions/state_events.lua`.
 pub fn evaluate_hand(played: &[CardInstance], flags: &HandEvalFlags) -> HandEvalResult {
     if played.is_empty() {
         return HandEvalResult::default();
+    }
+    if played.len() <= 16 {
+        let m = evaluate_hand_mask(played, flags);
+        let mut scoring = Vec::with_capacity(m.scoring_mask.count_ones() as usize);
+        let mut bits = m.scoring_mask;
+        while bits != 0 {
+            let idx = bits.trailing_zeros() as usize;
+            scoring.push(idx);
+            bits &= bits - 1;
+        }
+        return HandEvalResult {
+            top_hand: m.top_hand as usize,
+            contained_mask: m.contained_mask,
+            scoring_indices: scoring,
+        };
     }
 
     let p5 = get_x_same(5, played, true);

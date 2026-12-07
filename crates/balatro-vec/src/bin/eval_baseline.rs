@@ -15,10 +15,12 @@ fn run_eval(
     num_threads: usize,
     deck: &str,
     stake: i32,
+    auto_hand_order: bool,
 ) {
     let batch = num_seeds.min(256);
     let mut vec = BalatroVecEnv::new(ruleset, batch, num_threads, seed_offset, deck, stake, false)
         .expect("create vec env");
+    vec.set_auto_hand_order(auto_hand_order);
     let mut sf = vec![0.0_f32; batch * STATE_DIM];
     let mut si = vec![0_i32; batch * STATE_IDS_DIM];
     let mut cf = vec![0.0_f32; batch * MAX_CANDS * CAND_DIM];
@@ -107,7 +109,7 @@ fn run_eval(
     let half = z * ((wr * (1.0 - wr) + z * z / (4.0 * n)) / n).sqrt() / denom;
 
     println!(
-        "[{mode:9}] seeds={num_seeds} deck={deck} stake={stake} | win_rate={wr:.4} ({wins}/{num_seeds}, 95% CI [{:.4}, {:.4}]) | mean_ante={:.2} mean_round={:.2} | trunc={truncs} | steps={step_sum} in {dt:.2}s ({:.0} macro-steps/s)",
+        "[{mode:9}] drag={auto_hand_order} seeds={num_seeds} deck={deck} stake={stake} | win_rate={wr:.4} ({wins}/{num_seeds}, 95% CI [{:.4}, {:.4}]) | mean_ante={:.2} mean_round={:.2} | trunc={truncs} | steps={step_sum} in {dt:.2}s ({:.0} macro-steps/s)",
         (center - half).max(0.0),
         (center + half).min(1.0),
         ante_sum / n,
@@ -139,6 +141,7 @@ fn main() {
         .join("../../fixtures/ruleset/balatro-1.0.1o-full.json");
     let rpath = ruleset.to_str().unwrap();
 
-    run_eval(rpath, "random", num_seeds.min(256), seed_offset, num_threads, deck, stake);
-    run_eval(rpath, "heuristic", num_seeds, seed_offset, num_threads, deck, stake);
+    run_eval(rpath, "random", num_seeds.min(256), seed_offset, num_threads, deck, stake, true);
+    run_eval(rpath, "heuristic", num_seeds, seed_offset, num_threads, deck, stake, false);
+    run_eval(rpath, "heuristic", num_seeds, seed_offset, num_threads, deck, stake, true);
 }

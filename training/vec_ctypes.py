@@ -106,6 +106,9 @@ class BalatroVecEnv:
         lib.bvec_set_rewards.argtypes = [c_vp] + [ctypes.c_float] * 10
         lib.bvec_set_rewards.restype = None
 
+        lib.bvec_set_auto_hand_order.argtypes = [c_vp, ctypes.c_uint8]
+        lib.bvec_set_auto_hand_order.restype = None
+
         self.state_dim = int(lib.bvec_state_dim())
         self.state_ids_dim = int(lib.bvec_state_ids_dim())
         self.max_cands = int(lib.bvec_max_cands())
@@ -173,6 +176,9 @@ class BalatroVecEnv:
             interest_cashout_scale,
             shop_loop_penalty,
         )
+
+    def set_auto_hand_order(self, enabled: bool) -> None:
+        self._lib.bvec_set_auto_hand_order(self._handle, ctypes.c_uint8(1 if enabled else 0))
 
     def reset(self, seeds: Optional[np.ndarray] = None) -> None:
         if seeds is not None:

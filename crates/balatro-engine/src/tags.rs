@@ -172,7 +172,7 @@ impl Engine {
                             "top",
                             trace,
                         );
-                        if let Some(j) = self.instantiate_joker(&jid, "edi", false, false, trace) {
+                        if let Some(j) = self.instantiate_joker(&jid, "editop", false, false, trace) {
                             let jname = j.name.clone();
                             self.push_owned_joker(j);
                             spawned += 1;
@@ -206,6 +206,7 @@ impl Engine {
                 );
                 let bname = new_boss.name.clone();
                 self.state.boss_blind = new_boss;
+                self.state.boss_rerolled_this_ante = true;
                 self.sync_current_blind_descriptor();
                 tag.triggered = true;
                 events.push(make_event(
@@ -363,37 +364,39 @@ impl Engine {
         events: &mut Vec<Event>,
         trace: &mut TransitionTrace,
     ) -> Option<JokerInstance> {
-        let mut idx_found: Option<(usize, &'static str)> = None;
-        for (i, tag) in self.state.active_tags.iter().enumerate() {
-            if !tag.triggered {
-                if tag.tag_id == "tag_rare" {
-                    idx_found = Some((i, "tag_rare"));
-                    break;
-                } else if tag.tag_id == "tag_uncommon" {
-                    idx_found = Some((i, "tag_uncommon"));
-                    break;
+        let (forced_rarity, append, label) = loop {
+            let mut idx_found: Option<(usize, &'static str)> = None;
+            for (i, tag) in self.state.active_tags.iter().enumerate() {
+                if !tag.triggered {
+                    if tag.tag_id == "tag_rare" {
+                        idx_found = Some((i, "tag_rare"));
+                        break;
+                    } else if tag.tag_id == "tag_uncommon" {
+                        idx_found = Some((i, "tag_uncommon"));
+                        break;
+                    }
                 }
             }
-        }
-        let (idx, kind) = idx_found?;
-        self.state.active_tags[idx].triggered = true;
-        self.state.active_tags.retain(|t| !t.triggered);
+            let (idx, kind) = idx_found?;
+            self.state.active_tags[idx].triggered = true;
+            self.state.active_tags.retain(|t| !t.triggered);
 
-        let (forced_rarity, append, label) = if kind == "tag_rare" {
-            // Rare Tag skips ("NOPE") if player owns every rare joker
-            let rare_owned: std::collections::BTreeSet<&str> = self
-                .state
-                .jokers
-                .iter()
-                .filter(|j| j.rarity == 3)
-                .map(|j| j.joker_id.as_str())
-                .collect();
-            if rare_owned.len() >= self.pools.jokers_by_rarity[2].len() {
-                return None;
+            if kind == "tag_rare" {
+                // Rare Tag skips ("NOPE") if player owns every rare joker — continue checking subsequent tags!
+                let rare_owned: std::collections::BTreeSet<&str> = self
+                    .state
+                    .jokers
+                    .iter()
+                    .filter(|j| j.rarity == 3)
+                    .map(|j| j.joker_id.as_str())
+                    .collect();
+                if rare_owned.len() >= self.pools.jokers_by_rarity[2].len() {
+                    continue;
+                }
+                break (1.0_f64, "rta", "Rare Tag");
+            } else {
+                break (0.9_f64, "uta", "Uncommon Tag");
             }
-            (1.0_f64, "rta", "Rare Tag")
-        } else {
-            (0.9_f64, "uta", "Uncommon Tag")
         };
 
         let q = self.pool_query();
