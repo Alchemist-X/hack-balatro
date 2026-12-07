@@ -82,7 +82,8 @@ def evaluate_policy(
     t0 = time.perf_counter()
     completed = 0
     if use_bf16 and device.type == "cuda":
-        amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        has_native_bf16 = torch.cuda.get_device_capability(device)[0] >= 8 and torch.cuda.is_bf16_supported()
+        amp_dtype = torch.bfloat16 if has_native_bf16 else torch.float16
         amp_ctx = torch.autocast(device_type="cuda", dtype=amp_dtype)
     elif use_bf16 and device.type == "mps":
         amp_ctx = torch.autocast(device_type="mps", dtype=torch.bfloat16)

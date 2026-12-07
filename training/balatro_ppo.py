@@ -38,7 +38,8 @@ def resolve_amp(device: torch.device, mode: str = "auto"):
     if mode == "none" or device.type == "cpu":
         return torch.autocast(device_type="cpu", enabled=False), None, False, "fp32"
     if device.type == "cuda":
-        if mode == "bf16" or (mode == "auto" and torch.cuda.is_bf16_supported()):
+        has_native_bf16 = torch.cuda.get_device_capability(device)[0] >= 8 and torch.cuda.is_bf16_supported()
+        if mode == "bf16" or (mode == "auto" and has_native_bf16):
             return torch.autocast(device_type="cuda", dtype=torch.bfloat16), None, True, "cuda-bf16"
         scaler = torch.amp.GradScaler("cuda")
         return torch.autocast(device_type="cuda", dtype=torch.float16), scaler, True, "cuda-fp16"
