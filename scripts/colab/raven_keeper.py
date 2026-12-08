@@ -3,25 +3,27 @@
 
 Runs inside `tmux` on Raven (`/data/raven/hack-balatro-gauntlet/`):
   - Every `--interval` sec (default 480s = 8m): refreshes Colab status, sends a tiny
-    keepalive exec if kernel is IDLE, downloads train log, gauntlet_summary.json,
-    per-round metrics.jsonl, active round best.pt (on >= +1.5% dev-256 jump),
+    keepalive exec if kernel is IDLE, checks CU spend cap & disk free space,
+    downloads train log, gauntlet_summary.json, per-round metrics.jsonl, active
+    round best.pt (on >= +1.5% dev jump), stake*_best.pt (on val-512 improvement),
     cleared stake*_test1024.json, and stake*_champion.pt.
   - Enforces Huginn shared permission rule (`chmod a+rX,g+rwX`) on /data/raven outputs.
     NEVER touches or exposes credentials (which live privately in ~/.config/ with 0600).
-  - Auto-stops Colab session immediately upon clean completion (`/content/train_v2.done`
-    or `highest_cleared_stake == 8` or `--max-wall-hours` safety cap).
-  - If `--auto-resume` is enabled and Colab preempts/drops the VM before budget ends,
-    automatically probes G4 -> A100 -> A100-hm -> L4 (rate <= 13 CU/hr), uploads the
-    repo bundle + latest backed-up checkpoint, rebuilds Rust, and resumes from the
-    exact interrupted Stake for the remaining budget!
+  - Auto-stops Colab session immediately upon clean completion (`/content/train_v2.done`,
+    `highest_cleared_stake >= --max-stake`, `--max-wall-hours`, or `--max-cu-spend`).
+  - If `--auto-resume` is enabled and Colab preempts/drops the VM (or `--session auto`
+    for initial launch), automatically probes G4 -> A100 -> A100-hm -> L4 (rate <= max-rate),
+    uploads repo bundle + best current checkpoint, rebuilds Rust, and resumes from the
+    exact interrupted Stake with a fresh disjoint `--seed-epoch`!
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -68,8 +70,51 @@ def clean_lines(s: str) -> list[str]:
     ]
 
 
+def parse_usage_cu(uout: str) -> tuple[float | None, float | None]:
+    balance: float | None = None
+    rate: float | None = None
+    for ln in clean_lines(uout):
+        low = ln.lower()
+        if "balance" in low:
+            m = re.search(r"(\d+(?:\.\d+)?)", ln.split(":", 1)[-1])
+            if m:
+                balance = float(m.group(1))
+        if "usage rate:" in low:
+            m = re.search(r"(\d+(?:\.\d+)?)", ln.split(":", 1)[-1])
+            if m:
+                rate = float(m.group(1))
+    return balance, rate
+
+
 def ensure_shared_perms(work_dir: Path) -> None:
     subprocess.run(["chmod", "-R", "a+rX,g+rwX", str(work_dir)], check=False, stderr=subprocess.DEVNULL)
+
+
+def prune_old_round_ckpts(work_dir: Path, min_free_gb: float, max_round_ckpts: int) -> None:
+    ckpt_dir = work_dir / "checkpoints"
+    if not ckpt_dir.exists():
+        return
+    free_gb = shutil.disk_usage(work_dir).free / (1024 ** 3)
+    round_pts = sorted(ckpt_dir.glob("*_round*_best.pt"), key=lambda p: p.stat().st_mtime)
+    if not round_pts:
+        return
+    removed = 0
+    while round_pts and (len(round_pts) > max_round_ckpts or (free_gb < min_free_gb and len(round_pts) > 2)):
+        victim = round_pts.pop(0)
+        # Safety invariant: NEVER touch champion or top-level stake*_best.pt
+        if "_round" not in victim.name or "champion" in victim.name:
+            continue
+        sz_mb = victim.stat().st_size / 1e6
+        try:
+            victim.unlink()
+            removed += 1
+            free_gb = shutil.disk_usage(work_dir).free / (1024 ** 3)
+            log(f"  [DISK-GUARD] Pruned old intermediate {victim.name} ({sz_mb:.1f} MB); free={free_gb:.1f} GB")
+        except Exception as ex:
+            log(f"  [DISK-GUARD] warn deleting {victim.name}: {ex}")
+            break
+    if free_gb < min_free_gb and removed == 0:
+        log(f"  [DISK-GUARD] WARN free={free_gb:.1f} GB < {min_free_gb:.1f} GB (no prunable round ckpts)")
 
 
 def dl(session: str, rem: str, loc: Path, timeout: int = 90) -> tuple[bool, int | str]:
@@ -86,6 +131,8 @@ def dl(session: str, rem: str, loc: Path, timeout: int = 90) -> tuple[bool, int 
 
 
 def stop_session(session: str) -> None:
+    if not session or session == "auto":
+        return
     log(f"STOPPING Colab session '{session}'...")
     rc, out, err = run(["colab", "--auth=adc", "stop", "-s", session], timeout=60)
     log(f"stop rc={rc} out={' | '.join(clean_lines(out))[-160:]} err={err[-120:]}")
@@ -97,56 +144,116 @@ def stop_session(session: str) -> None:
             log(f"VERIFY usage: {ln}")
 
 
-def pick_resume_checkpoint(work_dir: Path, state: dict) -> tuple[int, Path]:
+def run_tag(state: dict, args: argparse.Namespace) -> str:
+    prefix = f"{args.wave_tag}_" if args.wave_tag else ""
+    idx = max(0, int(state.get("launch_count", 1)) - 1)
+    return f"{prefix}run{idx}"
+
+
+def pick_resume_checkpoint(work_dir: Path, state: dict, args: argparse.Namespace) -> tuple[int, Path]:
     ckpt_dir = work_dir / "checkpoints"
-    cur_stake = int(state.get("current_stake", 1))
-    highest_cleared = int(state.get("highest_cleared", 0))
-    # Prefer latest active round best for cur_stake, else highest cleared champion, else init
+    started_epoch = float(state.get("started_epoch", 0.0))
+    cur_stake = max(args.start_stake, int(state.get("current_stake", args.start_stake)))
+    highest_cleared = int(state.get("highest_cleared", args.start_stake - 1))
+    launch_count = int(state.get("launch_count", 0))
+    init_bundle = work_dir / "bundle" / args.init_ckpt_name
+
+    # On initial launch of this wave, ALWAYS start from the explicit init checkpoint!
+    if launch_count == 0 and init_bundle.exists() and init_bundle.stat().st_size > 10_000_000:
+        return args.start_stake, init_bundle
+
     sn = STAKE_NAMES.get(cur_stake, "white")
-    round_pts = sorted(ckpt_dir.glob(f"stake{cur_stake}_{sn}_round*_best.pt"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if round_pts and round_pts[0].stat().st_size > 10_000_000:
+    # 1. Prefer top-level val-512 best saved DURING THIS wave for cur_stake
+    st_best = ckpt_dir / f"stake{cur_stake}_{sn}_best.pt"
+    if st_best.exists() and st_best.stat().st_size > 10_000_000 and st_best.stat().st_mtime >= started_epoch:
+        return cur_stake, st_best
+
+    # 2. Else latest active round best saved DURING THIS wave for cur_stake
+    wave_prefix = f"{args.wave_tag}_" if args.wave_tag else ""
+    round_pts = sorted(
+        [
+            p for p in ckpt_dir.glob(f"{wave_prefix}stake{cur_stake}_{sn}_round*_best.pt")
+            if p.stat().st_size > 10_000_000 and p.stat().st_mtime >= started_epoch
+        ],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if round_pts:
         return cur_stake, round_pts[0]
-    for st in range(max(highest_cleared, cur_stake), 0, -1):
+
+    # 3. Else highest cleared champion at or above start_stake
+    for st in range(max(highest_cleared, cur_stake), args.start_stake - 1, -1):
         sn_i = STAKE_NAMES[st]
         cp = ckpt_dir / f"stake{st}_{sn_i}_champion.pt"
-        if cp.exists() and cp.stat().st_size > 10_000_000:
-            next_st = min(8, st + 1) if st <= highest_cleared else st
+        if cp.exists() and cp.stat().st_size > 10_000_000 and cp.stat().st_mtime >= started_epoch:
+            next_st = min(args.max_stake, st + 1) if st <= highest_cleared else st
             return next_st, cp
-    fallback = work_dir / "bundle" / "s1_best_6328_252_w.pt"
-    return max(1, cur_stake), fallback
+
+    # 4. Fallback to wave init bundle (e.g. if interrupted before completing round 1)
+    if init_bundle.exists() and init_bundle.stat().st_size > 10_000_000:
+        return cur_stake, init_bundle
+
+    # 5. Last-resort fallback to any existing champion / best
+    for st in range(max(highest_cleared, cur_stake), 0, -1):
+        sn_i = STAKE_NAMES[st]
+        for suf in ("champion", "best"):
+            cp = ckpt_dir / f"stake{st}_{sn_i}_{suf}.pt"
+            if cp.exists() and cp.stat().st_size > 10_000_000:
+                next_st = min(args.max_stake, st + 1) if (suf == "champion" and st <= highest_cleared) else st
+                return next_st, cp
+    return max(1, cur_stake), init_bundle
 
 
-def reprovision_and_launch(work_dir: Path, state: dict, rem_min: float, target_wr: float, max_rate: float) -> str | None:
-    start_stake, ckpt_path = pick_resume_checkpoint(work_dir, state)
+def reprovision_and_launch(
+    work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
+) -> str | None:
+    start_stake, ckpt_path = pick_resume_checkpoint(work_dir, state, args)
     bundle_tar = work_dir / "bundle" / "hack-balatro-v2.tar.gz"
     if not bundle_tar.exists() or not ckpt_path.exists():
-        log(f"ERROR: missing bundle ({bundle_tar.exists()}) or ckpt ({ckpt_path.exists()})")
+        log(f"ERROR: missing bundle ({bundle_tar.exists()}) or ckpt ({ckpt_path.exists()}: {ckpt_path})")
         return None
+
+    # Disjoint seed epoch on every new launch / reprovision inside this wave
+    launch_idx = int(state.get("launch_count", 0))
+    seed_epoch_eff = args.seed_epoch + launch_idx
+    dev_stop_wr = max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025)
 
     for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
         cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
         if hm:
             cmd.append("--high-mem")
         label = f"{gpu}{'-hm' if hm else ''}"
-        log(f"[reprovision] Trying {label} ({sess})...")
+        log(f"[provision] Trying {label} ({sess})...")
         rc, _, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
         if rc != 0:
             log(f"  {label} unavailable (rc={rc})")
             continue
         _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
-        rate = None
-        for ln in clean_lines(uout):
-            if "Usage rate:" in ln:
-                try:
-                    rate = float(ln.split("Usage rate:")[1].split("/")[0].strip())
-                except Exception:
-                    pass
-        if rate is not None and rate > max_rate:
-            log(f"  {label} rate {rate:.2f}/hr > {max_rate:.2f} cap; stopping.")
+        bal, rate = parse_usage_cu(uout)
+        if bal is not None:
+            state.setdefault("start_balance_cu", bal)
+            state["last_balance_cu"] = bal
+        if rate is not None and rate > args.max_rate:
+            log(f"  {label} rate {rate:.2f}/hr > {args.max_rate:.2f} cap; stopping.")
             stop_session(sess)
             continue
 
-        log(f"  ASSIGNED {label} ({sess}, rate={rate}/hr)! Resuming from Stake {start_stake} ckpt={ckpt_path.name} rem={rem_min:.0f}m")
+        # Cap run minutes by remaining CU budget too (with small buffer)
+        eff_rem_min = rem_min
+        if args.max_cu_spend > 0 and rate and rate > 0 and "start_balance_cu" in state and bal is not None:
+            rem_cu = max(0.0, args.max_cu_spend - (state["start_balance_cu"] - bal))
+            cu_min = (rem_cu / rate) * 60.0
+            eff_rem_min = min(eff_rem_min, cu_min)
+        if eff_rem_min < 15.0:
+            log(f"  Remaining effective budget {eff_rem_min:.1f}m < 15m (rate={rate}/hr); stopping.")
+            stop_session(sess)
+            return None
+
+        log(
+            f"  ASSIGNED {label} ({sess}, rate={rate}/hr, bal={bal} CU)! "
+            f"Launching Stake {start_stake}->{args.max_stake} ckpt={ckpt_path.name} "
+            f"rem={eff_rem_min:.0f}m round={args.round_minutes:.0f}m seed_epoch={seed_epoch_eff}"
+        )
         run(["colab", "--auth=adc", "status", "-s", sess], timeout=30)
         for loc, rem in [
             (bundle_tar, "/content/hack-balatro-v2.tar.gz"),
@@ -159,7 +266,7 @@ def reprovision_and_launch(work_dir: Path, state: dict, rem_min: float, target_w
                 return None
 
         launch_py = Path("/tmp/raven_relaunch.py")
-        launch_py.write_text(f"""import os, subprocess, time
+        launch_py.write_text(f"""import os, subprocess
 os.makedirs("/content/hack-balatro", exist_ok=True)
 subprocess.check_call(["tar", "-xzf", "/content/hack-balatro-v2.tar.gz", "-C", "/content/hack-balatro"])
 ncpu = int(subprocess.check_output("nproc", shell=True, text=True).strip())
@@ -169,21 +276,23 @@ sh = f'''#!/usr/bin/env bash
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 export PYTHONUNBUFFERED=1
-echo "=== [Raven Auto-Resume {label} ncpu={{ncpu}} start_stake={start_stake}] $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+echo "=== [Raven Launch {args.wave_tag or 'w'} {label} ncpu={{ncpu}} stake={start_stake}->{args.max_stake} seed_epoch={seed_epoch_eff}] $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
 if ! command -v cargo >/dev/null 2>&1; then
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
   export PATH="$HOME/.cargo/bin:$PATH"
 fi
 cd /content/hack-balatro
 cargo build --release -p balatro-vec
-python3 scripts/colab/run_stake_gauntlet.py \\
-  --init-ckpt /content/resume_init.pt \\
-  --out-dir results/rl_runs/stake_gauntlet \\
-  --deck red --start-stake {start_stake} --max-stake 8 \\
-  --target-wr {target_wr:.4f} --dev-stop-wr {max(0.625, target_wr + 0.025):.4f} \\
-  --val-seeds 512 --test-seeds 1024 \\
-  --total-minutes {max(15.0, rem_min - 5.0):.1f} --round-minutes 70 \\
-  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\
+python3 scripts/colab/run_stake_gauntlet.py \\\\
+  --init-ckpt /content/resume_init.pt \\\\
+  --out-dir results/rl_runs/stake_gauntlet \\\\
+  --deck red --start-stake {start_stake} --max-stake {args.max_stake} \\\\
+  --target-wr {args.target_wr:.4f} --dev-stop-wr {dev_stop_wr:.4f} \\\\
+  --dev-seeds {args.dev_seeds} --eval-every 30 --save-every 30 \\\\
+  --val-seeds 512 --test-seeds 1024 \\\\
+  --total-minutes {max(15.0, eff_rem_min - 5.0):.1f} --round-minutes {args.round_minutes:.1f} \\\\
+  --seed-epoch {seed_epoch_eff} --rollback-tol 0.025 --win-reward-s3 40.0 \\\\
+  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\\\
   --amp auto --est-sps {est_sps}
 touch /content/train_v2.done
 '''
@@ -201,22 +310,31 @@ print("RELAUNCHED pid=", p.pid)
             log(f"  exec relaunch failed rc={erc}: {eerr[-180:]}")
             stop_session(sess)
             return None
-        log(f"  RELAUNCH OK: {' | '.join(clean_lines(eout))[-200:]}")
-        state["reprovisions"] = int(state.get("reprovisions", 0)) + 1
+        log(f"  LAUNCH OK: {' | '.join(clean_lines(eout))[-220:]}")
+        state["launch_count"] = launch_idx + 1
+        if launch_idx > 0:
+            state["reprovisions"] = int(state.get("reprovisions", 0)) + 1
         state["session"] = sess
+        state["gpu_label"] = label
+        state["gpu_rate_cu_hr"] = rate
+        state["active_seed_epoch"] = seed_epoch_eff
         return sess
     return None
 
 
-def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = False) -> tuple[bool, bool]:
-    """Returns (session_alive, training_done)."""
+def sync_all(
+    session: str, work_dir: Path, state: dict, args: argparse.Namespace, force_final: bool = False
+) -> tuple[bool, bool, bool]:
+    """Returns (session_alive, training_done, cu_cap_hit)."""
+    if not session or session == "auto":
+        return False, False, False
+
     rc_s, out_s, err_s = run(["colab", "--auth=adc", "status", "-s", session], timeout=35)
     lines_s = clean_lines(out_s)
     if rc_s != 0 or any("not found" in ln.lower() for ln in lines_s):
-        # Double-check server sessions list before declaring lost
         _, ls_out, _ = run(["colab", "--auth=adc", "sessions"], timeout=30)
         log(f"STATUS LOST rc={rc_s} lines={lines_s} sessions={' | '.join(clean_lines(ls_out))} err={err_s[-120:]}")
-        return False, False
+        return False, False, False
 
     log("STATUS: " + lines_s[0])
     is_idle = any("Status: IDLE" in ln for ln in lines_s)
@@ -240,16 +358,31 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
         else:
             log(f"KEEPALIVE warn rc={rk}: {kerr[-120:]}")
 
+    cu_cap_hit = False
     _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=25)
+    bal, rate = parse_usage_cu(uout)
+    if bal is not None:
+        state.setdefault("start_balance_cu", bal)
+        state["last_balance_cu"] = bal
+        spent = round(float(state["start_balance_cu"]) - bal, 3)
+        state["cu_spent"] = spent
+        if args.max_cu_spend > 0 and spent >= args.max_cu_spend:
+            cu_cap_hit = True
+    if rate is not None:
+        state["gpu_rate_cu_hr"] = rate
     for ln in clean_lines(uout):
         if any(k in ln.lower() for k in ("balance", "rate", "active")):
             log("USAGE: " + ln)
+    if "cu_spent" in state:
+        log(f"CU-GUARD: spent={state['cu_spent']:.2f} / {args.max_cu_spend:.2f} CU (start={state['start_balance_cu']:.2f})")
 
-    # Download train log + summary
-    tag = f"run{state.get('reprovisions', 0)}"
-    ok_log, lsz = dl(session, "/content/train_v2.log", work_dir / "logs" / f"gauntlet_{tag}.log", 60)
+    # Disk space check & prune old intermediate round checkpoints if needed
+    prune_old_round_ckpts(work_dir, args.min_free_gb, args.max_round_ckpts)
+
+    tag = run_tag(state, args)
+    wave_prefix = f"{args.wave_tag}_" if args.wave_tag else ""
+    ok_log, _ = dl(session, "/content/train_v2.log", work_dir / "logs" / f"gauntlet_{tag}.log", 60)
     if ok_log:
-        # Also keep latest pointer file
         src_l = work_dir / "logs" / f"gauntlet_{tag}.log"
         dst_l = work_dir / "logs" / "gauntlet_latest.log"
         dst_l.write_bytes(src_l.read_bytes())
@@ -257,6 +390,10 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
 
     sum_loc = work_dir / "gauntlet_summary.json"
     ok_sum, _ = dl(session, f"{REM_ROOT}/gauntlet_summary.json", sum_loc, 35)
+    if ok_sum and args.wave_tag:
+        wave_sum = work_dir / f"gauntlet_summary_{args.wave_tag}.json"
+        wave_sum.write_bytes(sum_loc.read_bytes())
+        os.chmod(wave_sum, 0o664)
     if not done_flag:
         ok_d, _ = dl(session, "/content/train_v2.done", work_dir / "logs" / ".train_v2.done", 15)
         if ok_d:
@@ -264,12 +401,12 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
 
     if ok_sum:
         sm = json.loads(sum_loc.read_text())
-        cur_st = int(sm.get("current_stake", state.get("current_stake", 1)))
-        hi = max(int(state.get("highest_cleared", 0)), int(sm.get("highest_cleared_stake", 0)))
+        cur_st = int(sm.get("current_stake", state.get("current_stake", args.start_stake)))
+        hi = max(int(state.get("highest_cleared", args.start_stake - 1)), int(sm.get("highest_cleared_stake", 0)))
         state["current_stake"] = cur_st
         state["highest_cleared"] = hi
-        # Merge stake snapshots into cumulative history file
         hist = state.setdefault("stake_history", {})
+        backed_best = state.setdefault("stake_best_val_backed", {})
         for sk, sr in sorted(sm.get("stakes", {}).items(), key=lambda x: int(x[0])):
             st_i = int(sk)
             sn_low = STAKE_NAMES.get(st_i, sr.get("name", "").lower())
@@ -278,8 +415,17 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
             bv = sr.get("best_val_wr", zs)
             tc = sr.get("test_certificate", {})
             log(f"  Stake {st_i} ({sr.get('name','')}): cleared={sr.get('cleared')} init_val={zs} best_val={bv} rounds={n_done_r} test={tc.get('greedy_drag_wr','-')}")
-            if sr.get("cleared") or sk not in hist:
-                hist[sk] = {"name": sr.get("name"), "cleared": sr.get("cleared"), "best_val_wr": bv, "test_certificate": tc}
+
+            prev_h = hist.get(sk, {})
+            prev_bv = prev_h.get("best_val_wr")
+            new_bv = bv if (prev_bv is None or (bv is not None and float(bv) >= float(prev_bv))) else prev_bv
+            hist[sk] = {
+                "name": sr.get("name", prev_h.get("name")),
+                "cleared": bool(sr.get("cleared") or prev_h.get("cleared")),
+                "best_val_wr": new_bv,
+                "rounds_this_wave": n_done_r,
+                "test_certificate": tc if tc else prev_h.get("test_certificate", {}),
+            }
 
             # Pull every round's raw metrics.jsonl
             max_r = n_done_r + (1 if st_i == cur_st and not sr.get("cleared") else 0)
@@ -302,17 +448,26 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
                     prev = float(state.setdefault("round_best_wr", {}).get(rkey, -1.0))
                     if best_r_wr > 0 and (force_final or prev < 0 or best_r_wr >= prev + 0.015):
                         bp_rem = f"{REM_ROOT}/stake{st_i}_{sn_low}/round{ri}/best.pt"
-                        bp_loc = work_dir / "checkpoints" / f"stake{st_i}_{sn_low}_round{ri}_best.pt"
+                        bp_loc = work_dir / "checkpoints" / f"{wave_prefix}stake{st_i}_{sn_low}_round{ri}_best.pt"
                         ok_b, bsz = dl(session, bp_rem, bp_loc, 240)
                         if ok_b and isinstance(bsz, int) and bsz > 10_000_000:
                             state["round_best_wr"][rkey] = best_r_wr
-                            log(f"  [BACKUP] {bp_loc.name} (dev-256={best_r_wr:.4f}, {bsz/1e6:.1f} MB)")
+                            log(f"  [BACKUP] {bp_loc.name} (dev={best_r_wr:.4f}, {bsz/1e6:.1f} MB)")
+
+            # Immediately back up top-level stake*_best.pt whenever val-512 improves!
+            if bv is not None and n_done_r > 0 and float(bv) > float(backed_best.get(sk, -1.0)):
+                bname = f"stake{st_i}_{sn_low}_best.pt"
+                bloc = work_dir / "checkpoints" / bname
+                ok_sb, sbsz = dl(session, f"{REM_ROOT}/{bname}", bloc, 300)
+                if ok_sb and isinstance(sbsz, int) and sbsz > 10_000_000:
+                    backed_best[sk] = float(bv)
+                    log(f"  [BEST-VAL] Saved {bname} (val-512={float(bv):.4f}, {sbsz/1e6:.1f} MB)")
 
             # Pull cleared champion + unbiased test-1024 certificate (or final stake*_best.pt)
             if sr.get("cleared") or force_final:
                 tname = f"stake{st_i}_{sn_low}_test1024.json"
                 tloc = work_dir / "reports" / tname
-                if not tloc.exists() or force_final:
+                if not tloc.exists() or force_final or sr.get("cleared"):
                     ok_t, _ = dl(session, f"{REM_ROOT}/{tname}", tloc, 35)
                     if ok_t:
                         log(f"  [REPORT] Saved {tname}")
@@ -330,21 +485,31 @@ def sync_all(session: str, work_dir: Path, state: dict, force_final: bool = Fals
     if ok_log:
         tail = (work_dir / "logs" / f"gauntlet_{tag}.log").read_text(errors="replace").splitlines()[-4:]
         for ln in tail:
-            log(f"  | {ln[:160]}")
+            log(f"  | {ln[:170]}")
 
     ensure_shared_perms(work_dir)
     if done_flag or (not pid_alive):
         log(f"Detected training completion (done={done_flag}, pid_alive={pid_alive}).")
-        return True, True
-    return True, False
+        return True, True, cu_cap_hit
+    return True, False, cu_cap_hit
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Raven 24/7 Colab Stake Gauntlet Keeper")
     ap.add_argument("--work-dir", type=Path, default=Path("/data/raven/hack-balatro-gauntlet"))
-    ap.add_argument("--session", type=str, default="balatro-l4-v2")
+    ap.add_argument("--session", type=str, default="auto", help="Existing Colab session name or 'auto' to provision")
+    ap.add_argument("--wave-tag", type=str, default="", help="Prefix for logs/metrics/round ckpts (e.g. w2)")
+    ap.add_argument("--start-stake", type=int, default=1)
+    ap.add_argument("--max-stake", type=int, default=8)
+    ap.add_argument("--round-minutes", type=float, default=120.0)
+    ap.add_argument("--dev-seeds", type=int, default=512)
+    ap.add_argument("--seed-epoch", type=int, default=0)
+    ap.add_argument("--init-ckpt-name", type=str, default="s1_best_6328_252_w.pt")
     ap.add_argument("--interval", type=int, default=480, help="Keepalive & sync interval in seconds (default 8m)")
-    ap.add_argument("--max-wall-hours", type=float, default=6.5, help="Hard wall-clock budget in hours")
+    ap.add_argument("--max-wall-hours", type=float, default=12.0, help="Hard wall-clock budget in hours")
+    ap.add_argument("--max-cu-spend", type=float, default=50.0, help="Hard Colab CU spend cap for this wave (<=0 disables)")
+    ap.add_argument("--min-free-gb", type=float, default=25.0, help="Prune old intermediate round ckpts below this free GB")
+    ap.add_argument("--max-round-ckpts", type=int, default=8, help="Max intermediate *_round*_best.pt files retained")
     ap.add_argument("--target-wr", type=float, default=0.60)
     ap.add_argument("--max-rate", type=float, default=13.0, help="Max Colab CU/hr on auto-resume")
     ap.add_argument("--auto-resume", action="store_true", default=True)
@@ -355,21 +520,40 @@ def main() -> None:
     for sub in ("checkpoints", "logs", "metrics", "reports", "paper_archive", "bundle", "scripts"):
         (work_dir / sub).mkdir(parents=True, exist_ok=True)
     state_path = work_dir / "keeper_state.json"
-    state = json.loads(state_path.read_text()) if state_path.exists() else {
-        "session": args.session,
-        "started_epoch": time.time(),
-        "current_stake": 1,
-        "highest_cleared": 0,
-        "reprovisions": 0,
-        "backed_champs": [],
-        "round_best_wr": {},
-    }
-    state["session"] = args.session or state.get("session", "balatro-l4-v2")
+    if state_path.exists():
+        state = json.loads(state_path.read_text())
+    else:
+        state = {
+            "wave_tag": args.wave_tag,
+            "session": args.session,
+            "started_epoch": time.time(),
+            "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "start_stake": args.start_stake,
+            "max_stake": args.max_stake,
+            "current_stake": args.start_stake,
+            "highest_cleared": max(0, args.start_stake - 1),
+            "launch_count": 0 if args.session == "auto" else 1,
+            "reprovisions": 0,
+            "seed_epoch_base": args.seed_epoch,
+            "max_wall_hours": args.max_wall_hours,
+            "max_cu_spend": args.max_cu_spend,
+            "backed_champs": [],
+            "round_best_wr": {},
+            "stake_best_val_backed": {},
+            "status": "running",
+        }
+    if args.session and args.session != "auto":
+        state["session"] = args.session
     t0 = float(state.get("started_epoch", time.time()))
     state_path.write_text(json.dumps(state, indent=2))
     ensure_shared_perms(work_dir)
 
-    log(f"=== RAVEN KEEPER START session={state['session']} interval={args.interval}s max_wall={args.max_wall_hours}h auto_resume={args.auto_resume} ===")
+    log(
+        f"=== RAVEN KEEPER START wave={args.wave_tag or 'default'} session={state['session']} "
+        f"stakes={args.start_stake}->{args.max_stake} round={args.round_minutes:.0f}m dev={args.dev_seeds} "
+        f"seed_epoch={args.seed_epoch} max_wall={args.max_wall_hours}h max_cu={args.max_cu_spend} "
+        f"interval={args.interval}s auto_resume={args.auto_resume} ==="
+    )
 
     while True:
         elapsed_h = (time.time() - t0) / 3600.0
@@ -379,7 +563,7 @@ def main() -> None:
 
         if rem_min <= 3.0:
             log("Reached hard wall-clock budget cap! Doing final sync and stopping Colab...")
-            sync_all(sess, work_dir, state, force_final=True)
+            sync_all(sess, work_dir, state, args, force_final=True)
             stop_session(sess)
             state["status"] = "completed_budget_cap"
             state["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -387,12 +571,22 @@ def main() -> None:
             ensure_shared_perms(work_dir)
             break
 
-        alive, done = sync_all(sess, work_dir, state, force_final=False)
+        alive, done, cu_hit = sync_all(sess, work_dir, state, args, force_final=False)
         state_path.write_text(json.dumps(state, indent=2))
+
+        if alive and cu_hit:
+            log(f"Reached hard CU spend cap ({state.get('cu_spent')} >= {args.max_cu_spend} CU)! Sweeping & stopping Colab...")
+            sync_all(sess, work_dir, state, args, force_final=True)
+            stop_session(sess)
+            state["status"] = "completed_cu_cap"
+            state["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            state_path.write_text(json.dumps(state, indent=2))
+            ensure_shared_perms(work_dir)
+            break
 
         if alive and done:
             log("Training completed cleanly! Running final artifact sweep & stopping Colab...")
-            sync_all(sess, work_dir, state, force_final=True)
+            sync_all(sess, work_dir, state, args, force_final=True)
             stop_session(sess)
             state["status"] = "completed_clean"
             state["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -401,13 +595,23 @@ def main() -> None:
             break
 
         if not alive:
-            if not args.auto_resume or rem_min < 20.0 or int(state.get("highest_cleared", 0)) >= 8:
-                log("Session gone and not auto-resuming. Exiting keeper cleanly.")
-                state["status"] = "stopped_session_lost"
+            cu_exhausted = (
+                args.max_cu_spend > 0
+                and float(state.get("cu_spent", 0.0)) >= max(0.0, args.max_cu_spend - 0.5)
+            )
+            if (
+                not args.auto_resume
+                or rem_min < 20.0
+                or cu_exhausted
+                or int(state.get("highest_cleared", 0)) >= args.max_stake
+            ):
+                log("Session gone and stop condition reached. Exiting keeper cleanly.")
+                state["status"] = "completed_target" if int(state.get("highest_cleared", 0)) >= args.max_stake else "stopped_session_lost"
+                state["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 state_path.write_text(json.dumps(state, indent=2))
                 ensure_shared_perms(work_dir)
                 break
-            new_sess = reprovision_and_launch(work_dir, state, rem_min, args.target_wr, args.max_rate)
+            new_sess = reprovision_and_launch(work_dir, state, rem_min, args)
             state_path.write_text(json.dumps(state, indent=2))
             ensure_shared_perms(work_dir)
             if new_sess is None:

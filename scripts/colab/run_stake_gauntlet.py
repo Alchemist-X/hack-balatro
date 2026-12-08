@@ -162,6 +162,15 @@ def eval_ckpt(
     )
 
 
+def ckpt_step(ckpt_path: Path) -> int | None:
+    try:
+        ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        st = ck.get("meta", {}).get("global_step")
+        return int(st) if st is not None else None
+    except Exception:
+        return None
+
+
 def save_summary(path: Path, summary: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(summary, indent=2))
@@ -178,11 +187,17 @@ def main() -> None:
     ap.add_argument("--start-stake", type=int, default=1)
     ap.add_argument("--max-stake", type=int, default=8)
     ap.add_argument("--target-wr", type=float, default=0.60, help="Confirmation val-512 win rate to advance")
-    ap.add_argument("--dev-stop-wr", type=float, default=0.625, help="Early-stop dev-256 threshold inside PPO round")
+    ap.add_argument("--dev-stop-wr", type=float, default=0.61, help="Early-stop dev threshold inside PPO round")
+    ap.add_argument("--dev-seeds", type=int, default=512, help="Intra-round dev eval seeds (512 halves noise vs 256)")
+    ap.add_argument("--eval-every", type=int, default=30, help="PPO updates between intra-round dev evals")
+    ap.add_argument("--save-every", type=int, default=30, help="PPO updates between latest.pt saves")
     ap.add_argument("--val-seeds", type=int, default=512)
     ap.add_argument("--test-seeds", type=int, default=1024)
     ap.add_argument("--total-minutes", type=float, default=355.0, help="Total gauntlet wall-clock budget")
-    ap.add_argument("--round-minutes", type=float, default=75.0, help="Max minutes per PPO stage before re-checking val-512")
+    ap.add_argument("--round-minutes", type=float, default=120.0, help="Max minutes per PPO stage before re-checking val-512")
+    ap.add_argument("--seed-epoch", type=int, default=0, help="Disjoint training seed epoch offset (200M per epoch)")
+    ap.add_argument("--rollback-tol", type=float, default=0.025, help="Continue from latest.pt unless val drops below best - tol")
+    ap.add_argument("--win-reward-s3", type=float, default=40.0, help="Terminal win reward for Stake 3-5 (+6 for Stake 6-8)")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
     ap.add_argument("--minibatch-size", type=int, default=2048)
@@ -227,6 +242,10 @@ def main() -> None:
         "deck": args.deck,
         "target_wr": args.target_wr,
         "dev_stop_wr": args.dev_stop_wr,
+        "dev_seeds": args.dev_seeds,
+        "seed_epoch": args.seed_epoch,
+        "rollback_tol": args.rollback_tol,
+        "win_reward_s3": args.win_reward_s3,
         "val_seeds": args.val_seeds,
         "test_seeds": args.test_seeds,
         "total_minutes_budget": args.total_minutes,
@@ -283,11 +302,18 @@ def main() -> None:
             )
             s_rec["zero_shot_val"] = ev_init
             best_val_wr = float(ev_init["win_rate"])
+            s_rec["best_val_wr"] = best_val_wr
+            s_rec["best_val_ante"] = float(ev_init["mean_ante"])
             best_val_ckpt = s_dir / "best_val.pt"
+            train_ckpt = s_dir / "train_cur.pt"
+            top_best_ckpt = out_dir / f"stake{stake}_{sname.lower()}_best.pt"
             atomic_copy(cur_ckpt, best_val_ckpt)
+            atomic_copy(cur_ckpt, train_ckpt)
             save_summary(summary_path, summary)
 
             rnd = 0
+            no_improve_streak = 0
+            last_mode = ""
             while best_val_wr < args.target_wr and rem_minutes() >= 6.0:
                 rnd += 1
                 # Leave ~4m at the very end for final snapshot test eval + Drive sync
@@ -295,32 +321,45 @@ def main() -> None:
                 r_dir = s_dir / f"round{rnd}"
                 r_dir.mkdir(parents=True, exist_ok=True)
 
-                # Adaptive hyperparameters: stronger exploration when far below target, low-entropy polish when close!
+                # Adaptive hyperparameters:
+                # - Long-horizon gamma=0.9985 (0.9988 polish) & strong terminal win reward on Stake 3+ (2x/4x scaling)
+                # - Continue from train_cur.pt (latest.pt) across rounds unless regression > rollback_tol
+                # - Automatically trigger low-entropy polish from best_val.pt when close (gap<=8%) OR after 2 stalled rounds!
                 gap = args.target_wr - best_val_wr
-                if gap <= 0.08:
+                win_base = (
+                    25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0))
+                )
+                trigger_polish = gap <= 0.08 or (no_improve_streak >= 2 and last_mode != "polish")
+                if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = "5.0e-5", "6.0e-6"
-                    ent_s, ent_e, ent_cap = "0.0018", "0.00025", "0.42"
-                    clip, gamma, win_r = "0.14", "0.998", "25.0"
-                elif gap <= 0.25:
+                    lr, lr_min = "4.5e-5", "4.0e-6"
+                    ent_s, ent_e, ent_cap = "0.0016", "0.00018", "0.38"
+                    clip, gamma, win_r = "0.13", "0.9988" if stake >= 3 else "0.998", f"{win_base + 4.0:.1f}"
+                    resume_src = best_val_ckpt
+                    resume_src_tag = "best_val"
+                elif gap <= 0.16:
                     mode_tag = "adapt"
-                    lr, lr_min = "1.0e-4", "2.5e-5"
-                    ent_s, ent_e, ent_cap = "0.0045", "0.0015", "0.60"
-                    clip, gamma, win_r = "0.17", "0.997", "24.0"
+                    lr, lr_min = "8.0e-5", "1.8e-5"
+                    ent_s, ent_e, ent_cap = "0.0040", "0.0012", "0.56"
+                    clip, gamma, win_r = "0.16", "0.9985" if stake >= 3 else "0.9975", f"{win_base:.1f}"
+                    resume_src = train_ckpt
+                    resume_src_tag = "train_cur"
                 else:
-                    # Big difficulty jump (e.g. Green 2x or Purple 4x or Gold): higher exploration + Ante progress shaping
+                    # Big difficulty jump (e.g. Green 2x, Black Eternal, Purple 4x): sustained exploration + long horizon
                     mode_tag = "explore"
-                    lr, lr_min = "1.4e-4", "3.5e-5"
-                    ent_s, ent_e, ent_cap = "0.0070", "0.0020", "0.70"
-                    clip, gamma, win_r = "0.20", "0.997", "28.0"
+                    lr, lr_min = "1.1e-4", "2.5e-5"
+                    ent_s, ent_e, ent_cap = "0.0065", "0.0020", "0.68"
+                    clip, gamma, win_r = "0.18", "0.9985" if stake >= 3 else "0.997", f"{win_base:.1f}"
+                    resume_src = train_ckpt
+                    resume_src_tag = "train_cur"
 
-                # Disjoint training seed ranges per (stake, round)
-                seed_base = stake * 20_000_000 + rnd * 2_000_000
+                # Strictly disjoint training seed ranges per (seed_epoch, stake, round)
+                seed_base = args.seed_epoch * 200_000_000 + stake * 20_000_000 + rnd * 2_000_000
                 r_steps = max(2_000_000, int(round(args.est_sps * r_mins * 60 / 500_000) * 500_000))
 
                 print(
-                    f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag})] "
-                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} "
+                    f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag}, from={resume_src_tag}, streak={no_improve_streak})] "
+                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} gamma={gamma} win_r={win_r} "
                     f"cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
                     flush=True,
                 )
@@ -328,7 +367,7 @@ def main() -> None:
                     sys.executable,
                     str(REPO_ROOT / "training" / "balatro_ppo.py"),
                     "--out-dir", str(r_dir),
-                    "--resume", str(best_val_ckpt),
+                    "--resume", str(resume_src),
                     "--resume-weights-only",
                     "--reset-best",
                     "--amp", args.amp,
@@ -356,13 +395,13 @@ def main() -> None:
                     "--win-reward", win_r,
                     "--loss-reward", "-1.0",
                     "--train-seed-base", str(seed_base),
-                    "--dev-seeds", "256",
+                    "--dev-seeds", str(args.dev_seeds),
                     "--dev-seed-offset", "800000",
                     "--test-seeds", "0",
-                    "--eval-every", "20",
-                    "--save-every", "20",
+                    "--eval-every", str(args.eval_every),
+                    "--save-every", str(args.save_every),
                     "--log-every", "5",
-                    "--seed", str(5000 + stake * 100 + rnd),
+                    "--seed", str(5000 + args.seed_epoch * 1000 + stake * 100 + rnd),
                 ]
                 t_r = time.perf_counter()
                 rc = subprocess.call(cmd, cwd=str(REPO_ROOT))
@@ -370,14 +409,48 @@ def main() -> None:
                 if rc != 0:
                     raise RuntimeError(f"PPO failed on stake {stake} round {rnd} rc={rc}")
 
-                cand_ck = r_dir / "best.pt"
-                if not cand_ck.exists():
-                    cand_ck = r_dir / "latest.pt"
-                ev_r = eval_ckpt(cand_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+                # Evaluate BOTH best.pt AND latest.pt on val-512 (skipping duplicate eval if identical global_step)
+                best_ck = r_dir / "best.pt"
+                latest_ck = r_dir / "latest.pt"
+                ev_best = (
+                    eval_ckpt(best_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+                    if best_ck.exists()
+                    else None
+                )
+                b_step = ckpt_step(best_ck) if best_ck.exists() else None
+                l_step = ckpt_step(latest_ck) if latest_ck.exists() else None
+                if latest_ck.exists():
+                    if ev_best is not None and b_step is not None and l_step == b_step:
+                        ev_latest = ev_best
+                    else:
+                        ev_latest = eval_ckpt(
+                            latest_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True
+                        )
+                else:
+                    ev_latest = None
+
+                if ev_best is not None and ev_latest is not None:
+                    pick_latest = (ev_latest["win_rate"], ev_latest["mean_ante"]) > (
+                        ev_best["win_rate"],
+                        ev_best["mean_ante"],
+                    )
+                    picked = "latest" if pick_latest else "best"
+                    cand_ck = latest_ck if pick_latest else best_ck
+                    ev_r = ev_latest if pick_latest else ev_best
+                elif ev_best is not None:
+                    picked, cand_ck, ev_r = "best", best_ck, ev_best
+                elif ev_latest is not None:
+                    picked, cand_ck, ev_r = "latest", latest_ck, ev_latest
+                else:
+                    raise RuntimeError(f"Neither best.pt nor latest.pt produced in {r_dir}")
+
+                b_str = f"{ev_best['win_rate']:.4f}(A{ev_best['mean_ante']:.2f})" if ev_best else "-"
+                l_str = f"{ev_latest['win_rate']:.4f}(A{ev_latest['mean_ante']:.2f})" if ev_latest else "-"
                 print(
                     f"[Stake {stake} {sname} R{rnd} DONE in {dt_r:.1f}m] "
-                    f"val-{args.val_seeds} greedy drag=1: wr={ev_r['win_rate']:.4f} "
-                    f"({ev_r['wins']}/{args.val_seeds}, CI={ev_r['ci95']}) ante={ev_r['mean_ante']:.2f}",
+                    f"val-{args.val_seeds}: best={b_str} latest={l_str} -> picked={picked} "
+                    f"wr={ev_r['win_rate']:.4f} ({ev_r['wins']}/{args.val_seeds}, CI={ev_r['ci95']}) "
+                    f"ante={ev_r['mean_ante']:.2f}",
                     flush=True,
                 )
                 improved = float(ev_r["win_rate"]) > best_val_wr or (
@@ -388,14 +461,51 @@ def main() -> None:
                     best_val_wr = float(ev_r["win_rate"])
                     s_rec["best_val_ante"] = float(ev_r["mean_ante"])
                     atomic_copy(cand_ck, best_val_ckpt)
-                    print(f"  >>> Updated Stake {stake} best_val.pt (wr={best_val_wr:.4f}, ante={ev_r['mean_ante']:.2f})", flush=True)
+                    atomic_copy(cand_ck, top_best_ckpt)
+                    no_improve_streak = 0
+                    print(
+                        f"  >>> Updated Stake {stake} best_val.pt + {top_best_ckpt.name} "
+                        f"(wr={best_val_wr:.4f}, ante={ev_r['mean_ante']:.2f}, from={picked})",
+                        flush=True,
+                    )
+                else:
+                    no_improve_streak += 1
+
+                # Continuation cursor: keep latest.pt unless genuine >rollback_tol collapse, late-round drift >3%, or failed polish
+                late_drift = (
+                    ev_best is not None
+                    and ev_latest is not None
+                    and float(ev_best["win_rate"]) - float(ev_latest["win_rate"]) > 0.03
+                )
+                if (
+                    ev_latest is not None
+                    and latest_ck.exists()
+                    and not (mode_tag == "polish" and not improved)
+                    and not late_drift
+                    and float(ev_latest["win_rate"]) >= best_val_wr - args.rollback_tol
+                ):
+                    atomic_copy(latest_ck, train_ckpt)
+                    continued_from = "latest"
+                else:
+                    atomic_copy(best_val_ckpt, train_ckpt)
+                    continued_from = "rollback_best"
+                print(f"  >>> Next-round continuation cursor: {continued_from} (no_improve_streak={no_improve_streak})", flush=True)
+                last_mode = mode_tag
+
                 s_rec["rounds"].append(
                     {
                         "round": rnd,
                         "mode": mode_tag,
+                        "resume_src": resume_src_tag,
+                        "continued_from": continued_from,
+                        "picked": picked,
+                        "gamma": float(gamma),
+                        "win_reward": float(win_r),
                         "minutes": round(dt_r, 2),
                         "seed_base": seed_base,
                         "val": ev_r,
+                        "val_best": ev_best,
+                        "val_latest": ev_latest,
                         "improved": improved,
                     }
                 )

@@ -546,10 +546,18 @@ def main() -> int:
                             )
                         f_ref_lp[r_start:r_end] = F.log_softmax(rl, dim=-1)
 
+            with torch.no_grad():
+                y_var = f_ret.var(unbiased=False)
+                ev_val = float(
+                    (1.0 - (f_ret - f_old_val).var(unbiased=False) / (y_var + 1e-8))
+                    .clamp(-10.0, 1.0)
+                    .item()
+                )
+
             model.train()
             mb = args.minibatch_size
-            pg_l, vf_l, ent_l, kl_l, clip_f, bc_kl_l = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-            n_mb = 0
+            pg_l, vf_l, ent_l, kl_l, clip_f, bc_kl_l, gn_l = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+            n_mb, gn_n = 0, 0
             for _ in range(args.ppo_epochs):
                 perm = torch.randperm(batch_steps, device=device)
                 for start in range(0, batch_steps, mb):
@@ -595,14 +603,17 @@ def main() -> int:
                     if ppo_scaler is not None:
                         ppo_scaler.scale(loss).backward()
                         ppo_scaler.unscale_(optimizer)
-                        nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
+                        gn = nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                         ppo_scaler.step(optimizer)
                         ppo_scaler.update()
                     else:
                         loss.backward()
-                        nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
+                        gn = nn.utils.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                         optimizer.step()
 
+                    if torch.isfinite(gn):
+                        gn_l += float(gn.item())
+                        gn_n += 1
                     pg_l += float(policy_loss.item())
                     vf_l += float(value_loss.item())
                     ent_l += float(entropy.item())
@@ -630,6 +641,8 @@ def main() -> int:
                     "train_trunc": round(tr_trunc, 4),
                     "pg_loss": round(pg_l / n_mb, 4),
                     "vf_loss": round(vf_l / n_mb, 4),
+                    "explained_var": round(ev_val, 4),
+                    "grad_norm": round(gn_l / max(1, gn_n), 4),
                     "entropy": round(ent_l / n_mb, 4),
                     "kl": round(kl_l / n_mb, 4),
                     "clip_frac": round(clip_f / n_mb, 4),
@@ -644,8 +657,9 @@ def main() -> int:
                 print(
                     f"[PPO {upd:4d}/{num_updates}] step={global_step:>10,} | "
                     f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f} | "
-                    f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.3f} ent={rec['entropy']:.3f} "
-                    f"kl={rec['kl']:.4f} | {sps:,.0f} sps (r={roll_s:.2f}s o={opt_s:.2f}s) | {elapsed_m:.1f}m",
+                    f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.3f} ev={rec['explained_var']:.3f} "
+                    f"gn={rec['grad_norm']:.2f} ent={rec['entropy']:.3f} kl={rec['kl']:.4f} | "
+                    f"{sps:,.0f} sps (r={roll_s:.2f}s o={opt_s:.2f}s) | {elapsed_m:.1f}m",
                     flush=True,
                 )
                 log_f.write(json.dumps(rec) + "\n")
