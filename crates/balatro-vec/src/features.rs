@@ -4,9 +4,28 @@
 use crate::candidates::{Candidate, MacroAction, VocabMap, MAX_CANDS};
 use balatro_engine::{Engine, Phase, ShopItemKind};
 
-pub const STATE_DIM: usize = 224;
+pub const STATE_DIM: usize = 252;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
-pub const CAND_DIM: usize = 42;
+pub const CAND_DIM: usize = 48;
+
+#[inline]
+fn perishable_norm(tally: Option<i32>) -> f32 {
+    match tally {
+        None => 0.0,
+        Some(t) => ((t.clamp(0, 5) + 1) as f32) / 6.0, // 1/6 = expired (0 left), 6/6 = fresh (5 left)
+    }
+}
+
+#[inline]
+fn fill_joker_stickers(j: &balatro_engine::JokerInstance, s: &mut [f32]) {
+    s[0] = if j.eternal { 1.0 } else { 0.0 };
+    s[1] = if j.perishable_tally.is_some() { 1.0 } else { 0.0 };
+    s[2] = match j.perishable_tally {
+        Some(t) => (t.clamp(0, 5) as f32) / 5.0,
+        None => 0.0,
+    };
+    s[3] = if j.rental { 1.0 } else { 0.0 };
+}
 
 pub fn is_econ_joker(id: &str) -> bool {
     matches!(
@@ -449,7 +468,32 @@ pub fn encode_state(
             out_f[k + i] = 1.0;
         }
     }
-    let _ = k + 16; // == 224
+    k += 16; // == 224
+
+    // Stake & Joker sticker features (28 dims -> 252; ALL 0.0 on White Stake 1 for exact backward parity!)
+    // Masks flipped Jokers (Amber Acorn) to maintain strict zero-leak information parity.
+    let stake = eng.stake();
+    out_f[k] = (stake - 1).max(0) as f32 / 7.0;
+    out_f[k + 1] = if stake >= 2 { 1.0 } else { 0.0 };
+    let (mut n_et, mut n_rent) = (0.0_f32, 0.0_f32);
+    for (slot, j) in jokers.iter().enumerate().take(8) {
+        if j.face_down {
+            continue;
+        }
+        if j.eternal {
+            n_et += 1.0;
+        }
+        if j.rental {
+            n_rent += 1.0;
+        }
+        let sb = k + 4 + slot * 3;
+        out_f[sb] = if j.eternal { 1.0 } else { 0.0 };
+        out_f[sb + 1] = perishable_norm(j.perishable_tally);
+        out_f[sb + 2] = if j.rental { 1.0 } else { 0.0 };
+    }
+    out_f[k + 2] = n_et / 8.0;
+    out_f[k + 3] = n_rent / 8.0;
+    let _ = k + 28; // == 252
 }
 
 pub fn encode_candidates(
@@ -488,8 +532,9 @@ pub fn encode_candidates(
         if kind < 17 {
             f[kind] = 1.0;
         }
-        // Offset 17..42 (25 payload floats)
-        let p = &mut f[17..42];
+        // Offset 17..42 (25 legacy payload floats), 42..48 (6 Stake 4-8 sticker floats; 0.0 on Stake 1)
+        let (p_head, stk) = f[17..48].split_at_mut(25);
+        let p = p_head;
 
         match &cand.action {
             MacroAction::Play { .. } => {
@@ -591,6 +636,7 @@ pub fn encode_candidates(
                             } else {
                                 0.0
                             };
+                            fill_joker_stickers(j, stk);
                         }
                         ShopItemKind::Consumable(c) => {
                             p[5] = 0.5;
@@ -628,6 +674,7 @@ pub fn encode_candidates(
                         } else {
                             0.0
                         };
+                        fill_joker_stickers(j, stk);
                     }
                 }
             }
@@ -711,6 +758,7 @@ pub fn encode_candidates(
                             p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
                             p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
                             p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            fill_joker_stickers(j, stk);
                         } else if let Some(ref cid) = ch.consumable_id {
                             p[5] = 0.5;
                             let set = if pk.kind == "Celestial" {
@@ -810,11 +858,16 @@ pub fn encode_candidates(
                         p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
                         p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
                         p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                        fill_joker_stickers(j, stk);
                     }
                 }
                 if let Some(oj) = eng.jokers().get(*sell_slot) {
                     p[23] = if is_xmult_joker(&oj.joker_id) { 1.0 } else if is_econ_joker(&oj.joker_id) { -1.0 } else { 0.0 };
                     p[24] = oj.sell_value as f32 / 15.0;
+                    if !oj.face_down {
+                        stk[4] = perishable_norm(oj.perishable_tally);
+                        stk[5] = if oj.rental { 1.0 } else { 0.0 };
+                    }
                 }
             }
             MacroAction::ReplaceJokerFromPack {
@@ -844,12 +897,17 @@ pub fn encode_candidates(
                             p[20] = if is_econ_joker(&j.joker_id) { 1.0 } else { 0.0 };
                             p[21] = if is_scaling_joker(&j.joker_id) { 1.0 } else { 0.0 };
                             p[22] = if is_xmult_joker(&j.joker_id) { 1.0 } else { 0.0 };
+                            fill_joker_stickers(j, stk);
                         }
                     }
                 }
                 if let Some(oj) = eng.jokers().get(*sell_slot) {
                     p[23] = if is_xmult_joker(&oj.joker_id) { 1.0 } else if is_econ_joker(&oj.joker_id) { -1.0 } else { 0.0 };
                     p[24] = oj.sell_value as f32 / 15.0;
+                    if !oj.face_down {
+                        stk[4] = perishable_norm(oj.perishable_tally);
+                        stk[5] = if oj.rental { 1.0 } else { 0.0 };
+                    }
                 }
             }
             MacroAction::SelectBlind(_) | MacroAction::RerollBoss | MacroAction::NextRound => {}

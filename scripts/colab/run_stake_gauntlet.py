@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""Automated Balatro Stake 1 -> 8 Curriculum Gauntlet (Red Deck, strict Sim2Real v2).
+
+Rule:
+  Starting from `--start-stake` (default 1 = White Stake) and `--init-ckpt`,
+  at each stake k in 1..=8:
+    1. Evaluate current champion on `val-512` (seeds 800,000..800,511, greedy, drag=1).
+    2. While `val-512 < --target-wr` (default 0.60) and time budget remains:
+       Run a PPO stage on stake k (fresh disjoint seeds per stake/round!),
+       automatically saving `best.pt` strictly on `dev-256` (800,000..800,255),
+       stopping early as soon as `dev-256 >= --dev-stop-wr` (default 0.615),
+       then re-checking confirmation gate `val-512 >= --target-wr`.
+       (Switches into low-entropy polish mode whenever `dev-256 >= target - 0.08`.)
+    3. Once `val-512 >= --target-wr`, run ONE read-only unbiased `test-1024`
+       evaluation (seeds 900,000..901,023: greedy drag=1, sampled drag=1, greedy drag=0),
+       archive `stake{k}_champion.pt` + `stake{k}_test1024.json`, update
+       `gauntlet_summary.json`, mirror to Google Drive, and PROMOTE to stake k + 1!
+
+Google Drive auto-mirroring:
+  A lightweight daemon thread checks every 20s whether `--drive-dir` parent
+  (`/content/drive/MyDrive`) is mounted. Even if Drive is mounted AFTER training
+  starts, all summaries, metrics, logs, and checkpoints are mirrored atomically.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import torch
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT))
+from training.balatro_net import BalatroActorCritic
+from training.eval_policy import evaluate_policy
+
+STAKE_NAMES = {
+    1: "White",
+    2: "Red",
+    3: "Green",
+    4: "Black",
+    5: "Blue",
+    6: "Purple",
+    7: "Orange",
+    8: "Gold",
+}
+
+
+def atomic_copy(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".tmp")
+    shutil.copy2(src, tmp)
+    os.replace(tmp, dst)
+
+
+def sync_tree_to_drive(out_dir: Path, drive_dir: Path, extra_log: Path | None, mtimes: dict[str, float]) -> int:
+    parent = drive_dir.parent
+    if not parent.exists() or not parent.is_dir():
+        return 0
+    copied = 0
+    try:
+        drive_dir.mkdir(parents=True, exist_ok=True)
+        files = []
+        for p in out_dir.rglob("*"):
+            if not p.is_file():
+                continue
+            if p.name.endswith((".tmp", ".part")):
+                continue
+            if p.suffix in (".json", ".jsonl", ".txt", ".pt", ".log"):
+                files.append((p, drive_dir / p.relative_to(out_dir)))
+        if extra_log is not None and extra_log.exists():
+            files.append((extra_log, drive_dir / extra_log.name))
+        for src, dst in files:
+            try:
+                mt = src.stat().st_mtime
+                key = str(src)
+                if mtimes.get(key) != mt:
+                    atomic_copy(src, dst)
+                    mtimes[key] = mt
+                    copied += 1
+            except Exception as e:
+                print(f"[drive-sync] warn copying {src.name}: {e}", flush=True)
+    except Exception as e:
+        print(f"[drive-sync] warn: {e}", flush=True)
+    return copied
+
+
+def expand_ckpt_if_needed(src: Path, dst: Path, env_state_dim: int, env_cand_dim: int) -> Path:
+    ck = torch.load(src, map_location="cpu", weights_only=False)
+    cfg = dict(ck["model_cfg"])
+    old_sd = int(cfg.get("state_dim", 224))
+    old_cd = int(cfg.get("cand_dim", 42))
+    if old_sd == env_state_dim and old_cd == env_cand_dim:
+        return src
+    print(
+        f"[gauntlet] Expanding checkpoint dims ({old_sd}/{old_cd}) -> ({env_state_dim}/{env_cand_dim}) "
+        f"with exact zero-init new sticker columns...",
+        flush=True,
+    )
+    new_cfg = {**cfg, "state_dim": env_state_dim, "cand_dim": env_cand_dim}
+    m_new = BalatroActorCritic(**new_cfg).eval()
+    sd_new = m_new.state_dict()
+    sd_old = ck["model"]
+    with torch.no_grad():
+        for k, v in sd_old.items():
+            if k not in sd_new:
+                continue
+            tgt = sd_new[k]
+            if tgt.shape == v.shape:
+                tgt.copy_(v)
+            elif tgt.ndim == 2 and v.ndim == 2 and tgt.shape[0] == v.shape[0] and tgt.shape[1] > v.shape[1]:
+                tgt.zero_()
+                tgt[:, : v.shape[1]].copy_(v)
+            else:
+                raise RuntimeError(f"Incompatible tensor shape for {k}: {v.shape} vs {tgt.shape}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "model": sd_new,
+            "model_cfg": new_cfg,
+            "meta": {**ck.get("meta", {}), "expanded_from": str(src)},
+        },
+        dst,
+    )
+    print(f"[gauntlet] Saved expanded weights to {dst} (params={m_new.param_count():,})", flush=True)
+    return dst
+
+
+def eval_ckpt(
+    ckpt_path: Path,
+    device: torch.device,
+    stake: int,
+    deck: str,
+    num_seeds: int,
+    seed_offset: int,
+    threads: int,
+    greedy: bool = True,
+    auto_hand_order: bool = True,
+) -> dict:
+    ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+    model = BalatroActorCritic(**ck["model_cfg"]).to(device).eval()
+    model.load_state_dict(ck["model"])
+    use_amp = device.type in ("cuda", "mps")
+    return evaluate_policy(
+        model,
+        device,
+        num_seeds=num_seeds,
+        seed_offset=seed_offset,
+        batch_size=min(256, num_seeds),
+        num_threads=threads,
+        deck=deck,
+        stake=stake,
+        greedy=greedy,
+        use_bf16=use_amp,
+        auto_hand_order=auto_hand_order,
+    )
+
+
+def save_summary(path: Path, summary: dict) -> None:
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(summary, indent=2))
+    os.replace(tmp, path)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Stake 1 -> 8 Curriculum Gauntlet (>=60% promotion gate)")
+    ap.add_argument("--init-ckpt", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, default=Path("results/rl_runs/stake_gauntlet"))
+    ap.add_argument("--drive-dir", type=Path, default=Path("/content/drive/MyDrive/hack-balatro-gauntlet"))
+    ap.add_argument("--extra-log", type=Path, default=Path("/content/train_v2.log"))
+    ap.add_argument("--deck", type=str, default="red")
+    ap.add_argument("--start-stake", type=int, default=1)
+    ap.add_argument("--max-stake", type=int, default=8)
+    ap.add_argument("--target-wr", type=float, default=0.60, help="Confirmation val-512 win rate to advance")
+    ap.add_argument("--dev-stop-wr", type=float, default=0.625, help="Early-stop dev-256 threshold inside PPO round")
+    ap.add_argument("--val-seeds", type=int, default=512)
+    ap.add_argument("--test-seeds", type=int, default=1024)
+    ap.add_argument("--total-minutes", type=float, default=355.0, help="Total gauntlet wall-clock budget")
+    ap.add_argument("--round-minutes", type=float, default=75.0, help="Max minutes per PPO stage before re-checking val-512")
+    ap.add_argument("--threads", type=int, default=12)
+    ap.add_argument("--num-envs", type=int, default=256)
+    ap.add_argument("--minibatch-size", type=int, default=2048)
+    ap.add_argument("--amp", type=str, default="auto")
+    ap.add_argument("--est-sps", type=int, default=1650, help="Used to size cosine LR/ent total-steps per round")
+    args = ap.parse_args()
+
+    out_dir = args.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    summary_path = out_dir / "gauntlet_summary.json"
+    t_global = time.perf_counter()
+
+    # Check if we are resuming from existing Google Drive or local state
+    state_mtimes: dict[str, float] = {}
+    stop_evt = threading.Event()
+    drive_announced = [False]
+
+    def sync_loop() -> None:
+        while not stop_evt.is_set():
+            if args.drive_dir.parent.exists():
+                if not drive_announced[0]:
+                    print(f"[drive-sync] DETECTED Google Drive mount! Mirroring to {args.drive_dir}", flush=True)
+                    drive_announced[0] = True
+                n = sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+                if n > 0:
+                    print(f"[drive-sync] synced {n} updated file(s) -> {args.drive_dir}", flush=True)
+            stop_evt.wait(20.0)
+
+    sync_thr = threading.Thread(target=sync_loop, daemon=True)
+    sync_thr.start()
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
+    from training.vec_ctypes import BalatroVecEnv
+    probe_env = BalatroVecEnv(num_envs=1, num_threads=1, base_seed=1, deck=args.deck, stake=1, auto_reset=False)
+    env_sd, env_cd = probe_env.state_dim, probe_env.cand_dim
+    probe_env.close()
+    print(f"=== STAKE GAUNTLET START device={device} dims=({env_sd},{env_cd}) target={args.target_wr:.2%} budget={args.total_minutes:.0f}m ===", flush=True)
+
+    cur_ckpt = expand_ckpt_if_needed(args.init_ckpt, out_dir / "init_expanded.pt", env_sd, env_cd)
+
+    summary = {
+        "deck": args.deck,
+        "target_wr": args.target_wr,
+        "dev_stop_wr": args.dev_stop_wr,
+        "val_seeds": args.val_seeds,
+        "test_seeds": args.test_seeds,
+        "total_minutes_budget": args.total_minutes,
+        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "current_stake": args.start_stake,
+        "highest_cleared_stake": 0,
+        "stakes": {},
+    }
+    if summary_path.exists():
+        try:
+            old = json.loads(summary_path.read_text())
+            if "stakes" in old:
+                summary.update(old)
+        except Exception:
+            pass
+    save_summary(summary_path, summary)
+
+    def rem_minutes() -> float:
+        return args.total_minutes - (time.perf_counter() - t_global) / 60.0
+
+    try:
+        for stake in range(args.start_stake, args.max_stake + 1):
+            sname = STAKE_NAMES[stake]
+            skey = str(stake)
+            if rem_minutes() < 3.0:
+                print(f"[gauntlet] Time budget exhausted before Stake {stake} ({sname}).", flush=True)
+                break
+
+            s_dir = out_dir / f"stake{stake}_{sname.lower()}"
+            s_dir.mkdir(parents=True, exist_ok=True)
+            summary["current_stake"] = stake
+            s_rec = summary["stakes"].setdefault(
+                skey,
+                {
+                    "stake": stake,
+                    "name": sname,
+                    "cleared": False,
+                    "init_ckpt": str(cur_ckpt),
+                    "rounds": [],
+                },
+            )
+
+            print(f"\n============================================================", flush=True)
+            print(f"=== STAKE {stake}/8: {sname.upper()} STAKE (rem={rem_minutes():.1f}m) ===", flush=True)
+            print(f"============================================================", flush=True)
+
+            # 1. Zero-shot entry evaluation on val-512 (800,000..800,511)
+            ev_init = eval_ckpt(cur_ckpt, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+            print(
+                f"[Stake {stake} {sname} INIT] val-{args.val_seeds} greedy drag=1: "
+                f"wr={ev_init['win_rate']:.4f} ({ev_init['wins']}/{args.val_seeds}, CI={ev_init['ci95']}) "
+                f"ante={ev_init['mean_ante']:.2f} trunc={ev_init['truncs']}",
+                flush=True,
+            )
+            s_rec["zero_shot_val"] = ev_init
+            best_val_wr = float(ev_init["win_rate"])
+            best_val_ckpt = s_dir / "best_val.pt"
+            atomic_copy(cur_ckpt, best_val_ckpt)
+            save_summary(summary_path, summary)
+
+            rnd = 0
+            while best_val_wr < args.target_wr and rem_minutes() >= 6.0:
+                rnd += 1
+                # Leave ~4m at the very end for final snapshot test eval + Drive sync
+                r_mins = min(args.round_minutes, max(5.0, rem_minutes() - 4.0))
+                r_dir = s_dir / f"round{rnd}"
+                r_dir.mkdir(parents=True, exist_ok=True)
+
+                # Adaptive hyperparameters: stronger exploration when far below target, low-entropy polish when close!
+                gap = args.target_wr - best_val_wr
+                if gap <= 0.08:
+                    mode_tag = "polish"
+                    lr, lr_min = "5.0e-5", "6.0e-6"
+                    ent_s, ent_e, ent_cap = "0.0018", "0.00025", "0.42"
+                    clip, gamma, win_r = "0.14", "0.998", "25.0"
+                elif gap <= 0.25:
+                    mode_tag = "adapt"
+                    lr, lr_min = "1.0e-4", "2.5e-5"
+                    ent_s, ent_e, ent_cap = "0.0045", "0.0015", "0.60"
+                    clip, gamma, win_r = "0.17", "0.997", "24.0"
+                else:
+                    # Big difficulty jump (e.g. Green 2x or Purple 4x or Gold): higher exploration + Ante progress shaping
+                    mode_tag = "explore"
+                    lr, lr_min = "1.4e-4", "3.5e-5"
+                    ent_s, ent_e, ent_cap = "0.0070", "0.0020", "0.70"
+                    clip, gamma, win_r = "0.20", "0.997", "28.0"
+
+                # Disjoint training seed ranges per (stake, round)
+                seed_base = stake * 20_000_000 + rnd * 2_000_000
+                r_steps = max(2_000_000, int(round(args.est_sps * r_mins * 60 / 500_000) * 500_000))
+
+                print(
+                    f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag})] "
+                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} "
+                    f"cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
+                    flush=True,
+                )
+                cmd = [
+                    sys.executable,
+                    str(REPO_ROOT / "training" / "balatro_ppo.py"),
+                    "--out-dir", str(r_dir),
+                    "--resume", str(best_val_ckpt),
+                    "--resume-weights-only",
+                    "--reset-best",
+                    "--amp", args.amp,
+                    "--deck", args.deck,
+                    "--stake", str(stake),
+                    "--num-envs", str(args.num_envs),
+                    "--threads", str(args.threads),
+                    "--rollout-len", "64",
+                    "--total-steps", str(r_steps),
+                    "--max-minutes", f"{r_mins:.1f}",
+                    "--target-win-rate", f"{args.dev_stop_wr:.4f}",
+                    "--auto-hand-order", "1",
+                    "--lr", lr,
+                    "--lr-min", lr_min,
+                    "--gamma", gamma,
+                    "--gae-lambda", "0.95",
+                    "--clip-coef", clip,
+                    "--vf-coef", "0.5",
+                    "--ent-start", ent_s,
+                    "--ent-end", ent_e,
+                    "--ent-cap", ent_cap,
+                    "--ppo-epochs", "3",
+                    "--minibatch-size", str(args.minibatch_size),
+                    "--max-grad-norm", "0.5",
+                    "--win-reward", win_r,
+                    "--loss-reward", "-1.0",
+                    "--train-seed-base", str(seed_base),
+                    "--dev-seeds", "256",
+                    "--dev-seed-offset", "800000",
+                    "--test-seeds", "0",
+                    "--eval-every", "20",
+                    "--save-every", "20",
+                    "--log-every", "5",
+                    "--seed", str(5000 + stake * 100 + rnd),
+                ]
+                t_r = time.perf_counter()
+                rc = subprocess.call(cmd, cwd=str(REPO_ROOT))
+                dt_r = (time.perf_counter() - t_r) / 60.0
+                if rc != 0:
+                    raise RuntimeError(f"PPO failed on stake {stake} round {rnd} rc={rc}")
+
+                cand_ck = r_dir / "best.pt"
+                if not cand_ck.exists():
+                    cand_ck = r_dir / "latest.pt"
+                ev_r = eval_ckpt(cand_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+                print(
+                    f"[Stake {stake} {sname} R{rnd} DONE in {dt_r:.1f}m] "
+                    f"val-{args.val_seeds} greedy drag=1: wr={ev_r['win_rate']:.4f} "
+                    f"({ev_r['wins']}/{args.val_seeds}, CI={ev_r['ci95']}) ante={ev_r['mean_ante']:.2f}",
+                    flush=True,
+                )
+                improved = float(ev_r["win_rate"]) > best_val_wr or (
+                    float(ev_r["win_rate"]) == best_val_wr
+                    and float(ev_r["mean_ante"]) > float(s_rec.get("best_val_ante", -1.0))
+                )
+                if improved:
+                    best_val_wr = float(ev_r["win_rate"])
+                    s_rec["best_val_ante"] = float(ev_r["mean_ante"])
+                    atomic_copy(cand_ck, best_val_ckpt)
+                    print(f"  >>> Updated Stake {stake} best_val.pt (wr={best_val_wr:.4f}, ante={ev_r['mean_ante']:.2f})", flush=True)
+                s_rec["rounds"].append(
+                    {
+                        "round": rnd,
+                        "mode": mode_tag,
+                        "minutes": round(dt_r, 2),
+                        "seed_base": seed_base,
+                        "val": ev_r,
+                        "improved": improved,
+                    }
+                )
+                s_rec["best_val_wr"] = best_val_wr
+                save_summary(summary_path, summary)
+                sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+
+            # Save final stake champion/latest + run unbiased read-only test-1024 certificate!
+            champ_path = out_dir / f"stake{stake}_{sname.lower()}_{'champion' if best_val_wr >= args.target_wr else 'best'}.pt"
+            atomic_copy(best_val_ckpt, champ_path)
+            if args.test_seeds > 0:
+                print(f"[Stake {stake} {sname}] Running unbiased test-{args.test_seeds} certificate...", flush=True)
+                t_gd1 = eval_ckpt(champ_path, device, stake, args.deck, args.test_seeds, 900_000, args.threads, True, True)
+                t_sd1 = eval_ckpt(champ_path, device, stake, args.deck, args.test_seeds, 900_000, args.threads, False, True)
+                t_gd0 = eval_ckpt(champ_path, device, stake, args.deck, args.test_seeds, 900_000, args.threads, True, False)
+                cert = {
+                    "stake": stake,
+                    "name": sname,
+                    "ckpt": str(champ_path),
+                    "cleared_val_gate": best_val_wr >= args.target_wr,
+                    "best_val_wr": best_val_wr,
+                    "test_greedy_drag": t_gd1,
+                    "test_sampled_drag": t_sd1,
+                    "test_greedy_no_drag": t_gd0,
+                }
+                (out_dir / f"stake{stake}_{sname.lower()}_test{args.test_seeds}.json").write_text(json.dumps(cert, indent=2))
+                s_rec["test_certificate"] = {
+                    "greedy_drag_wr": t_gd1["win_rate"],
+                    "greedy_drag_ci95": t_gd1["ci95"],
+                    "greedy_drag_ante": t_gd1["mean_ante"],
+                    "sampled_drag_wr": t_sd1["win_rate"],
+                    "greedy_no_drag_wr": t_gd0["win_rate"],
+                    "drag_gain": round(t_gd1["win_rate"] - t_gd0["win_rate"], 4),
+                }
+                print(
+                    f"*** [STAKE {stake} {sname} TEST-{args.test_seeds}] "
+                    f"GREEDY drag=1: {t_gd1['win_rate']:.4f} ({t_gd1['wins']}/{args.test_seeds}, CI={t_gd1['ci95']}) "
+                    f"ante={t_gd1['mean_ante']:.2f} | "
+                    f"SAMPLED: {t_sd1['win_rate']:.4f} | "
+                    f"drag=0: {t_gd0['win_rate']:.4f} ***",
+                    flush=True,
+                )
+
+            if best_val_wr >= args.target_wr:
+                s_rec["cleared"] = True
+                s_rec["champion_ckpt"] = str(champ_path)
+                summary["highest_cleared_stake"] = stake
+                cur_ckpt = champ_path
+                save_summary(summary_path, summary)
+                sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+                print(f">>> PROMOTED! Cleared Stake {stake} ({sname}) with val-{args.val_seeds}={best_val_wr:.4f} >= {args.target_wr:.4f}!", flush=True)
+            else:
+                s_rec["cleared"] = False
+                s_rec["best_ckpt"] = str(champ_path)
+                save_summary(summary_path, summary)
+                sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+                print(f">>> Time cap reached on Stake {stake} ({sname}) at best val-{args.val_seeds}={best_val_wr:.4f}. Ready to resume!", flush=True)
+                break
+
+        summary["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        summary["elapsed_minutes"] = round((time.perf_counter() - t_global) / 60.0, 2)
+        save_summary(summary_path, summary)
+        sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+        print(f"\n=== STAKE GAUNTLET COMPLETE highest_cleared={summary['highest_cleared_stake']} elapsed={summary['elapsed_minutes']:.1f}m ===", flush=True)
+    finally:
+        stop_evt.set()
+        sync_thr.join(timeout=5.0)
+        sync_tree_to_drive(out_dir, args.drive_dir, args.extra_log, state_mtimes)
+
+
+if __name__ == "__main__":
+    main()

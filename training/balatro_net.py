@@ -136,8 +136,11 @@ class BalatroActorCritic(nn.Module):
 
         # Owned jokers: ordered slot summary -> mean + max + first/last concat via small MLP
         self.joker_proj = nn.Linear(item_emb_dim, 48)
+        self.base_state_dim = min(state_dim, 224)
+        self.base_cand_dim = min(cand_dim, 42)
+        self.has_joker_stickers = state_dim >= 252
         state_in_dim = state_dim + 48 * 2 + 16 + item_emb_dim * 3
-        self.state_in_norm = nn.LayerNorm(state_dim)
+        self.state_in_norm = nn.LayerNorm(self.base_state_dim)
         self.state_in = nn.Linear(state_in_dim, d_model)
         self.state_blocks = nn.Sequential(ResBlock(d_model), ResBlock(d_model))
 
@@ -145,7 +148,8 @@ class BalatroActorCritic(nn.Module):
         self.cand_in = nn.Linear(cand_dim + item_emb_dim, d_model)
         self.state_to_cand = nn.Linear(d_model, d_model * 2)  # scale + shift
         if use_joker_cross_attn:
-            self.joker_tok_proj = nn.Linear(item_emb_dim + 6, d_model)
+            j_tok_in = item_emb_dim + 6 + (3 if self.has_joker_stickers else 0)
+            self.joker_tok_proj = nn.Linear(j_tok_in, d_model)
             self.joker_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
         self.attn_layers = nn.ModuleList(
             [CandSelfAttentionBlock(d_model, num_heads=num_heads) for _ in range(num_attn_layers)]
@@ -197,18 +201,18 @@ class BalatroActorCritic(nn.Module):
         j_max = j_h.masked_fill(~j_valid, -1e4).max(dim=1).values
         j_max = torch.where(j_valid.any(dim=1), j_max, torch.zeros_like(j_max))
 
-        s_cat = torch.cat(
-            [
-                self.state_in_norm(state_f),
-                j_mean,
-                j_max,
-                self.boss_emb(boss_id),
-                self.item_emb(tag_id),
-                self.item_emb(cons0_id),
-                self.item_emb(cons1_id),
-            ],
-            dim=-1,
-        )
+        s_parts = [
+            self.state_in_norm(state_f[:, : self.base_state_dim]),
+            j_mean,
+            j_max,
+            self.boss_emb(boss_id),
+            self.item_emb(tag_id),
+            self.item_emb(cons0_id),
+            self.item_emb(cons1_id),
+        ]
+        if self.state_dim > self.base_state_dim:
+            s_parts.append(state_f[:, self.base_state_dim : self.state_dim])
+        s_cat = torch.cat(s_parts, dim=-1)
         s_emb = self.state_blocks(F.silu(self.state_in(s_cat)))  # (B, D)
 
         mask = cand_mask.bool()
@@ -219,15 +223,21 @@ class BalatroActorCritic(nn.Module):
             safe_mask[empty_rows, 0] = True
 
         c_ids = cand_ids.long().clamp(0, self.vocab_size - 1)
-        c_emb = self.cand_in(torch.cat([cand_f, self.item_emb(c_ids)], dim=-1))
+        c_parts = [cand_f[:, :, : self.base_cand_dim], self.item_emb(c_ids)]
+        if self.cand_dim > self.base_cand_dim:
+            c_parts.append(cand_f[:, :, self.base_cand_dim : self.cand_dim])
+        c_emb = self.cand_in(torch.cat(c_parts, dim=-1))
         gamma, beta = self.state_to_cand(s_emb).chunk(2, dim=-1)
         c_h = F.silu(c_emb * (1.0 + torch.tanh(gamma).unsqueeze(1)) + beta.unsqueeze(1))
         c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
 
         if self.use_joker_cross_attn:
-            # Slice owned joker runtime numeric features from state_f[:, 56:104] -> (B, 8, 6)
+            # Slice owned joker runtime numeric features (8, 6) + optional sticker features (8, 3)
             j_rt = state_f[:, 56:104].view(-1, 8, 6)
-            j_tok = F.silu(self.joker_tok_proj(torch.cat([j_emb, j_rt], dim=-1)))
+            jt_parts = [j_emb, j_rt]
+            if self.has_joker_stickers:
+                jt_parts.append(state_f[:, 228:252].view(-1, 8, 3))
+            j_tok = F.silu(self.joker_tok_proj(torch.cat(jt_parts, dim=-1)))
             c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_valid.squeeze(-1))
 
         for layer in self.attn_layers:

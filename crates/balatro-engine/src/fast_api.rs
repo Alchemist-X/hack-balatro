@@ -189,6 +189,10 @@ impl Engine {
         self.state.ante
     }
     #[inline]
+    pub fn stake(&self) -> i32 {
+        self.state.stake
+    }
+    #[inline]
     pub fn max_ante(&self) -> i32 {
         self.state.max_ante
     }
