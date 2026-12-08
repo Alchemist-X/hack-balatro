@@ -215,8 +215,18 @@ def main() -> None:
             {"run": "v2 Track A T4-hm (overnight sleep @ 01:56)", "balance_before": 248.37, "balance_after": 245.70, "cu_spent": 2.67, "notes": "IDLE kernel pruned after Mac sleep; s1_best.pt 62.89% saved"},
             {"run": "v2 T4 std (11:00 missing schedule)", "balance_before": 245.70, "balance_after": 245.33, "cu_spent": 0.37, "notes": "Operator omission; pruned after 38m"},
             {"run": "v2 Track A L4 Run 1 (BUSY kernel, Mac sleep @ 16:56)", "balance_before": 245.33, "balance_after": 243.21, "cu_spent": 2.12, "notes": "Confirmed Colab Pro prunes even BUSY kernels ~25-30m without client (needs Pro+ Background Execution); s1_best.pt 63.28% saved"},
-            {"run": "v2.1 Stake 1->8 Gauntlet L4 (active)", "balance_before": 243.21, "rate_cu_per_hr": 2.73, "notes": "Ongoing"},
+            {"run": "v2.1 Stake 1->8 Gauntlet L4 (6h overnight, raven 0 drops)", "balance_before": 243.21, "balance_after": 226.64, "cu_spent": 16.57, "rate_cu_per_hr": 2.73, "elapsed_minutes": 353.6, "total_steps": 32440320, "steps_per_cu": 1957774, "notes": "Completed cleanly; cleared Stake 1 (65.14%) & Stake 2 (60.94% greedy / 62.01% sampled); Stake 3 Green (2x) 24.22% -> 35.55% val-512 (33.11% test-1024, peak 38.28% dev-256); auto-stopped 08:22:25Z"},
         ],
+        "zero_init_layer_l2_norms": [
+            {"checkpoint": "init_expanded (step 0)", "ca_out": 0.0, "attn2_proj": 0.0, "attn2_ff2": 0.0, "stk_state": 0.0, "stk_cand": 0.0, "stk_jtok": 0.0},
+            {"checkpoint": "stake1_white_champion.pt", "ca_out": 2.343, "attn2_proj": 0.366, "attn2_ff2": 0.497, "stk_state": 0.0, "stk_cand": 0.0, "stk_jtok": 0.0},
+            {"checkpoint": "stake2_red_champion.pt", "ca_out": 3.675, "attn2_proj": 0.692, "attn2_ff2": 0.990, "stk_state": 0.076, "stk_cand": 0.0, "stk_jtok": 0.0},
+            {"checkpoint": "stake3_green_best.pt", "ca_out": 6.482, "attn2_proj": 1.576, "attn2_ff2": 2.184, "stk_state": 0.142, "stk_cand": 0.0, "stk_jtok": 0.0},
+        ],
+        "cross_stake_transfer": (
+            json.loads((g_root / "cross_stake_matrix.json").read_text())
+            if (g_root / "cross_stake_matrix.json").exists() else {}
+        ),
         "run_summaries": {
             "v1_a100_s1": summarize_jsonl(RUNS / "a100_v1" / "metrics.jsonl"),
             "v1_a100_s2": summarize_jsonl(RUNS / "a100_v1" / "metrics_s2.jsonl"),
@@ -302,9 +312,38 @@ def main() -> None:
             f"{fmt(tc.get('greedy_no_drag_wr'))} | {dg} |"
         )
 
+    csm = ledger.get("cross_stake_transfer", {})
+    if csm.get("dev256_matrix"):
+        md_lines += [
+            "",
+            "## 4. Headline Finding: Monotonic Backward Positive Transfer (Zero Forgetting!)",
+            "",
+            "Training on harder stakes strictly improved performance on **every** easier and harder stake simultaneously (`dev-256`, greedy `drag=1`, `trunc=0`, `mps-bf16`):",
+            "",
+            "| Checkpoint | S1 White | S2 Red | S3 Green (`2×`) | S6 Purple (`4×`) | S8 Gold |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+        for ck_label in ("v1_s2_final", "stake1_white", "stake2_red", "stake3_green"):
+            row = csm["dev256_matrix"].get(ck_label)
+            if not row:
+                continue
+            cells = [f"`{row[s]['wr']*100:.2f}%` (A{row[s]['ante']:.2f})" for s in ("1", "2", "3", "6", "8")]
+            md_lines.append(f"| `{ck_label}` | " + " | ".join(cells) + " |")
+        bt = csm.get("backward_transfer_test1024", {})
+        if bt:
+            md_lines += ["", "**Held-out `test-1024` (`900,000..901,023`) Backward Transfer Verification (selected strictly on `dev-256`):**", ""]
+            for _, bv in bt.items():
+                g1, s1, g0 = bv["test_greedy_drag"], bv["test_sampled_drag"], bv["test_greedy_no_drag"]
+                md_lines.append(
+                    f"- **`{bv['ckpt']}` → Stake {bv['stake']} ({bv['name']})**: "
+                    f"Greedy `drag=1` = **`{g1['win_rate']*100:.2f}%`** (`{g1['wins']}/1024`, CI `[{g1['ci95'][0]*100:.2f}%, {g1['ci95'][1]*100:.2f}%]`, Ante `{g1['mean_ante']:.3f}`) | "
+                    f"Sampled = **`{s1['win_rate']*100:.2f}%`** (`{s1['wins']}/1024`) | "
+                    f"Greedy `drag=0` = **`{g0['win_rate']*100:.2f}%`** (`{g0['wins']}/1024`)"
+                )
+
     md_lines += [
         "",
-        "## 4. Bundled Raw Files (`raw_metrics/`)",
+        "## 5. Bundled Raw Files (`raw_metrics/`)",
         "",
     ] + [f"- `{c}`" for c in copied]
     (OUT / "research_journal.md").write_text("\n".join(md_lines) + "\n")

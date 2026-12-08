@@ -197,6 +197,7 @@ def main() -> None:
         (RUNS / "t4_v2_trackA" / "init_dev256.json", "v2_trackA_init_dev256.json"),
         (RUNS / "l4_v2_trackA" / "heuristic_v2_baseline.txt", "heuristic_v2_baseline_test1024.txt"),
         (g_root / "gauntlet_summary.json", "gauntlet_summary.json"),
+        (g_root / "cross_stake_matrix.json", "cross_stake_matrix.json"),
         (g_root / "train_v2.log", "gauntlet_live_train.log"),
     ]
     if g_root.exists():
