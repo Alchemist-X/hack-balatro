@@ -108,6 +108,7 @@ pub struct EnvSlot {
     pub seed_stride: u64,
     pub auto_reset: bool,
     pub auto_hand_order: bool,
+    pub last_was_reorder: bool,
     pub ep_return: f32,
 }
 
@@ -135,6 +136,7 @@ impl EnvSlot {
             seed_stride,
             auto_reset,
             auto_hand_order,
+            last_was_reorder: false,
             ep_return: 0.0,
         };
         s.advance_trivial();
@@ -147,6 +149,7 @@ impl EnvSlot {
         self.engine.reset_in_place(seed, self.config.clone());
         self.base_ref_valid = false;
         self.steps = 0;
+        self.last_was_reorder = false;
         self.ep_return = 0.0;
         self.advance_trivial();
         self.refresh_cands(index);
@@ -190,8 +193,14 @@ impl EnvSlot {
         } else {
             None
         };
-        let (cands, base_ref, best_det) =
+        let (mut cands, base_ref, best_det) =
             generate_candidates_ex(&self.engine, &vocab, self.auto_hand_order, cached);
+        // Zero-loop invariant: each AutoReorder jumps directly to a target permutation in 1 macro step,
+        // so forbidding two consecutive AutoReorders (without a real game action in between) makes
+        // Blueprint/Brainstorm utility <-> scoring cycles mathematically impossible (trunc == 0!).
+        if self.last_was_reorder && cands.iter().any(|c| !matches!(c.action, MacroAction::AutoReorder { .. })) {
+            cands.retain(|c| !matches!(c.action, MacroAction::AutoReorder { .. }));
+        }
         self.cands = cands;
         self.base_ref = base_ref;
         self.base_ref_key = key;
@@ -252,9 +261,11 @@ impl EnvSlot {
         let prev_req = self.engine.required_score_f64().max(1.0);
         let prev_ratio = (prev_score / prev_req).clamp(0.0, 1.0);
         let is_play = matches!(action, MacroAction::Play { .. });
+        let is_reorder = matches!(action, MacroAction::AutoReorder { .. });
 
         let _ = execute_macro(&mut self.engine, &action);
         self.steps += 1;
+        self.last_was_reorder = is_reorder;
 
         let mut rew = 0.0_f32;
         if matches!(action, MacroAction::RerollShop) {
