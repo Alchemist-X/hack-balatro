@@ -220,7 +220,7 @@ def reprovision_and_launch(
 
     v3_flags = (
         "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
-        "--seed-group-size 4 --grpo-coef 0.25 --sil-coef 0.035 --replay-frac 0.12 \\\\\n"
+        "--seed-group-size 4 --grpo-coef 0.20 --sil-coef 0.008 --replay-frac 0.12 \\\\\n"
         if args.v3
         else ""
     )

@@ -737,7 +737,8 @@ def main() -> int:
             ent_coef = args.ent_start + (args.ent_end - args.ent_start) * frac
             if args.ent_cap > 0.0 and last_entropy > args.ent_cap:
                 overshoot = (last_entropy - args.ent_cap) / max(0.05, args.ent_cap)
-                ent_coef = ent_coef * max(0.05, math.exp(-3.0 * overshoot))
+                # Zero out positive bonus immediately and apply gentle restoring pull when >10% over cap
+                ent_coef = -min(0.004, 0.0025 * max(0.0, overshoot - 0.05)) if overshoot > 0.05 else 0.0
             kl_coef = (
                 args.bc_kl_coef * max(0.0, 1.0 - frac / max(1e-4, args.bc_kl_decay_frac))
                 if ref_model is not None
@@ -1145,7 +1146,9 @@ def main() -> int:
                             actor_loss = actor_loss + args.aux_coef * al
                             aux_val = float(al.item())
 
-                    # Focal-gated Pivotal-Seed ReST / SIL loss (P1-6)
+                    # Trust-region gated Pivotal-Seed ReST / SIL loss (P1-6):
+                    # Filter out low-prob random exploratory clicks (p < 0.12) & already-confident actions (p > 0.85),
+                    # and clamp NLL <= 1.5 so SIL NEVER causes an entropy-flattening runaway loop!
                     sil_val = 0.0
                     if sil_buf is not None and args.sil_coef > 0.0 and sil_buf.size >= 512 and not in_critic_warmup:
                         ssf, ssi, scf, sci, scm, shf, shm, sact, swt = sil_buf.sample(args.sil_mb, rng, device)
@@ -1153,11 +1156,14 @@ def main() -> int:
                             s_logits, _ = model(ssf, ssi, scf, sci, scm, shf, shm)
                         s_lp = F.log_softmax(s_logits, dim=-1)
                         s_lpa = s_lp.gather(-1, sact.unsqueeze(-1)).squeeze(-1)
-                        # Focal anti-collapse gate: don't over-sharpen already confident actions!
-                        focal = (1.0 - s_lpa.detach().exp()).clamp(min=0.0, max=1.0)
-                        sl = -(swt * focal * s_lpa).mean()
-                        actor_loss = actor_loss + args.sil_coef * sl
-                        sil_val = float(sl.item())
+                        s_prob = s_lpa.detach().exp()
+                        tr_gate = ((s_prob >= 0.12) & (s_prob <= 0.85)).to(s_lpa.dtype)
+                        n_ok = tr_gate.sum()
+                        if float(n_ok.item()) > 0.0:
+                            nll_clamped = (-s_lpa).clamp(max=1.5)
+                            sl = (swt * tr_gate * nll_clamped).sum() / n_ok.clamp(min=1.0)
+                            actor_loss = actor_loss + args.sil_coef * sl
+                            sil_val = float(sl.item())
 
                     actor_opt.zero_grad(set_to_none=True)
                     critic_opt.zero_grad(set_to_none=True)

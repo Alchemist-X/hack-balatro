@@ -207,8 +207,8 @@ def main() -> None:
     ap.add_argument("--reward-scale", type=float, default=0.025)
     ap.add_argument("--early-loss-scale", type=float, default=1.25)
     ap.add_argument("--seed-group-size", type=int, default=4)
-    ap.add_argument("--grpo-coef", type=float, default=0.25)
-    ap.add_argument("--sil-coef", type=float, default=0.035)
+    ap.add_argument("--grpo-coef", type=float, default=0.20)
+    ap.add_argument("--sil-coef", type=float, default=0.008)
     ap.add_argument("--replay-frac", type=float, default=0.12)
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
@@ -383,27 +383,27 @@ def main() -> None:
                 trigger_polish = (gap <= 0.08) or (no_improve_streak >= 2 and last_mode != "polish" and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05))
                 if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = ("5.5e-5", "6.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
-                    ent_s, ent_e, ent_cap = "0.0014", "0.00015", "0.34"
-                    clip = "0.14"
+                    lr, lr_min = ("3.0e-5", "3.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
+                    ent_s, ent_e, ent_cap = ("0.0008", "0.00008", "0.34") if args.v3 else ("0.0014", "0.00015", "0.34")
+                    clip = "0.13" if args.v3 else "0.14"
                     gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
                     win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
                     resume_src = best_val_ckpt
                     resume_src_tag = "best_val"
                 elif gap <= 0.16:
                     mode_tag = "adapt"
-                    lr, lr_min = ("9.0e-5", "2.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
-                    ent_s, ent_e, ent_cap = "0.0038", "0.0010", "0.52"
-                    clip = "0.16"
+                    lr, lr_min = ("5.0e-5", "1.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
+                    ent_s, ent_e, ent_cap = ("0.0018", "0.0004", "0.46") if args.v3 else ("0.0038", "0.0010", "0.52")
+                    clip = "0.15" if args.v3 else "0.16"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
                     win_r = f"{win_base:.1f}"
                     resume_src = train_ckpt
                     resume_src_tag = "train_cur"
                 else:
                     mode_tag = "explore"
-                    lr, lr_min = ("1.2e-4", "2.8e-5") if args.v3 else ("1.1e-4", "2.5e-5")
-                    ent_s, ent_e, ent_cap = "0.0058", "0.0018", "0.64"
-                    clip = "0.18"
+                    lr, lr_min = ("6.5e-5", "1.5e-5") if args.v3 else ("1.1e-4", "2.5e-5")
+                    ent_s, ent_e, ent_cap = ("0.0025", "0.0006", "0.54") if args.v3 else ("0.0058", "0.0018", "0.64")
+                    clip = "0.16" if args.v3 else "0.18"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
                     win_r = f"{win_base:.1f}"
                     resume_src = train_ckpt
@@ -450,7 +450,7 @@ def main() -> None:
                     "--lr", lr,
                     "--lr-min", lr_min,
                     "--gamma", gamma,
-                    "--gae-lambda", "0.985" if args.v3 else "0.95",
+                    "--gae-lambda", "0.975" if args.v3 else "0.95",
                     "--clip-coef", clip,
                     "--vf-coef", "0.15" if args.v3 else "0.5",
                     "--ent-start", ent_s,
