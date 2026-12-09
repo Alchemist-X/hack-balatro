@@ -424,6 +424,12 @@ def main() -> int:
     ap.add_argument("--sil-cap", type=int, default=24576, help="Max winning transitions in ReST ring buffer")
     ap.add_argument("--sil-mb", type=int, default=256, help="SIL batch size per PPO minibatch")
 
+    # v4.0: Per-phase closed-loop entropy targeting, new-column Actor LR multiplier, & keep-optim warmup
+    ap.add_argument("--phase-ent", action="store_true", help="Independent per-phase entropy controllers for PreBlind/Blind/Shop/Pack")
+    ap.add_argument("--phase-ent-targets", type=str, default="0.14,0.48,0.42,0.38", help="Comma-separated multi-choice target entropy for PreBlind,Blind,Shop,Pack")
+    ap.add_argument("--new-col-lr-mult", type=float, default=1.0, help="Effective Actor step multiplier for v3.2/v4.0 tail columns & hand_sel_bias")
+    ap.add_argument("--keep-optim-warmup", type=int, default=8, help="Linear LR warmup updates (0.2x->1.0x) when --keep-optim is set")
+
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
     ap.add_argument("--dev-seeds", type=int, default=256)
@@ -683,12 +689,20 @@ def main() -> int:
     seed_outcomes: OrderedDict[int, List[Tuple[float, float]]] = OrderedDict()
     pending_wins: OrderedDict[int, List[List[tuple]]] = OrderedDict()
     sil_buf: Optional[PivotalSILBuffer] = None
+    outcome_buf: Optional[PivotalSILBuffer] = None
     ep_frames: Optional[List[List[tuple]]] = None
     if args.sil_coef > 0.0:
         sil_buf = PivotalSILBuffer(
             args.sil_cap, env.state_dim, env.state_ids_dim,
             env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
         )
+    if model.use_dual_critic and args.win_bce_coef > 0.0:
+        # v4.0: Complete-episode (step 0..done) buffer eliminates T=128 right-censoring on win_prob_head!
+        outcome_buf = PivotalSILBuffer(
+            24576, env.state_dim, env.state_ids_dim,
+            env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
+        )
+    if sil_buf is not None or outcome_buf is not None:
         ep_frames = [[] for _ in range(n)]
 
     def flush_pending_seed(sid: int, force: bool = False) -> None:
@@ -697,7 +711,7 @@ def main() -> int:
         outs = seed_outcomes.get(sid, [])
         m = len(outs)
         min_need = 1 if args.seed_group_size <= 1 else min(args.seed_group_size, 2)
-        flush_at = min(args.seed_group_size, 4)
+        flush_at = max(1, int(args.seed_group_size))  # v4.0 fix: honor full G (was hardcoded cap 4)
         if not force and m < flush_at:
             return
         eps_list = pending_wins.pop(sid)
@@ -728,12 +742,20 @@ def main() -> int:
     global_step = start_step
     t_start = time.perf_counter()
     last_entropy = 0.0
+    pe_targets = [float(x) for x in args.phase_ent_targets.split(",")]
+    assert len(pe_targets) == 4, "--phase-ent-targets requires 4 comma-separated floats (PreBlind,Blind,Shop,Pack)"
+    phase_ent_coef = [0.008, float(args.ent_start), 0.010, 0.010]
+    pe_lo = [-0.004, -0.008, -0.005, -0.005]
+    pe_hi = [0.028, 0.012, 0.036, 0.036]
+    last_pe = [0.0, 0.0, 0.0, 0.0]
 
     print(f"=== PPO Training: {num_updates} updates (target {args.total_steps:,} steps, cap {args.max_minutes:.0f}m) ===", flush=True)
     try:
         for upd in range(1, num_updates + 1):
             frac = (upd - 1) / max(1, num_updates)
             lr_now = args.lr_min + 0.5 * (args.lr - args.lr_min) * (1.0 + math.cos(math.pi * frac))
+            if args.keep_optim and args.keep_optim_warmup > 0 and upd <= args.keep_optim_warmup:
+                lr_now *= 0.2 + 0.8 * (upd / float(args.keep_optim_warmup))
             for pg in actor_opt.param_groups:
                 pg["lr"] = lr_now
             for pg in critic_opt.param_groups:
@@ -828,34 +850,43 @@ def main() -> int:
                                 seed_outcomes.move_to_end(key_sid)
                             lst.append((won_f, ep_r))
                             while len(seed_outcomes) > 4096:
-                                old_k, _ = seed_outcomes.popitem(last=False)
+                                old_k = next(iter(seed_outcomes))
+                                # v4.0 fix: flush BEFORE popping so pending_wins can still read seed_outcomes[old_k]!
                                 if old_k in pending_wins:
                                     flush_pending_seed(old_k, force=True)
+                                seed_outcomes.popitem(last=False)
 
                             if ep_frames is not None:
                                 seg_start = ep_seg_start[ei]
                                 ep_seg_start[ei] = t + 1
                                 fr = ep_frames[ei]
                                 ep_frames[ei] = []
-                                if won_f > 0.5 and (not is_replay_env[ei]):
-                                    rem_cap = 260 - len(fr)
-                                    if rem_cap > 0 and t >= seg_start:
-                                        hi = min(t + 1, seg_start + rem_cap)
-                                        s_sf = buf_sf[seg_start:hi, ei].astype(np.float16)
-                                        s_si = buf_si[seg_start:hi, ei].copy()
-                                        s_cf = buf_cf[seg_start:hi, ei].astype(np.float16)
-                                        s_ci = buf_ci[seg_start:hi, ei].copy()
-                                        s_cm = buf_cm[seg_start:hi, ei].copy()
-                                        s_hf = buf_hf[seg_start:hi, ei].astype(np.float16)
-                                        s_hm = buf_hm[seg_start:hi, ei].copy()
-                                        s_ac = buf_act[seg_start:hi, ei]
-                                        for k in range(hi - seg_start):
-                                            fr.append((s_sf[k], s_si[k], s_cf[k], s_ci[k], s_cm[k], s_hf[k], s_hm[k], int(s_ac[k])))
-                                    if fr:
-                                        pending_wins.setdefault(key_sid, []).append(fr)
-                                        while len(pending_wins) > 256:
-                                            ok, _ = next(iter(pending_wins.items()))
-                                            flush_pending_seed(ok, force=True)
+                                if not is_replay_env[ei]:
+                                    want_sil = sil_buf is not None and won_f > 0.5
+                                    want_out = outcome_buf is not None
+                                    if want_sil or want_out:
+                                        rem_cap = 450 - len(fr)  # v4.0 fix: preserve Ante 7-8 of rich winning runs (was 260)
+                                        if rem_cap > 0 and t >= seg_start:
+                                            hi = min(t + 1, seg_start + rem_cap)
+                                            s_sf = buf_sf[seg_start:hi, ei].astype(np.float16)
+                                            s_si = buf_si[seg_start:hi, ei].copy()
+                                            s_cf = buf_cf[seg_start:hi, ei].astype(np.float16)
+                                            s_ci = buf_ci[seg_start:hi, ei].copy()
+                                            s_cm = buf_cm[seg_start:hi, ei].copy()
+                                            s_hf = buf_hf[seg_start:hi, ei].astype(np.float16)
+                                            s_hm = buf_hm[seg_start:hi, ei].copy()
+                                            s_ac = buf_act[seg_start:hi, ei]
+                                            for k in range(hi - seg_start):
+                                                fr.append((s_sf[k], s_si[k], s_cf[k], s_ci[k], s_cm[k], s_hf[k], s_hm[k], int(s_ac[k])))
+                                        if fr and want_out:
+                                            w_lbl = 1 if won_f > 0.5 else 0
+                                            o_fr = [(x[0], x[1], x[2], x[3], x[4], x[5], x[6], w_lbl) for x in fr]
+                                            outcome_buf.push_episode(o_fr, 1.0, 0.25, rng, is_pivotal=False)
+                                        if fr and want_sil:
+                                            pending_wins.setdefault(key_sid, []).append(fr)
+                                            while len(pending_wins) > 256:
+                                                ok, _ = next(iter(pending_wins.items()))
+                                                flush_pending_seed(ok, force=True)
                                 if key_sid in pending_wins:
                                     flush_pending_seed(key_sid, force=False)
 
@@ -865,7 +896,7 @@ def main() -> int:
                         if is_replay_env[ei]:
                             continue
                         seg_start = ep_seg_start[ei]
-                        rem_cap = 260 - len(ep_frames[ei])
+                        rem_cap = 450 - len(ep_frames[ei])
                         if rem_cap > 0 and seg_start < t_len:
                             hi = min(t_len, seg_start + rem_cap)
                             s_sf = buf_sf[seg_start:hi, ei].astype(np.float16)
@@ -964,14 +995,19 @@ def main() -> int:
                                 sid = int(buf_seed[t, ei])
                                 key_sid = sid if not is_replay_env[ei] else (sid ^ (1 << 62))
                                 outs = seed_outcomes.get(key_sid)
-                                if outs is not None and len(outs) >= 2:
-                                    m = len(outs)
-                                    sw = sum(x[0] for x in outs)
-                                    sr = sum(x[1] for x in outs)
-                                    er = float(buf_ep_ret_end[t, ei])
-                                    ow = (sw - w_i) / (m - 1)
-                                    oret = (sr - er) / (m - 1)
-                                    ep_rloo_cur[ei] = (w_i - ow) + 0.25 * (er - oret)
+                                if outs is not None and len(outs) >= 1:
+                                    # v4.0 fix: Empirical-Bayes shrunk LOO baseline so the 1st/fastest early loss isn't dropped!
+                                    ema_wr = float(np.mean(recent_wins)) if len(recent_wins) >= 16 else 0.40
+                                    prior_k = 2.0
+                                    m_other = len(outs) - 1
+                                    sw_other = sum(x[0] for x in outs) - w_i
+                                    ow = (sw_other + prior_k * ema_wr) / (m_other + prior_k)
+                                    ret_term = 0.0
+                                    if m_other >= 1:
+                                        er = float(buf_ep_ret_end[t, ei])
+                                        oret = (sum(x[1] for x in outs) - er) / m_other
+                                        ret_term = 0.25 * (er - oret)
+                                    ep_rloo_cur[ei] = (w_i - ow) + ret_term
                                     ep_has_rloo[ei] = True
 
                     bclr_row = (buf_boss_clr[t] > 0.5) & (~done_row)
@@ -1063,6 +1099,8 @@ def main() -> int:
             model.train()
             mb = args.minibatch_size
             pg_l, vf_l, wb_l, aux_l, sil_l, ent_l, kl_l, clip_f, bc_kl_l = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+            pe_sum = [0.0, 0.0, 0.0, 0.0]
+            pe_cnt = [0, 0, 0, 0]
             agn_l, cgn_l, agn_n, cgn_n, n_mb = 0.0, 0.0, 0, 0, 0
 
             for _ in range(args.ppo_epochs):
@@ -1112,21 +1150,46 @@ def main() -> int:
                             vc = f_old_val[idx] + torch.clamp(new_val - f_old_val[idx], -band, band)
                             value_loss = 0.5 * torch.max((new_val - ret_mb) ** 2, (vc - ret_mb) ** 2).mean()
 
-                    # Dual-Critic exact BCE win-probability head (P0-1)
+                    # Dual-Critic exact BCE win-probability head (v4.0: unbiased complete-episode buffer avoids T=128 right-censoring!)
                     critic_loss = value_loss
                     wb_val = 0.0
-                    if win_logit is not None and f_win_tgt is not None and f_win_msk is not None and args.win_bce_coef > 0.0:
-                        wm = f_win_msk[idx] > 0.5
-                        if wm.any():
-                            wb = F.binary_cross_entropy_with_logits(win_logit[wm], f_win_tgt[idx][wm])
-                            critic_loss = critic_loss + args.win_bce_coef * wb
-                            wb_val = float(wb.item())
+                    if win_logit is not None and args.win_bce_coef > 0.0:
+                        if outcome_buf is not None and outcome_buf.size >= 512:
+                            osf, osi, ocf, oci, ocm, ohf, ohm, owon, _ = outcome_buf.sample(args.sil_mb, rng, device)
+                            with amp_ctx:
+                                o_wl = model.forward_full(osf, osi, ocf, oci, ocm, ohf, ohm)["win_logit"]
+                            if o_wl is not None:
+                                wb = F.binary_cross_entropy_with_logits(o_wl, owon.float())
+                                critic_loss = critic_loss + args.win_bce_coef * wb
+                                wb_val = float(wb.item())
+                        elif f_win_tgt is not None and f_win_msk is not None:
+                            wm = f_win_msk[idx] > 0.5
+                            if wm.any():
+                                wb = F.binary_cross_entropy_with_logits(win_logit[wm], f_win_tgt[idx][wm])
+                                critic_loss = critic_loss + args.win_bce_coef * wb
+                                wb_val = float(wb.item())
 
                     valid = f_cm[idx].bool()
                     safe_lp = torch.where(valid, log_p, torch.zeros_like(log_p))
-                    entropy = -(probs * safe_lp).sum(dim=-1).mean()
+                    ent_row = -(probs * safe_lp).sum(dim=-1)
+                    entropy = ent_row.mean()
+                    is_choice = valid.sum(dim=-1) >= 2
+                    ph_id = f_sf[idx, :4].argmax(dim=-1)
+                    ent_bonus = ent_coef * entropy
+                    if args.phase_ent:
+                        ent_bonus = torch.zeros((), dtype=entropy.dtype, device=device)
+                    for pid in range(4):
+                        pm = is_choice & (ph_id == pid)
+                        cnt_p = int(pm.sum().item())
+                        if cnt_p > 0:
+                            mp_ent = ent_row[pm].mean()
+                            pe_sum[pid] += float(mp_ent.detach().item()) * cnt_p
+                            pe_cnt[pid] += cnt_p
+                            if args.phase_ent:
+                                wp = min(1.0, cnt_p / 32.0) * (0.25 if pid == 0 else 1.0)
+                                ent_bonus = ent_bonus + (phase_ent_coef[pid] * wp) * mp_ent
 
-                    actor_loss = policy_loss - ent_coef * entropy
+                    actor_loss = policy_loss - ent_bonus
                     if kl_coef > 0.0 and f_ref_lp is not None:
                         safe_ref_lp = torch.where(valid, f_ref_lp[idx], torch.zeros_like(log_p))
                         bc_kl = (probs * (safe_lp - safe_ref_lp)).sum(dim=-1).mean()
@@ -1151,28 +1214,38 @@ def main() -> int:
                             actor_loss = actor_loss + args.aux_coef * al
                             aux_val = float(al.item())
 
-                    # Trust-region gated Pivotal-Seed ReST / SIL loss (P1-6):
-                    # Filter out low-prob random exploratory clicks (p < 0.12) & already-confident actions (p > 0.85),
-                    # and clamp NLL <= 1.5 so SIL NEVER causes an entropy-flattening runaway loop!
+                    # v4.0 fixed Pivotal-Seed ReST / SIL loss:
+                    # - Gate p in [0.02, 0.78] with smooth detached weight in [0.25, 1.0] (NO clamp(max=1.5) deadzone at p < 0.223!)
+                    # - NO double swt multiplication (sil_buf.sample() already samples proportional to wt!)
+                    # - Normalize by full minibatch size sact.numel() so sharpening naturally decays as confident moves pass 0.78!
                     sil_val = 0.0
                     if sil_buf is not None and args.sil_coef > 0.0 and sil_buf.size >= 512 and not in_critic_warmup:
-                        ssf, ssi, scf, sci, scm, shf, shm, sact, swt = sil_buf.sample(args.sil_mb, rng, device)
+                        ssf, ssi, scf, sci, scm, shf, shm, sact, _ = sil_buf.sample(args.sil_mb, rng, device)
                         with amp_ctx:
                             s_logits, _ = model(ssf, ssi, scf, sci, scm, shf, shm)
                         s_lp = F.log_softmax(s_logits, dim=-1)
                         s_lpa = s_lp.gather(-1, sact.unsqueeze(-1)).squeeze(-1)
                         s_prob = s_lpa.detach().exp()
-                        tr_gate = ((s_prob >= 0.12) & (s_prob <= 0.85)).to(s_lpa.dtype)
-                        n_ok = tr_gate.sum()
-                        if float(n_ok.item()) > 0.0:
-                            nll_clamped = (-s_lpa).clamp(max=1.5)
-                            sl = (swt * tr_gate * nll_clamped).sum() / n_ok.clamp(min=1.0)
-                            actor_loss = actor_loss + args.sil_coef * sl
-                            sil_val = float(sl.item())
+                        tr_gate = ((s_prob >= 0.02) & (s_prob <= 0.78)).to(s_lpa.dtype)
+                        soft_w = (s_prob / 0.15).clamp(min=0.25, max=1.0).to(s_lpa.dtype)
+                        sl = (tr_gate * soft_w * (-s_lpa)).sum() / float(max(1, sact.numel()))
+                        actor_loss = actor_loss + args.sil_coef * sl
+                        sil_val = float(sl.item())
 
                     actor_opt.zero_grad(set_to_none=True)
                     critic_opt.zero_grad(set_to_none=True)
                     total_loss = critic_loss if in_critic_warmup else (actor_loss + (critic_loss if model.decouple_value else args.vf_coef * critic_loss))
+
+                    nc_mult = float(args.new_col_lr_mult)
+                    nc_snaps = []
+                    if (not in_critic_warmup) and nc_mult > 1.0:
+                        with torch.no_grad():
+                            if model.state_in.weight.shape[1] > 508:
+                                nc_snaps.append((model.state_in.weight, 508, model.state_in.weight[:, 508:].detach().clone()))
+                            if model.cand_in.weight.shape[1] > 96:
+                                nc_snaps.append((model.cand_in.weight, 96, model.cand_in.weight[:, 96:].detach().clone()))
+                            if getattr(model, "has_hand_sel_bias", False):
+                                nc_snaps.append((model.hand_sel_bias, None, model.hand_sel_bias.detach().clone()))
 
                     if ppo_scaler is not None:
                         ppo_scaler.scale(total_loss).backward()
@@ -1204,6 +1277,19 @@ def main() -> int:
                             cgn_n += 1
                         critic_opt.step()
 
+                    if nc_snaps:
+                        with torch.no_grad():
+                            alpha_extra = nc_mult - 1.0
+                            for param, c0, snap in nc_snaps:
+                                if c0 is None:
+                                    delta = param.data - snap
+                                    if torch.isfinite(delta).all():
+                                        param.data.add_(delta, alpha=alpha_extra)
+                                else:
+                                    delta = param.data[:, c0:] - snap
+                                    if torch.isfinite(delta).all():
+                                        param.data[:, c0:].add_(delta, alpha=alpha_extra)
+
                     pg_l += float(policy_loss.item())
                     vf_l += float(value_loss.item())
                     wb_l += wb_val
@@ -1216,6 +1302,13 @@ def main() -> int:
 
             opt_s = time.perf_counter() - t_opt
             last_entropy = ent_l / max(1, n_mb)
+            for pid in range(4):
+                if pe_cnt[pid] > 0:
+                    last_pe[pid] = pe_sum[pid] / pe_cnt[pid]
+                    if args.phase_ent and not in_critic_warmup:
+                        err_p = (pe_targets[pid] - last_pe[pid]) / max(0.05, pe_targets[pid])
+                        step_p = 0.0025 * float(np.clip(err_p, -1.5, 1.5))
+                        phase_ent_coef[pid] = float(np.clip(phase_ent_coef[pid] + step_p, pe_lo[pid], pe_hi[pid]))
             elapsed_m = (time.perf_counter() - t_start) / 60.0
             sps = batch_steps / max(1e-6, roll_s + opt_s)
 
@@ -1248,6 +1341,8 @@ def main() -> int:
                     "actor_gn": round(agn_avg, 4),
                     "critic_gn": round(cgn_avg, 4),
                     "entropy": round(ent_l / n_mb, 4),
+                    "phase_ent": [round(x, 3) for x in last_pe],
+                    "phase_ent_coef": [round(x, 5) for x in phase_ent_coef],
                     "kl": round(kl_l / n_mb, 4),
                     "clip_frac": round(clip_f / n_mb, 4),
                     "bc_kl": round(bc_kl_l / n_mb, 4),
@@ -1266,7 +1361,7 @@ def main() -> int:
                     f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.4f} wb={rec['win_bce']:.3f} "
                     f"ev={rec['explained_var']:.3f} agn={agn_avg:.2f} cgn={cgn_avg:.2f} "
                     f"aux={rec['aux_loss']:.3f} sil={rec['sil_loss']:.3f}({rec['sil_piv_eps']}) "
-                    f"ent={rec['entropy']:.3f} kl={rec['kl']:.4f} | "
+                    f"ent={rec['entropy']:.3f} pe={last_pe[0]:.2f}/{last_pe[1]:.2f}/{last_pe[2]:.2f}/{last_pe[3]:.2f} kl={rec['kl']:.4f} | "
                     f"{sps:,.0f} sps (r={roll_s:.2f}s o={opt_s:.2f}s) | {elapsed_m:.1f}m",
                     flush=True,
                 )

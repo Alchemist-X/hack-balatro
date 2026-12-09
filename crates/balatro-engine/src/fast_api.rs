@@ -101,25 +101,25 @@ fn canonical_ref_hands() -> &'static RefHandsBundle {
     CACHE.get_or_init(|| {
         let mains = [
         [
-            lit_card(9001, Rank::Ace, Suit::Spades),
-            lit_card(9002, Rank::King, Suit::Hearts),
+            lit_card(9001, Rank::King, Suit::Spades),
+            lit_card(9002, Rank::Ace, Suit::Hearts),
             lit_card(9003, Rank::Queen, Suit::Diamonds),
             lit_card(9004, Rank::Jack, Suit::Clubs),
-            lit_card(9005, Rank::Nine, Suit::Spades),
+            lit_card(9005, Rank::Two, Suit::Spades),
         ],
         [
-            lit_card(9011, Rank::Ace, Suit::Spades),
-            lit_card(9012, Rank::Ace, Suit::Hearts),
-            lit_card(9013, Rank::King, Suit::Diamonds),
+            lit_card(9011, Rank::King, Suit::Spades),
+            lit_card(9012, Rank::King, Suit::Hearts),
+            lit_card(9013, Rank::Ace, Suit::Diamonds),
             lit_card(9014, Rank::Nine, Suit::Clubs),
-            lit_card(9015, Rank::Five, Suit::Spades),
+            lit_card(9015, Rank::Two, Suit::Spades),
         ],
         [
-            lit_card(9021, Rank::King, Suit::Spades),
-            lit_card(9022, Rank::King, Suit::Hearts),
-            lit_card(9023, Rank::Eight, Suit::Diamonds),
-            lit_card(9024, Rank::Eight, Suit::Clubs),
-            lit_card(9025, Rank::Four, Suit::Spades),
+            lit_card(9021, Rank::Ace, Suit::Spades),
+            lit_card(9022, Rank::Ace, Suit::Hearts),
+            lit_card(9023, Rank::Two, Suit::Diamonds),
+            lit_card(9024, Rank::Two, Suit::Clubs),
+            lit_card(9025, Rank::King, Suit::Spades),
         ],
         [
             lit_card(9031, Rank::Jack, Suit::Spades),
@@ -298,6 +298,18 @@ impl Engine {
         } else {
             self.state.active_boss_effect
         }
+    }
+    /// Strictly visible current-Ante upcoming (or active) Boss Blind effect.
+    /// Matches `boss_effect_idx()` so `PreBlind` and `Shop` features observe the
+    /// announced current-Ante boss without ever leaking future Antes.
+    #[inline]
+    pub fn upcoming_boss_effect_pub(&self) -> Option<BossEffect> {
+        if self.state.boss_blind_disabled {
+            return None;
+        }
+        self.state
+            .active_boss_effect
+            .or_else(|| BossEffect::from_blind_name(&self.state.boss_blind.name))
     }
     #[inline]
     pub fn boss_forced_hand_idx(&self) -> Option<u8> {
@@ -2168,12 +2180,63 @@ impl Engine {
                 lineup.remove(rm);
             }
         }
-        if let Some(j) = add_joker {
-            let mut cp = j.clone();
-            cp.slot_index = lineup.len();
-            lineup.push(cp);
-        }
-        let after = self.eval_lineup_ref_scores(&lineup);
+        let after = if let Some(j) = add_joker {
+            let n = lineup.len();
+            let mut best = [0.0_f64; 8];
+            let mut best_sum = -1.0_f64;
+            let mut try_lineup = |cand_lu: &mut Vec<JokerInstance>| {
+                for (si, item) in cand_lu.iter_mut().enumerate() {
+                    item.slot_index = si;
+                }
+                let sc = self.eval_lineup_ref_scores(cand_lu);
+                let s: f64 = sc.iter().map(|v| (v + 1.0).ln()).sum();
+                if s > best_sum {
+                    best_sum = s;
+                    best = sc;
+                }
+            };
+            if j.joker_id == "j_blueprint" && n > 0 {
+                for pos in 0..n {
+                    let mut cand_lu = lineup.clone();
+                    cand_lu.insert(pos, j.clone());
+                    try_lineup(&mut cand_lu);
+                }
+            } else if j.joker_id == "j_brainstorm" && n > 0 {
+                // Evaluate Brainstorm paired with the strongest owned Joker placed in slot 0.
+                for lead in 0..n {
+                    let mut cand_lu = lineup.clone();
+                    let top = cand_lu.remove(lead);
+                    cand_lu.insert(0, top);
+                    cand_lu.push(j.clone());
+                    try_lineup(&mut cand_lu);
+                }
+            } else {
+                // Evaluate slot 0 (left of XMult for +Mult/Chips), rightmost slot (for XMult),
+                // and slot 1 when Brainstorm occupies slot 0 or Blueprint can copy immediately right.
+                let mut positions = [0_usize; 4];
+                let mut np = 0_usize;
+                let mut add_pos = |p: usize| {
+                    let p = p.min(n);
+                    if !positions[..np].contains(&p) && np < 4 {
+                        positions[np] = p;
+                        np += 1;
+                    }
+                };
+                add_pos(n);
+                add_pos(0);
+                if let Some(bp) = lineup.iter().position(|x| x.joker_id == "j_blueprint") {
+                    add_pos(bp + 1);
+                }
+                for &pos in &positions[..np] {
+                    let mut cand_lu = lineup.clone();
+                    cand_lu.insert(pos, j.clone());
+                    try_lineup(&mut cand_lu);
+                }
+            }
+            best
+        } else {
+            self.eval_lineup_ref_scores(&lineup)
+        };
         let mut delta = [0.0_f32; 8];
         for i in 0..8 {
             delta[i] = (((after[i] + 1.0) / (base_scores[i] + 1.0)).ln() as f32).clamp(-10.0, 10.0);

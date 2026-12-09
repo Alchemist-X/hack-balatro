@@ -443,7 +443,12 @@ pub fn compute_optimal_joker_reorder(
         return None;
     }
 
-    let base = lineup_score(eng, jokers, w);
+    let base_dagger_pen = if let Some(dp) = jokers.iter().position(|j| j.joker_id == "j_ceremonial") {
+        if dp + 1 < n { -0.5 } else { 0.0 }
+    } else {
+        0.0
+    };
+    let base = lineup_score(eng, jokers, w) + base_dagger_pen;
     let mut best_score = base;
     let mut best_perm: Vec<usize> = (0..n).collect();
     let mut buf: Vec<JokerInstance> = Vec::with_capacity(n);
@@ -494,7 +499,12 @@ pub fn compute_optimal_joker_reorder(
                     for &idx in &cur_perm {
                         buf.push(jokers[idx].clone());
                     }
-                    let sc = lineup_score(eng, &buf, w);
+                    let dagger_penalty = if let Some(dp) = buf.iter().position(|j| j.joker_id == "j_ceremonial") {
+                        if dp + 1 < n { -0.5 } else { 0.0 }
+                    } else {
+                        0.0
+                    };
+                    let sc = lineup_score(eng, &buf, w) + dagger_penalty;
                     if sc > best_score + 1e-4 {
                         best_score = sc;
                         best_perm = cur_perm.clone();
@@ -595,24 +605,25 @@ fn push_utility_copier_reorders(
         if tj.debuffed || !is_utility_target(&tj.joker_id) {
             continue;
         }
-        // Prefer placing Blueprint immediately left of target; else move target to slot 0 for Brainstorm.
-        let mut target_perm: Option<Vec<usize>> = None;
+        // Emit Blueprint immediately left of target AND Brainstorm move-target-to-slot-0 independently.
+        let mut target_perms: [Option<Vec<usize>>; 2] = [None, None];
         if let Some(bp) = bp_slot {
             if bp != ti && bp + 1 != ti {
                 let mut perm: Vec<usize> = (0..n).filter(|&i| i != bp).collect();
                 if let Some(tpos) = perm.iter().position(|&i| i == ti) {
                     perm.insert(tpos, bp);
-                    target_perm = Some(perm);
+                    target_perms[0] = Some(perm);
                 }
             }
-        } else if let Some(bs) = bs_slot {
+        }
+        if let Some(bs) = bs_slot {
             if bs != ti && ti != 0 {
                 let mut perm: Vec<usize> = (0..n).filter(|&i| i != ti).collect();
                 perm.insert(0, ti);
-                target_perm = Some(perm);
+                target_perms[1] = Some(perm);
             }
         }
-        if let Some(perm) = target_perm {
+        for perm in target_perms.into_iter().flatten() {
             let swaps = perm_to_move_left_swaps(&perm);
             if !swaps.is_empty() && !seen_swaps.contains(&swaps) {
                 // Skip if identical to an already-emitted scoring AutoReorder
@@ -900,7 +911,11 @@ pub fn smart_consumable_target_mask(
                     let nxt = (c.rank.index() + 1) % 13;
                     let mut sc = rcnt[nxt] as f32 * 5.0 + nxt as f32 * 0.4;
                     if c.rank.vanilla_id() == 14 {
-                        sc -= 15.0; // don't wrap Ace -> 2 unless Wee Joker!
+                        if eng.has_active_joker_pub("j_wee") {
+                            sc += 12.0; // Wrap Ace -> 2 for Wee Joker!
+                        } else {
+                            sc -= 15.0; // don't wrap Ace -> 2 unless Wee Joker!
+                        }
                     }
                     if c.rank.vanilla_id() == 12 && eng.has_active_joker_pub("j_baron") {
                         sc += 10.0;
@@ -940,6 +955,14 @@ pub fn smart_consumable_target_mask(
                         && matches!(c.enhancement.as_deref(), Some("m_steel") | Some("m_gold"))
                     {
                         sc += 12.0; // God-tier hold-in-hand combo: Blue Seal on Steel/Gold!
+                    }
+                    if matches!(cons_id, "c_chariot" | "c_devil") && c.enhancement.is_none() {
+                        match c.seal.as_deref() {
+                            Some("Blue") => sc += 14.0,   // Turn Blue Seal card into Steel/Gold hold gem!
+                            Some("Red") => sc += 11.0,    // Retrigger Steel (2.25x) or Gold ($6)!
+                            Some("Purple") => sc -= 12.0, // Purple Seal wants to be discarded, not held!
+                            _ => {}
+                        }
                     }
                     if cons_id == "c_chariot"
                         && !c.is_stone()
@@ -1638,20 +1661,6 @@ pub fn generate_candidates_ex(
                     });
                 };
 
-                // Best 5-card kicker-dig variant matching top play's det_score (free extra card draw!)
-                if n >= 5 && eng.plays() > 1 && raw_best_det > 0.0 && raw_best_det < rem_score {
-                    if let Some(dig_top) = all_plays
-                        .iter()
-                        .filter(|p| p.num_cards == 5 && p.det_score >= raw_best_det * 0.999 && p.gold_held == all_plays[0].gold_held && p.steel_held == all_plays[0].steel_held)
-                        .min_by_key(|p| p.glass_count)
-                    {
-                        add_play(*dig_top, &mut out);
-                    }
-                }
-                // Top 6 by det_score (prefer 5-card when tied without Half Joker / Tooth)
-                for pv in all_plays.iter().take(6) {
-                    add_play(*pv, &mut out);
-                }
                 // Helper: count visible Blue Seal cards kept in hand (unplayed) for a candidate play mask
                 let blue_seal_held_cnt = |mask: u16| -> u8 {
                     let mut cnt = 0_u8;
@@ -1666,6 +1675,40 @@ pub fn generate_candidates_ex(
                     }
                     cnt
                 };
+                let top_blue = blue_seal_held_cnt(all_plays[0].slot_mask);
+                // Best 5-card kicker-dig variant matching top play's det_score without tossing Blue Seal / Steel / Gold!
+                if n >= 5 && eng.plays() > 1 && raw_best_det > 0.0 && raw_best_det < rem_score {
+                    if let Some(dig_top) = all_plays
+                        .iter()
+                        .filter(|p| {
+                            p.num_cards == 5
+                                && p.det_score >= raw_best_det * 0.999
+                                && p.gold_held == all_plays[0].gold_held
+                                && p.steel_held == all_plays[0].steel_held
+                                && blue_seal_held_cnt(p.slot_mask) >= top_blue
+                        })
+                        .min_by_key(|p| p.glass_count)
+                    {
+                        add_play(*dig_top, &mut out);
+                    }
+                }
+                // Dedicated highest-scoring play preserving ALL visible Blue Seal cards in hand
+                if hand.iter().take(n).any(|c| !c.face_down && !c.debuffed && c.seal.as_deref() == Some("Blue")) {
+                    if let Some(keep_bs) = all_plays
+                        .iter()
+                        .max_by(|a, b| {
+                            blue_seal_held_cnt(a.slot_mask)
+                                .cmp(&blue_seal_held_cnt(b.slot_mask))
+                                .then_with(|| a.det_score.partial_cmp(&b.det_score).unwrap_or(std::cmp::Ordering::Equal))
+                        })
+                    {
+                        add_play(*keep_bs, &mut out);
+                    }
+                }
+                // Top 6 by det_score (prefer 5-card when tied without Half Joker / Tooth)
+                for pv in all_plays.iter().take(6) {
+                    add_play(*pv, &mut out);
+                }
                 // Best lethal play conserving Glass & keeping Blue Seal / Gold held in hand (lowest overkill >= rem_score)
                 if let Some(best_lethal) = all_plays
                     .iter()
@@ -1693,7 +1736,7 @@ pub fn generate_candidates_ex(
                 let has_farm_joker = !any_j_fd
                     && eng.plays() >= 2
                     && rem_score > 0.0
-                    && raw_best_det >= rem_score * 0.75
+                    && raw_best_det >= rem_score * 0.55
                     && eng.jokers().iter().any(|j| {
                         !j.debuffed
                             && matches!(
@@ -1705,6 +1748,7 @@ pub fn generate_candidates_ex(
                                     | "j_trousers"
                                     | "j_runner"
                                     | "j_wee"
+                                    | "j_card_sharp"
                                     | "j_space"
                                     | "j_hiker"
                                     | "j_vagabond"
@@ -1718,16 +1762,31 @@ pub fn generate_candidates_ex(
                 if has_farm_joker {
                     let want_no_face = eng.has_active_joker_pub("j_ride_the_bus");
                     let want_four = eng.has_active_joker_pub("j_square");
+                    let has_obelisk = eng.has_active_joker_pub("j_obelisk");
+                    let want_mp = eng.has_active_joker_pub("j_supernova") || eng.has_active_joker_pub("j_card_sharp");
+                    let want_tp = eng.has_active_joker_pub("j_trousers");
+                    let want_st = eng.has_active_joker_pub("j_runner");
+                    let want_wee = eng.has_active_joker_pub("j_wee");
+                    let mp_idx = eng.most_played_hand_idx() as u8;
+                    let has_two = |mask: u16| -> u8 {
+                        (0..n).filter(|&ci| (mask & (1_u16 << ci)) != 0 && !hand[ci].face_down && !hand[ci].is_stone() && hand[ci].rank.vanilla_id() == 2).count() as u8
+                    };
                     if let Some(farm_pv) = all_plays
                         .iter()
-                        .filter(|p| p.det_score < rem_score && p.glass_count == 0)
+                        .filter(|p| p.det_score < rem_score && p.glass_count == 0 && (!has_obelisk || p.hand_idx != mp_idx))
                         .max_by(|a, b| {
-                            let a_nf = if want_no_face && a.face_played == 0 { 1 } else { 0 };
-                            let b_nf = if want_no_face && b.face_played == 0 { 1 } else { 0 };
-                            let a_sq = if want_four && a.num_cards == 4 { 1 } else { 0 };
-                            let b_sq = if want_four && b.num_cards == 4 { 1 } else { 0 };
-                            a_nf.cmp(&b_nf)
-                                .then_with(|| a_sq.cmp(&b_sq))
+                            let trig = |p: &PlayPreview| -> i32 {
+                                let mut t = 0;
+                                if want_no_face && p.face_played == 0 { t += 4; }
+                                if want_four && p.num_cards == 4 { t += 4; }
+                                if want_mp && !has_obelisk && p.hand_idx == mp_idx { t += 4; }
+                                if want_tp && matches!(p.hand_idx, 2 | 6) { t += 4; }
+                                if want_st && matches!(p.hand_idx, 4 | 8) { t += 4; }
+                                if want_wee { t += (has_two(p.slot_mask) as i32) * 3; }
+                                t
+                            };
+                            trig(a)
+                                .cmp(&trig(b))
                                 .then_with(|| blue_seal_held_cnt(a.slot_mask).cmp(&blue_seal_held_cnt(b.slot_mask)))
                                 .then_with(|| (a.steel_held + a.gold_held).cmp(&(b.steel_held + b.gold_held)))
                                 .then_with(|| {
@@ -2056,7 +2115,26 @@ pub fn generate_candidates_ex(
                     }
                     add_disc(dm);
                 }
-                // (e) Discard Purple Seal cards + low junk
+                // Helper: pad trigger discards up to 5 with lowest-value non-gem junk for free digging
+                let pad_disc_junk = |mut dm: u16| -> u16 {
+                    let mut cnt = dm.count_ones() as usize;
+                    if cnt >= 5 || cnt == 0 {
+                        return dm;
+                    }
+                    let mut fillers: Vec<usize> = (0..n)
+                        .filter(|&i| (dm & (1_u16 << i)) == 0 && !is_hold_gem(&hand[i]) && hand[i].seal.as_deref() != Some("Purple"))
+                        .collect();
+                    fillers.sort_by_key(|&i| if hand[i].face_down { -10 } else { hand[i].rank.index() as i32 });
+                    for i in fillers {
+                        if cnt >= 5 {
+                            break;
+                        }
+                        dm |= 1_u16 << i;
+                        cnt += 1;
+                    }
+                    dm
+                };
+                // (e) Discard Purple Seal cards (both bare and padded to 5 with low junk for extra dig)
                 {
                     let mut ps: Vec<usize> = (0..n)
                         .filter(|&i| !hand[i].face_down && hand[i].seal.as_deref() == Some("Purple"))
@@ -2067,10 +2145,55 @@ pub fn generate_candidates_ex(
                         for &i in &ps {
                             dm |= 1_u16 << i;
                         }
+                        add_disc(pad_disc_junk(dm));
                         add_disc(dm);
                     }
                 }
-                // (f) Discard Mail-In Rebate / Castle / Hit the Road / Faceless triggers
+                // (e2) Burnt Joker first-discard targeting: upgrade Pair / Two Pair / 3oaK / Flush / High Card cleanly!
+                if eng.has_active_joker_pub("j_burnt") && eng.discards_used_this_round() == 0 {
+                    let mut by_rank: [Vec<usize>; 13] = std::array::from_fn(|_| Vec::new());
+                    let mut by_suit: [Vec<usize>; 4] = std::array::from_fn(|_| Vec::new());
+                    for i in 0..n {
+                        let c = &hand[i];
+                        if !c.face_down && !c.is_stone() {
+                            by_rank[c.rank.index().min(12)].push(i);
+                            by_suit[c.suit.index().min(3)].push(i);
+                        }
+                    }
+                    for v in &mut by_rank {
+                        v.sort_by_key(|&i| (is_hold_gem(&hand[i]) as i32) * 100);
+                    }
+                    let mut pairs: Vec<(usize, [usize; 2])> = Vec::new();
+                    let mut trips: Option<[usize; 3]> = None;
+                    for ri in 0..13 {
+                        if by_rank[ri].len() >= 2 {
+                            pairs.push((ri, [by_rank[ri][0], by_rank[ri][1]]));
+                        }
+                        if trips.is_none() && by_rank[ri].len() >= 3 {
+                            trips = Some([by_rank[ri][0], by_rank[ri][1], by_rank[ri][2]]);
+                        }
+                    }
+                    pairs.sort_by_key(|&(ri, [a, b])| ((is_hold_gem(&hand[a]) as i32 + is_hold_gem(&hand[b]) as i32) * 100) + ri as i32);
+                    if let Some(&(_, [a, b])) = pairs.first() {
+                        add_disc((1_u16 << a) | (1_u16 << b));
+                    }
+                    if pairs.len() >= 2 {
+                        let [a, b] = pairs[0].1;
+                        let [c, d] = pairs[1].1;
+                        add_disc((1_u16 << a) | (1_u16 << b) | (1_u16 << c) | (1_u16 << d));
+                    }
+                    if let Some([a, b, c]) = trips {
+                        add_disc((1_u16 << a) | (1_u16 << b) | (1_u16 << c));
+                    }
+                    if let Some(sv) = by_suit.iter().find(|v| v.len() >= 5) {
+                        let mut dm = 0_u16;
+                        for &i in sv.iter().take(5) {
+                            dm |= 1_u16 << i;
+                        }
+                        add_disc(dm);
+                    }
+                }
+                // (f) Discard Mail-In Rebate / Castle / Hit the Road / Faceless triggers (padded to 5)
                 if eng.has_active_joker_pub("j_mail") {
                     let mr = eng.mail_rank_idx() as usize;
                     let mut dm = 0_u16;
@@ -2081,7 +2204,7 @@ pub fn generate_candidates_ex(
                             k += 1;
                         }
                     }
-                    add_disc(dm);
+                    add_disc(pad_disc_junk(dm));
                 }
                 if eng.has_active_joker_pub("j_castle") {
                     let cs = eng.castle_suit_idx() as usize;
@@ -2093,7 +2216,7 @@ pub fn generate_candidates_ex(
                             k += 1;
                         }
                     }
-                    add_disc(dm);
+                    add_disc(pad_disc_junk(dm));
                 }
                 if eng.has_active_joker_pub("j_hit_the_road") {
                     let mut dm = 0_u16;
@@ -2104,7 +2227,7 @@ pub fn generate_candidates_ex(
                             k += 1;
                         }
                     }
-                    add_disc(dm);
+                    add_disc(pad_disc_junk(dm));
                 }
                 if eng.has_active_joker_pub("j_faceless") {
                     let pareidolia = eng.has_active_joker_pub("j_pareidolia");

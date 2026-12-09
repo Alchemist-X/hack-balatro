@@ -95,6 +95,7 @@ class CandJokerCrossAttentionBlock(nn.Module):
         cand_mask: torch.Tensor,
         ctx_kv: torch.Tensor,
         ctx_valid: torch.Tensor,
+        attn_bias: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         # cand_x: (B, K, D), cand_mask: (B, K) bool
         # ctx_kv: (B, M, D), ctx_valid: (B, M) bool
@@ -111,6 +112,8 @@ class CandJokerCrossAttentionBlock(nn.Module):
         vv = vv.transpose(1, 2)
 
         scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
+        if attn_bias is not None:
+            scores = scores + attn_bias.to(scores.dtype)
         jv_exp = safe_valid.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, M)
         scores = scores.masked_fill(~jv_exp, -1e4)
         attn = F.softmax(scores, dim=-1) * jv_exp.to(scores.dtype)
@@ -189,6 +192,10 @@ class BalatroActorCritic(nn.Module):
         )
 
         # Policy scorer
+        self.has_hand_sel_bias = bool(use_hand_attn and cand_dim >= 72)
+        if self.has_hand_sel_bias:
+            # v4.0 zero-init per-head additive cross-attention bias for (selected=+1, Death-overwritten=-1) card slots
+            self.hand_sel_bias = nn.Parameter(torch.zeros(num_heads, 2))
         self.policy_norm = nn.LayerNorm(d_model)
         self.policy_head = nn.Sequential(
             nn.Linear(d_model * 3, d_model),
@@ -272,6 +279,8 @@ class BalatroActorCritic(nn.Module):
             if self.use_hand_attn:
                 self.hand_cross_attn.out_proj.weight.zero_()
                 self.hand_cross_attn.out_proj.bias.zero_()
+                if self.has_hand_sel_bias:
+                    self.hand_sel_bias.zero_()
             if self.decouple_value:
                 self.v_extra_proj.weight.zero_()
                 self.v_extra_proj.bias.zero_()
@@ -349,7 +358,17 @@ class BalatroActorCritic(nn.Module):
         if self.use_hand_attn and hand_f is not None and hand_mask is not None:
             hm_bool = hand_mask.bool()
             h_tok = F.silu(self.hand_tok_proj(hand_f)) * hm_bool.unsqueeze(-1).to(c_h.dtype)
-            c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool)
+            h_bias = None
+            if self.has_hand_sel_bias:
+                sel = cand_f[:, :, 60:72]  # (B, K, 12)
+                m_len = h_tok.shape[1]
+                if sel.shape[-1] == m_len:
+                    s_pos = sel.clamp(min=0.0).unsqueeze(1)  # (B, 1, K, M)
+                    s_neg = (-sel).clamp(min=0.0).unsqueeze(1)
+                    b_pos = self.hand_sel_bias[:, 0].view(1, self.num_heads, 1, 1)
+                    b_neg = self.hand_sel_bias[:, 1].view(1, self.num_heads, 1, 1)
+                    h_bias = s_pos * b_pos + s_neg * b_neg
+            c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool, attn_bias=h_bias)
 
         for layer in self.attn_layers:
             c_h = layer(c_h, safe_mask)

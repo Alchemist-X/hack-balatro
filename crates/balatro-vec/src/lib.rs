@@ -336,6 +336,11 @@ impl EnvSlot {
                 let mult = if has_cash_scaler { 0.25_f32 } else { 1.0_f32 };
                 let unspent = self.engine.money().clamp(0, 100) as f32;
                 rew -= rcfg.hoard_death_penalty_scale * mult * unspent;
+                // v4.0: explicit penalty when dying early (Ante 1-4) with affordable empty Joker slots
+                if self.engine.ante() <= 4 && self.engine.money() >= 6 {
+                    let empty_j = self.engine.joker_slot_limit_eff().saturating_sub(self.engine.jokers().len()).min(3) as f32;
+                    rew -= empty_j * (rcfg.hoard_death_penalty_scale * 15.0);
+                }
             }
         }
         self.ep_return += rew;

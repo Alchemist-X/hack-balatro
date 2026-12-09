@@ -52,6 +52,15 @@ STAKE_NAMES = {
 }
 
 
+def save_weights_only_copy(src: Path, dst: Path) -> None:
+    """Save compact (~41 MB) weights-only companion checkpoint for reliable Colab upload."""
+    ck = torch.load(src, map_location="cpu", weights_only=False)
+    slim = {"model": ck["model"], "model_cfg": ck["model_cfg"], "meta": ck.get("meta", {})}
+    tmp = dst.with_suffix(dst.suffix + ".tmp")
+    torch.save(slim, tmp)
+    os.replace(tmp, dst)
+
+
 def atomic_copy(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
@@ -195,29 +204,33 @@ def main() -> None:
     ap.add_argument("--dev-seeds", type=int, default=512, help="Intra-round dev eval seeds (512 halves noise vs 256)")
     ap.add_argument("--eval-every", type=int, default=30, help="PPO updates between intra-round dev evals")
     ap.add_argument("--save-every", type=int, default=30, help="PPO updates between latest.pt saves")
-    ap.add_argument("--val-seeds", type=int, default=512)
+    ap.add_argument("--val-seeds", type=int, default=1024)
+    ap.add_argument("--val-seed-offset", type=int, default=820_000, help="v4.0: disjoint confirmation split separate from dev (800k) and read-only test (900k)")
     ap.add_argument("--test-seeds", type=int, default=1024)
     ap.add_argument("--total-minutes", type=float, default=355.0, help="Total gauntlet wall-clock budget")
-    ap.add_argument("--round-minutes", type=float, default=120.0, help="Max minutes per PPO stage before re-checking val-512")
+    ap.add_argument("--round-minutes", type=float, default=180.0, help="Max minutes per PPO stage before re-checking val")
     ap.add_argument("--seed-epoch", type=int, default=0, help="Disjoint training seed epoch offset (200M per epoch)")
-    ap.add_argument("--rollback-tol", type=float, default=0.025, help="Continue from latest.pt unless val drops below best - tol")
+    ap.add_argument("--rollback-tol", type=float, default=0.045, help="Continue from latest.pt unless val drops below best - tol")
     ap.add_argument("--win-reward-s3", type=float, default=40.0, help="Terminal win reward for Stake 3-8 (constant across modes in v3!)")
-    ap.add_argument("--v3", action="store_true", help="Enable full P0-P2 v3.0 stack (zero-diff net expansion, decoupled Dual-Critic, GRPO, ReST/SIL, long-horizon GAE, continuous scale curriculum)")
+    ap.add_argument("--v3", action="store_true", help="Enable full v3/v4 stack (zero-diff net expansion, decoupled Dual-Critic, per-phase entropy, fixed GRPO/ReST-SIL, long-horizon GAE, continuous scale curriculum)")
     ap.add_argument("--rollout-len", type=int, default=128)
     ap.add_argument("--reward-scale", type=float, default=0.025)
     ap.add_argument("--early-loss-scale", type=float, default=1.25)
-    ap.add_argument("--interest-scale", type=float, default=0.0, help="v3.2: 0.0 eliminates dying-with-$48 cash hoarding bias")
-    ap.add_argument("--hoard-death-penalty", type=float, default=0.04, help="v3.2: penalty per unspent $1 ONLY on loss (0.25x Bull/Bootstraps)")
-    ap.add_argument("--seed-group-size", type=int, default=8, help="v3.2: G=8 same-seed parallel runs (Pass@8=76.6% ReST/RLOO!)")
-    ap.add_argument("--grpo-coef", type=float, default=0.25)
-    ap.add_argument("--sil-coef", type=float, default=0.012)
+    ap.add_argument("--interest-scale", type=float, default=0.0, help="v3.2/v4.0: 0.0 eliminates cash hoarding bias")
+    ap.add_argument("--hoard-death-penalty", type=float, default=0.20, help="v4.0: 5x stronger loss-only cash + A1-4 empty-slot death penalty (0.25x Bull/Bootstraps)")
+    ap.add_argument("--seed-group-size", type=int, default=8, help="v3.2/v4.0: G=8 same-seed parallel runs")
+    ap.add_argument("--grpo-coef", type=float, default=0.15)
+    ap.add_argument("--sil-coef", type=float, default=0.014)
     ap.add_argument("--sil-cap", type=int, default=36864)
-    ap.add_argument("--replay-frac", type=float, default=0.12)
+    ap.add_argument("--replay-frac", type=float, default=0.08)
+    ap.add_argument("--phase-ent", action="store_true", default=True, help="v4.0: independent per-phase entropy targeting (PreBlind/Blind/Shop/Pack)")
+    ap.add_argument("--no-phase-ent", dest="phase_ent", action="store_false")
+    ap.add_argument("--new-col-lr-mult", type=float, default=4.0, help="v4.0: effective Actor LR multiplier on v3.2/v4.0 appended tail columns")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
     ap.add_argument("--minibatch-size", type=int, default=2048)
     ap.add_argument("--amp", type=str, default="auto")
-    ap.add_argument("--est-sps", type=int, default=1650, help="Used to size cosine LR/ent total-steps per round")
+    ap.add_argument("--est-sps", type=int, default=1250, help="Used to size cosine LR/ent total-steps per round")
     args = ap.parse_args()
 
     out_dir = args.out_dir.resolve()
@@ -341,8 +354,8 @@ def main() -> None:
             print(f"=== STAKE {stake}/8: {sname.upper()} STAKE (rem={rem_minutes():.1f}m) ===", flush=True)
             print(f"============================================================", flush=True)
 
-            # 1. Zero-shot entry evaluation on val-512 (800,000..800,511)
-            ev_init = eval_ckpt(cur_ckpt, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+            # 1. Zero-shot entry evaluation on disjoint confirmation val split (default 820,000+)
+            ev_init = eval_ckpt(cur_ckpt, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
             print(
                 f"[Stake {stake} {sname} INIT] val-{args.val_seeds} greedy drag=1: "
                 f"wr={ev_init['win_rate']:.4f} ({ev_init['wins']}/{args.val_seeds}, CI={ev_init['ci95']}) "
@@ -383,20 +396,24 @@ def main() -> None:
                 # In v3, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
                 # so the Critic never gets re-shocked on mode transitions!
                 win_base = args.win_reward_s3 if args.v3 else (25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0)))
-                trigger_polish = (gap <= 0.08) or (no_improve_streak >= 2 and last_mode != "polish" and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05))
+                trigger_polish = (gap <= 0.06) or (no_improve_streak >= 3 and last_mode != "polish" and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05))
                 if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = ("3.0e-5", "3.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
-                    ent_s, ent_e, ent_cap = ("0.0008", "0.00008", "0.34") if args.v3 else ("0.0014", "0.00015", "0.34")
+                    lr, lr_min = ("3.0e-5", "4.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
+                    ent_s, ent_e, ent_cap = ("0.0008", "0.0001", "0.38") if args.v3 else ("0.0014", "0.00015", "0.34")
+                    pe_targets = "0.06,0.34,0.24,0.22"
+                    nc_mult = max(1.0, args.new_col_lr_mult * 0.375)
                     clip = "0.13" if args.v3 else "0.14"
                     gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
                     win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
                     resume_src = best_val_ckpt
                     resume_src_tag = "best_val"
-                elif gap <= 0.16:
+                elif gap <= 0.10:
                     mode_tag = "adapt"
-                    lr, lr_min = ("5.0e-5", "1.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
-                    ent_s, ent_e, ent_cap = ("0.0018", "0.0004", "0.46") if args.v3 else ("0.0038", "0.0010", "0.52")
+                    lr, lr_min = ("5.5e-5", "1.2e-5") if args.v3 else ("8.0e-5", "1.8e-5")
+                    ent_s, ent_e, ent_cap = ("0.0020", "0.0005", "0.48") if args.v3 else ("0.0038", "0.0010", "0.52")
+                    pe_targets = "0.11,0.44,0.36,0.32"
+                    nc_mult = max(1.0, args.new_col_lr_mult * 0.625)
                     clip = "0.15" if args.v3 else "0.16"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
                     win_r = f"{win_base:.1f}"
@@ -404,8 +421,10 @@ def main() -> None:
                     resume_src_tag = "train_cur"
                 else:
                     mode_tag = "explore"
-                    lr, lr_min = ("6.5e-5", "1.5e-5") if args.v3 else ("1.1e-4", "2.5e-5")
-                    ent_s, ent_e, ent_cap = ("0.0025", "0.0006", "0.54") if args.v3 else ("0.0058", "0.0018", "0.64")
+                    lr, lr_min = ("7.0e-5", "1.8e-5") if args.v3 else ("1.1e-4", "2.5e-5")
+                    ent_s, ent_e, ent_cap = ("0.0028", "0.0008", "0.56") if args.v3 else ("0.0058", "0.0018", "0.64")
+                    pe_targets = "0.14,0.48,0.42,0.38"
+                    nc_mult = args.new_col_lr_mult
                     clip = "0.16" if args.v3 else "0.18"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
                     win_r = f"{win_base:.1f}"
@@ -502,7 +521,10 @@ def main() -> None:
                         "--scale-promote-wr", "0.44",
                         "--scale-min-eps", "128",
                         "--replay-frac", f"{r_rep:.3f}",
+                        "--new-col-lr-mult", f"{nc_mult:.2f}",
                     ])
+                    if args.phase_ent:
+                        cmd.extend(["--phase-ent", "--phase-ent-targets", pe_targets])
                     if keep_opt:
                         cmd.append("--keep-optim")
                 t_r = time.perf_counter()
@@ -515,7 +537,7 @@ def main() -> None:
                 best_ck = r_dir / "best.pt"
                 latest_ck = r_dir / "latest.pt"
                 ev_best = (
-                    eval_ckpt(best_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True)
+                    eval_ckpt(best_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
                     if best_ck.exists()
                     else None
                 )
@@ -526,7 +548,7 @@ def main() -> None:
                         ev_latest = ev_best
                     else:
                         ev_latest = eval_ckpt(
-                            latest_ck, device, stake, args.deck, args.val_seeds, 800_000, args.threads, True, True
+                            latest_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True
                         )
                 else:
                     ev_latest = None
@@ -564,6 +586,7 @@ def main() -> None:
                     s_rec["best_val_ante"] = float(ev_r["mean_ante"])
                     atomic_copy(cand_ck, best_val_ckpt)
                     atomic_copy(cand_ck, top_best_ckpt)
+                    save_weights_only_copy(cand_ck, out_dir / f"stake{stake}_{sname.lower()}_best_w.pt")
                     no_improve_streak = 0
                     print(
                         f"  >>> Updated Stake {stake} best_val.pt + {top_best_ckpt.name} "

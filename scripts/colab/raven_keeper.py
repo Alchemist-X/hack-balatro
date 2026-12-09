@@ -163,8 +163,16 @@ def pick_resume_checkpoint(work_dir: Path, state: dict, args: argparse.Namespace
         return args.start_stake, init_bundle
 
     sn = STAKE_NAMES.get(cur_stake, "white")
-    # 1. Prefer top-level val-512 best saved DURING THIS wave for cur_stake
+    # 1. Prefer compact weights-only (*_best_w.pt, ~41 MB) saved DURING THIS wave for fast reliable Colab upload
+    st_best_w = ckpt_dir / f"stake{cur_stake}_{sn}_best_w.pt"
     st_best = ckpt_dir / f"stake{cur_stake}_{sn}_best.pt"
+    if (
+        st_best_w.exists()
+        and st_best_w.stat().st_size > 10_000_000
+        and st_best_w.stat().st_mtime >= started_epoch
+        and (not st_best.exists() or st_best_w.stat().st_mtime + 120 >= st_best.stat().st_mtime)
+    ):
+        return cur_stake, st_best_w
     if st_best.exists() and st_best.stat().st_size > 10_000_000 and st_best.stat().st_mtime >= started_epoch:
         return cur_stake, st_best
 
@@ -220,8 +228,9 @@ def reprovision_and_launch(
 
     v3_flags = (
         "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
-        "--interest-scale 0.0 --hoard-death-penalty 0.04 "
-        "--seed-group-size 8 --grpo-coef 0.25 --sil-coef 0.012 --sil-cap 36864 --replay-frac 0.12 \\\\\n"
+        "--interest-scale 0.0 --hoard-death-penalty 0.20 "
+        "--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
+        "--phase-ent --new-col-lr-mult 4.0 \\\\\n"
         if args.v3
         else ""
     )
@@ -266,9 +275,15 @@ def reprovision_and_launch(
             (bundle_tar, "/content/hack-balatro-v2.tar.gz"),
             (ckpt_path, "/content/resume_init.pt"),
         ]:
-            urc, _, uerr = run(["colab", "--auth=adc", "upload", "-s", sess, str(loc), rem], timeout=300)
+            urc, uerr = 1, ""
+            for attempt in range(1, 4):
+                urc, uout_u, uerr = run(["colab", "--auth=adc", "upload", "-s", sess, str(loc), rem], timeout=240)
+                if urc == 0:
+                    break
+                log(f"  upload {rem} attempt {attempt}/3 failed (rc={urc}): {(uerr or uout_u)[-140:]}")
+                time.sleep(5)
             if urc != 0:
-                log(f"  upload {rem} failed: {uerr[-160:]}")
+                log(f"  upload {rem} failed after 3 attempts; stopping {sess}.")
                 stop_session(sess)
                 return None
 
@@ -296,9 +311,9 @@ python3 scripts/colab/run_stake_gauntlet.py \\\\
   --deck red --start-stake {start_stake} --max-stake {args.max_stake} \\\\
   --target-wr {args.target_wr:.4f} --dev-stop-wr {dev_stop_wr:.4f} \\\\
   --dev-seeds {args.dev_seeds} --eval-every 30 --save-every 30 \\\\
-  --val-seeds 512 --test-seeds 1024 \\\\
+  --val-seeds 1024 --val-seed-offset 820000 --test-seeds 1024 \\\\
   --total-minutes {max(15.0, eff_rem_min - 5.0):.1f} --round-minutes {args.round_minutes:.1f} \\\\
-  --seed-epoch {seed_epoch_eff} --rollback-tol 0.025 --win-reward-s3 40.0 \\\\
+  --seed-epoch {seed_epoch_eff} --rollback-tol 0.045 --win-reward-s3 40.0 \\\\
 {v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\\\
   --amp auto --est-sps {est_sps}
 touch /content/train_v2.done
@@ -461,14 +476,19 @@ def sync_all(
                             state["round_best_wr"][rkey] = best_r_wr
                             log(f"  [BACKUP] {bp_loc.name} (dev={best_r_wr:.4f}, {bsz/1e6:.1f} MB)")
 
-            # Immediately back up top-level stake*_best.pt whenever val-512 improves!
+            # Immediately back up top-level stake*_best.pt (+ compact ~41 MB *_best_w.pt) whenever val improves!
             if bv is not None and n_done_r > 0 and float(bv) > float(backed_best.get(sk, -1.0)):
+                bwname = f"stake{st_i}_{sn_low}_best_w.pt"
+                bwloc = work_dir / "checkpoints" / bwname
+                ok_bw, bwsz = dl(session, f"{REM_ROOT}/{bwname}", bwloc, 180)
+                if ok_bw and isinstance(bwsz, int) and bwsz > 10_000_000:
+                    log(f"  [BEST-VAL-W] Saved {bwname} (val={float(bv):.4f}, {bwsz/1e6:.1f} MB)")
                 bname = f"stake{st_i}_{sn_low}_best.pt"
                 bloc = work_dir / "checkpoints" / bname
                 ok_sb, sbsz = dl(session, f"{REM_ROOT}/{bname}", bloc, 300)
                 if ok_sb and isinstance(sbsz, int) and sbsz > 10_000_000:
                     backed_best[sk] = float(bv)
-                    log(f"  [BEST-VAL] Saved {bname} (val-512={float(bv):.4f}, {sbsz/1e6:.1f} MB)")
+                    log(f"  [BEST-VAL] Saved {bname} (val={float(bv):.4f}, {sbsz/1e6:.1f} MB)")
 
             # Pull cleared champion + unbiased test-1024 certificate (or final stake*_best.pt)
             if sr.get("cleared") or force_final:

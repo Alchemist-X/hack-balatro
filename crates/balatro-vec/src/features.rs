@@ -4,9 +4,9 @@
 use crate::candidates::{Candidate, MacroAction, VocabMap, MAX_CANDS};
 use balatro_engine::{BossEffect, Engine, Phase, ShopItemKind};
 
-pub const STATE_DIM: usize = 268;
+pub const STATE_DIM: usize = 276;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
-pub const CAND_DIM: usize = 60;
+pub const CAND_DIM: usize = 78;
 pub const MAX_HAND_TOKENS: usize = 12;
 pub const HAND_FEAT_DIM: usize = 24;
 
@@ -16,7 +16,8 @@ fn compute_boss_danger(eng: &Engine, base_ref: &[f64; 8]) -> [f32; 8] {
     let max_ref = base_ref.iter().copied().fold(0.0_f64, f64::max);
     let est_hand = base_ref[mp].max(base_ref[1]).max(0.65 * max_ref);
     let disabled = eng.boss_blind_disabled();
-    let boss_eff = if disabled { None } else { eng.active_boss_effect_pub() };
+    // v4.0 FIX: resolve announced current-Ante boss in PreBlind & Shop too (active_boss_effect was None outside Blind!).
+    let boss_eff = if disabled { None } else { eng.upcoming_boss_effect_pub() };
     let bslot = eng.blind_slot_idx();
     let is_boss_next = if bslot >= 2 { 1.0_f32 } else { 0.0_f32 };
     let is_scary = if matches!(
@@ -650,6 +651,32 @@ pub fn encode_state(
     out_f[k32 + 13] = (seals[2] as f32 / 6.0).clamp(0.0, 2.0); // Purple seals
     out_f[k32 + 14] = (seals[3] as f32 / 6.0).clamp(0.0, 2.0); // Gold seals
     out_f[k32 + 15] = dm[7]; // has_bull_or_bootstraps
+
+    // v4.0 zero-diff columns [268..276]: Twos, Faces, free consumable slot, The Fool value/type, total Joker sell value.
+    let k40 = k32 + 16; // == 268
+    let last_tp = eng.last_tarot_planet_id();
+    let fool_econ = matches!(last_tp, Some("c_hermit" | "c_temperance" | "c_devil"));
+    let fool_fix = matches!(last_tp, Some("c_death" | "c_chariot" | "c_justice" | "c_hanged_man" | "c_strength"));
+    let fool_planet = last_tp.and_then(|cid| eng.planet_target_hand_idx(cid)).is_some();
+    let fool_main_p = last_tp
+        .and_then(|cid| eng.planet_target_hand_idx(cid))
+        .map(|hi| hi == eng.most_played_hand_idx())
+        .unwrap_or(false);
+    let total_jsell: i32 = jokers.iter().map(|j| j.sell_value).sum();
+    out_f[k40] = m_ex[8] as f32 / mlen; // Twos ratio (Wee / Hack)
+    out_f[k40 + 1] = m_ex[9] as f32 / mlen; // Face cards ratio (Photograph / Triboulet / Baron / The Plant)
+    out_f[k40 + 2] = if eng.consumables().len() < c_lim { 1.0 } else { 0.0 }; // free slot for Blue/Purple Seal
+    out_f[k40 + 3] = if fool_econ || fool_fix || fool_main_p {
+        1.0
+    } else if fool_planet || matches!(last_tp, Some("c_empress" | "c_magician" | "c_high_priestess" | "c_emperor")) {
+        0.5
+    } else {
+        0.0
+    };
+    out_f[k40 + 4] = if fool_econ { 1.0 } else { 0.0 };
+    out_f[k40 + 5] = if fool_fix { 1.0 } else { 0.0 };
+    out_f[k40 + 6] = if fool_planet { 1.0 } else { 0.0 };
+    out_f[k40 + 7] = (total_jsell as f32 / 50.0).clamp(0.0, 2.0);
 }
 
 pub fn encode_candidates(
@@ -1201,6 +1228,187 @@ pub fn encode_candidates(
                 x[1] = if sell_econ && buy_xm && ante_cur >= 4 { 1.0 } else { 0.0 };
                 x[2] = if buy_xm { dm[3] } else { 0.0 };
                 x[3] = if buy_xm && ante_cur >= 5 && owned_xm_cnt < 2 { 1.0 } else { 0.0 };
+            }
+            _ => {}
+        }
+
+        // v4.0 zero-diff candidate payload [60..78]:
+        //   [60..72]: exact 12-slot visible hand card-selection bitmask (also drives hand_cross_attn additive bias!).
+        //             For `c_death` (2 cards), left overwritten slot = -1.0 and right copied template slot = +1.0.
+        //   [72..78]: action-specific high-EV signals (Play Blue/Red Seal & K/Q held, Burnt Joker discard hand,
+        //             ReplaceJoker outgoing details, BuyVoucher explicit tier flags, SkipBlind exact payout, Fool/Trance).
+        let hand_avail = eng.available();
+        let nh = hand_avail.len().min(MAX_HAND_TOKENS);
+        let free_cons = eng.consumables().len() < eng.consumable_slot_limit_eff();
+        let write_sel_mask = |mask: u16, is_death: bool, swap_pair: Option<(usize, usize)>, dst: &mut [f32]| {
+            let mut chosen = [0_usize; 12];
+            let mut nc = 0_usize;
+            for i in 0..nh {
+                if (mask & (1_u16 << i)) != 0 {
+                    dst[i] = 1.0;
+                    chosen[nc] = i;
+                    nc += 1;
+                }
+            }
+            if is_death && nc == 2 {
+                // In Balatro, Death turns the LEFT card into the RIGHT card (after optional swap_pair).
+                if swap_pair.is_some() {
+                    dst[chosen[0]] = 1.0;
+                    dst[chosen[1]] = -1.0;
+                } else {
+                    dst[chosen[0]] = -1.0;
+                    dst[chosen[1]] = 1.0;
+                }
+            }
+        };
+        let (cm12, v4) = f[60..78].split_at_mut(12);
+        let last_tp = eng.last_tarot_planet_id();
+        let fool_econ = matches!(last_tp, Some("c_hermit" | "c_temperance" | "c_devil"));
+        let fool_fix = matches!(last_tp, Some("c_death" | "c_chariot" | "c_justice" | "c_hanged_man" | "c_strength"));
+        let fool_planet = last_tp.and_then(|cid| eng.planet_target_hand_idx(cid)).is_some();
+        match &cand.action {
+            MacroAction::Play { mask, .. } => {
+                write_sel_mask(*mask, false, None, cm12);
+                let (mut bs_held, mut bs_play, mut rs_play, mut k_held, mut q_held) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+                for (i, c) in hand_avail.iter().enumerate().take(nh) {
+                    if c.face_down || c.debuffed {
+                        continue;
+                    }
+                    let played = (mask & (1_u16 << i)) != 0;
+                    if played {
+                        if c.seal.as_deref() == Some("Blue") { bs_play += 1.0; }
+                        if c.seal.as_deref() == Some("Red") { rs_play += 1.0; }
+                    } else {
+                        if c.seal.as_deref() == Some("Blue") { bs_held += 1.0; }
+                        if !c.is_stone() {
+                            match c.rank.vanilla_id() {
+                                13 => k_held += 1.0,
+                                12 => q_held += 1.0,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                let is_lethal = cand.preview.map(|pv| pv.det_score >= rem_score).unwrap_or(false);
+                v4[0] = (bs_held / 3.0).clamp(0.0, 2.0);
+                v4[1] = (rs_play / 5.0).clamp(0.0, 1.5);
+                v4[2] = (k_held / 5.0).clamp(0.0, 1.5);
+                v4[3] = (q_held / 5.0).clamp(0.0, 1.5);
+                v4[4] = if is_lethal && bs_held > 0.0 && free_cons { 1.0 } else { 0.0 };
+                v4[5] = if bs_play > 0.0 { 1.0 } else { 0.0 };
+            }
+            MacroAction::Discard { mask } => {
+                write_sel_mask(*mask, false, None, cm12);
+                let (mut bs_toss, mut ps_toss, mut st_toss, mut kq_toss) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+                let mut rcnt = [0_u8; 13];
+                let mut scnt = [0_u8; 4];
+                let mut nvis = 0_usize;
+                for (i, c) in hand_avail.iter().enumerate().take(nh) {
+                    if (mask & (1_u16 << i)) == 0 || c.face_down {
+                        continue;
+                    }
+                    if c.seal.as_deref() == Some("Blue") { bs_toss += 1.0; }
+                    if c.seal.as_deref() == Some("Purple") { ps_toss += 1.0; }
+                    if c.enhancement.as_deref() == Some("m_steel") { st_toss += 1.0; }
+                    if !c.is_stone() {
+                        nvis += 1;
+                        rcnt[c.rank.index().min(12)] += 1;
+                        scnt[c.suit.index().min(3)] += 1;
+                        if matches!(c.rank.vanilla_id(), 12 | 13) { kq_toss += 1.0; }
+                    }
+                }
+                if eng.has_active_joker_pub("j_burnt") && eng.discards_used_this_round() == 0 && nvis > 0 {
+                    let mut counts: Vec<u8> = rcnt.iter().copied().filter(|&x| x > 0).collect();
+                    counts.sort_unstable_by(|a, b| b.cmp(a));
+                    let is_fl = nvis == 5 && scnt.iter().any(|&s| s == 5);
+                    let est_hi: usize = match counts.as_slice() {
+                        [5, ..] => 9,
+                        [4, ..] => 7,
+                        [3, 2, ..] => 6,
+                        _ if is_fl => 5,
+                        [3, ..] => 3,
+                        [2, 2, ..] => 2,
+                        [2, ..] => 1,
+                        _ => 0,
+                    };
+                    v4[0] = if est_hi == most_played { 1.0 } else { 0.0 };
+                    v4[1] = if est_hi <= 1 { 1.0 } else { 0.0 };
+                }
+                v4[2] = (bs_toss / 2.0).clamp(0.0, 1.5);
+                v4[3] = if ps_toss > 0.0 && free_cons { 1.0 } else { 0.0 };
+                v4[4] = (st_toss / 3.0).clamp(0.0, 1.5);
+                v4[5] = (kq_toss / 4.0).clamp(0.0, 1.5);
+            }
+            MacroAction::UseConsumable { slot, target_mask, swap_pair } => {
+                if let Some(c) = eng.consumables().get(*slot) {
+                    write_sel_mask(*target_mask, c.consumable_id == "c_death", *swap_pair, cm12);
+                    if c.consumable_id == "c_fool" {
+                        v4[0] = if fool_econ { 1.0 } else { 0.0 };
+                        v4[1] = if fool_fix { 1.0 } else { 0.0 };
+                        v4[2] = if fool_planet { 1.0 } else { 0.0 };
+                    } else if c.consumable_id == "c_trance" {
+                        let on_gem = (0..nh).any(|i| (target_mask & (1_u16 << i)) != 0 && !hand_avail[i].face_down && matches!(hand_avail[i].enhancement.as_deref(), Some("m_steel" | "m_gold")));
+                        v4[3] = if on_gem { 1.0 } else { 0.0 };
+                    }
+                }
+            }
+            MacroAction::PickPack { choice_idx, target_mask, swap_pair } => {
+                if let Some(cid) = eng.open_pack().and_then(|pk| pk.choices.get(*choice_idx)).and_then(|ch| ch.consumable_id.as_deref()) {
+                    write_sel_mask(*target_mask, cid == "c_death", *swap_pair, cm12);
+                    if cid == "c_fool" {
+                        v4[0] = if fool_econ { 1.0 } else { 0.0 };
+                        v4[1] = if fool_fix { 1.0 } else { 0.0 };
+                        v4[2] = if fool_planet { 1.0 } else { 0.0 };
+                    } else if cid == "c_trance" {
+                        let on_gem = (0..nh).any(|i| (target_mask & (1_u16 << i)) != 0 && !hand_avail[i].face_down && matches!(hand_avail[i].enhancement.as_deref(), Some("m_steel" | "m_gold")));
+                        v4[3] = if on_gem { 1.0 } else { 0.0 };
+                    }
+                }
+            }
+            MacroAction::ReplaceJoker { sell_slot, .. } | MacroAction::ReplaceJokerFromPack { sell_slot, .. } => {
+                if let Some(oj) = eng.jokers().get(*sell_slot) {
+                    if !oj.face_down {
+                        v4[0] = if is_scaling_joker(&oj.joker_id) { 1.0 } else { 0.0 };
+                        v4[1] = if is_chips_joker(&oj.joker_id) { 1.0 } else { 0.0 };
+                        v4[2] = if is_retrigger_joker(&oj.joker_id) { 1.0 } else { 0.0 };
+                        v4[3] = if matches!(oj.joker_id.as_str(), "j_blueprint" | "j_brainstorm") { 1.0 } else { 0.0 };
+                        let oj_xm = oj.runtime_state.get("x_mult").copied().unwrap_or(1.0);
+                        let oj_m = oj.runtime_state.get("mult").copied().unwrap_or(0.0);
+                        v4[4] = ((oj_xm - 1.0).max(0.0) / 10.0).clamp(0.0, 2.0) as f32;
+                        v4[5] = (oj_m.max(0.0) / 50.0).clamp(0.0, 2.0) as f32;
+                    }
+                }
+            }
+            MacroAction::BuyVoucher { idx } => {
+                if let Some(v) = eng.shop_vouchers().get(*idx) {
+                    match v.voucher_id.as_str() {
+                        "v_directors_cut" | "v_retcon" => v4[0] = 1.0,
+                        "v_telescope" | "v_observatory" => v4[1] = 1.0,
+                        "v_grabber" | "v_nacho_tong" | "v_wasteful" | "v_recyclomancy" => v4[2] = 1.0,
+                        "v_seed_money" | "v_money_tree" | "v_clearance_sale" | "v_liquidation" => v4[3] = 1.0,
+                        "v_overstock_norm" | "v_overstock_plus" | "v_reroll_surplus" | "v_reroll_glut" => v4[4] = 1.0,
+                        "v_antimatter" | "v_blank" | "v_paint_brush" | "v_palette" | "v_crystal_ball" | "v_omen_globe" => v4[5] = 1.0,
+                        _ => {}
+                    }
+                }
+            }
+            MacroAction::SkipBlind => {
+                if let Some(tid) = eng.current_tag_id() {
+                    v4[0] = if ante_cur == 1 && tid == "tag_investment" { 1.0 } else { 0.0 };
+                    let est_d = match tid {
+                        "tag_investment" => 25.0_f32,
+                        "tag_economy" => money.clamp(0, 40) as f32,
+                        "tag_handy" => eng.total_hands_played() as f32,
+                        "tag_garbage" => eng.unused_discards() as f32,
+                        "tag_skip" => ((eng.skipped_blind_count() + 1) * 5) as f32,
+                        _ => 0.0,
+                    };
+                    v4[1] = (est_d / 30.0).clamp(0.0, 2.0);
+                    v4[2] = if matches!(tid, "tag_negative" | "tag_polychrome") { 1.0 } else { 0.0 };
+                    v4[3] = if matches!(tid, "tag_coupon" | "tag_d_six" | "tag_charm" | "tag_ethereal") { 1.0 } else { 0.0 };
+                    v4[4] = if tid == "tag_boss" && dm[5] > 0.5 { 1.0 } else { 0.0 };
+                    v4[5] = if tid == "tag_double" { 1.0 } else { 0.0 };
+                }
             }
             _ => {}
         }
