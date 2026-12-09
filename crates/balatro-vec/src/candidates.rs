@@ -520,6 +520,127 @@ pub fn compute_optimal_joker_reorder(
     None
 }
 
+/// Emit legal `AutoReorder` actions that point `Blueprint` / `Brainstorm` at compatible
+/// non-scoring utility Jokers (economy, scaling, hand generation, end-of-round `Mime`).
+/// Strict Amber Acorn anti-leak: emits nothing if any Joker is flipped `face_down`.
+fn push_utility_copier_reorders(
+    eng: &Engine,
+    vocab: &VocabMap<'_>,
+    in_shop: bool,
+    out: &mut Vec<Candidate>,
+) {
+    let jokers = eng.jokers();
+    let n = jokers.len();
+    if n < 2 || n > 10 || out.len() >= MAX_CANDS {
+        return;
+    }
+    if jokers.iter().any(|j| j.face_down) {
+        return;
+    }
+    let bp_slot = jokers
+        .iter()
+        .position(|j| !j.debuffed && j.joker_id == "j_blueprint");
+    let bs_slot = jokers
+        .iter()
+        .position(|j| !j.debuffed && j.joker_id == "j_brainstorm");
+    if bp_slot.is_none() && bs_slot.is_none() {
+        return;
+    }
+
+    let is_utility_target = |id: &str| -> bool {
+        if in_shop {
+            matches!(
+                id,
+                "j_perkeo"
+                    | "j_hallucination"
+                    | "j_burglar"
+                    | "j_cartomancer"
+                    | "j_certificate"
+                    | "j_marble"
+                    | "j_riff_raff"
+                    | "j_dna"
+                    | "j_burnt"
+            )
+        } else {
+            let has_disc = eng.discards() > 0;
+            let first_hand = eng.hands_played_this_round() == 0;
+            let disc_hit = has_disc
+                && matches!(
+                    id,
+                    "j_burnt" | "j_mail" | "j_faceless" | "j_trading" | "j_castle"
+                );
+            let fh_hit = first_hand && matches!(id, "j_dna" | "j_sixth_sense");
+            let play_hit = matches!(
+                id,
+                "j_mime"
+                    | "j_space"
+                    | "j_midas_mask"
+                    | "j_ticket"
+                    | "j_rough_gem"
+                    | "j_reserved_parking"
+                    | "j_business"
+                    | "j_hiker"
+                    | "j_vagabond"
+            );
+            disc_hit || fh_hit || play_hit
+        }
+    };
+
+    let mut emitted = 0_usize;
+    let mut seen_swaps: Vec<Vec<usize>> = Vec::new();
+    for (ti, tj) in jokers.iter().enumerate() {
+        if emitted >= 3 || out.len() >= MAX_CANDS {
+            break;
+        }
+        if tj.debuffed || !is_utility_target(&tj.joker_id) {
+            continue;
+        }
+        // Prefer placing Blueprint immediately left of target; else move target to slot 0 for Brainstorm.
+        let mut target_perm: Option<Vec<usize>> = None;
+        if let Some(bp) = bp_slot {
+            if bp != ti && bp + 1 != ti {
+                let mut perm: Vec<usize> = (0..n).filter(|&i| i != bp).collect();
+                if let Some(tpos) = perm.iter().position(|&i| i == ti) {
+                    perm.insert(tpos, bp);
+                    target_perm = Some(perm);
+                }
+            }
+        } else if let Some(bs) = bs_slot {
+            if bs != ti && ti != 0 {
+                let mut perm: Vec<usize> = (0..n).filter(|&i| i != ti).collect();
+                perm.insert(0, ti);
+                target_perm = Some(perm);
+            }
+        }
+        if let Some(perm) = target_perm {
+            let swaps = perm_to_move_left_swaps(&perm);
+            if !swaps.is_empty() && !seen_swaps.contains(&swaps) {
+                // Skip if identical to an already-emitted scoring AutoReorder
+                let dup = out.iter().any(|c| match &c.action {
+                    MacroAction::AutoReorder { swaps: s, .. } => s == &swaps,
+                    _ => false,
+                });
+                if !dup {
+                    seen_swaps.push(swaps.clone());
+                    out.push(Candidate {
+                        action: MacroAction::AutoReorder {
+                            swaps,
+                            log_gain: 0.0,
+                        },
+                        preview: None,
+                        discard_info: None,
+                        item_vocab_id: vocab.joker(&tj.joker_id),
+                        cost: 0,
+                        joker_delta: [0.0; 8],
+                        weighted_delta: 0.0,
+                    });
+                    emitted += 1;
+                }
+            }
+        }
+    }
+}
+
 /// Value of a visible playing card in hand (for smart Tarot/Spectral target selection).
 fn card_keep_score(c: &CardInstance, dom_suit: usize, eng: &Engine) -> f32 {
     if c.face_down {
@@ -1525,13 +1646,28 @@ pub fn generate_candidates_ex(
                 for pv in all_plays.iter().take(6) {
                     add_play(*pv, &mut out);
                 }
-                // Best lethal play conserving Glass & keeping Gold held in hand (lowest overkill >= rem_score)
+                // Helper: count visible Blue Seal cards kept in hand (unplayed) for a candidate play mask
+                let blue_seal_held_cnt = |mask: u16| -> u8 {
+                    let mut cnt = 0_u8;
+                    for (ci, c) in hand.iter().enumerate().take(n) {
+                        if (mask & (1_u16 << ci)) == 0
+                            && !c.face_down
+                            && !c.debuffed
+                            && c.seal.as_deref() == Some("Blue")
+                        {
+                            cnt += 1;
+                        }
+                    }
+                    cnt
+                };
+                // Best lethal play conserving Glass & keeping Blue Seal / Gold held in hand (lowest overkill >= rem_score)
                 if let Some(best_lethal) = all_plays
                     .iter()
                     .filter(|p| p.det_score >= rem_score && rem_score > 0.0)
                     .min_by(|a, b| {
                         a.glass_count
                             .cmp(&b.glass_count)
+                            .then_with(|| blue_seal_held_cnt(b.slot_mask).cmp(&blue_seal_held_cnt(a.slot_mask)))
                             .then_with(|| b.gold_held.cmp(&a.gold_held))
                             .then_with(|| {
                                 b.expected_money
@@ -1546,6 +1682,63 @@ pub fn generate_candidates_ex(
                     })
                 {
                     add_play(*best_lethal, &mut out);
+                }
+                // Deliberate non-lethal scaling/farming hand when plays >= 2 (farm Green/Bus/Square/Supernova/Trousers/Space/econ!)
+                let has_farm_joker = !any_j_fd
+                    && eng.plays() >= 2
+                    && rem_score > 0.0
+                    && raw_best_det >= rem_score * 0.75
+                    && eng.jokers().iter().any(|j| {
+                        !j.debuffed
+                            && matches!(
+                                j.joker_id.as_str(),
+                                "j_green_joker"
+                                    | "j_ride_the_bus"
+                                    | "j_square"
+                                    | "j_supernova"
+                                    | "j_trousers"
+                                    | "j_runner"
+                                    | "j_wee"
+                                    | "j_space"
+                                    | "j_hiker"
+                                    | "j_vagabond"
+                                    | "j_reserved_parking"
+                                    | "j_ticket"
+                                    | "j_business"
+                                    | "j_midas_mask"
+                                    | "j_obelisk"
+                            )
+                    });
+                if has_farm_joker {
+                    let want_no_face = eng.has_active_joker_pub("j_ride_the_bus");
+                    let want_four = eng.has_active_joker_pub("j_square");
+                    if let Some(farm_pv) = all_plays
+                        .iter()
+                        .filter(|p| p.det_score < rem_score && p.glass_count == 0)
+                        .max_by(|a, b| {
+                            let a_nf = if want_no_face && a.face_played == 0 { 1 } else { 0 };
+                            let b_nf = if want_no_face && b.face_played == 0 { 1 } else { 0 };
+                            let a_sq = if want_four && a.num_cards == 4 { 1 } else { 0 };
+                            let b_sq = if want_four && b.num_cards == 4 { 1 } else { 0 };
+                            a_nf.cmp(&b_nf)
+                                .then_with(|| a_sq.cmp(&b_sq))
+                                .then_with(|| blue_seal_held_cnt(a.slot_mask).cmp(&blue_seal_held_cnt(b.slot_mask)))
+                                .then_with(|| (a.steel_held + a.gold_held).cmp(&(b.steel_held + b.gold_held)))
+                                .then_with(|| {
+                                    a.expected_money
+                                        .partial_cmp(&b.expected_money)
+                                        .unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                                .then_with(|| {
+                                    // Prefer lowest non-lethal score so we leave room for another farm hand!
+                                    b.det_score
+                                        .partial_cmp(&a.det_score)
+                                        .unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                        })
+                    {
+                        add_play(*farm_pv, &mut out);
+                    }
                 }
                 // Best by expected_score (Lucky/Bloodstone/Misprint)
                 if let Some(best_exp) = all_plays.iter().max_by(|a, b| {
@@ -1991,10 +2184,14 @@ pub fn generate_candidates_ex(
                 }
             }
 
-            // Optimal joker reorder macro (check once at start of blind to avoid 120-perm overhead every step)
+            // Optimal joker reorder macro (at blind start, OR anytime a visible Blueprint/Brainstorm can swap back to scoring!)
+            let has_visible_copier = !any_j_fd
+                && eng.jokers().iter().any(|j| {
+                    !j.debuffed && matches!(j.joker_id.as_str(), "j_blueprint" | "j_brainstorm")
+                });
             if out.len() < MAX_CANDS
-                && eng.hands_played_this_round() == 0
-                && eng.discards_used_this_round() == 0
+                && ((eng.hands_played_this_round() == 0 && eng.discards_used_this_round() == 0)
+                    || has_visible_copier)
             {
                 if let Some((swaps, gain)) = compute_optimal_joker_reorder(eng, &w) {
                     out.push(Candidate {
@@ -2010,6 +2207,9 @@ pub fn generate_candidates_ex(
                         weighted_delta: gain,
                     });
                 }
+            }
+            if has_visible_copier {
+                push_utility_copier_reorders(eng, vocab, false, &mut out);
             }
 
             // Sell Joker during Blind (critical for Luchador, Verdant Leaf, Diet Cola, Invisible Joker!)
@@ -2207,7 +2407,7 @@ pub fn generate_candidates_ex(
                 });
             }
 
-            // Optimal joker reorder macro
+            // Optimal joker reorder macro + utility Blueprint/Brainstorm targets (Perkeo/Hallucination/Burglar/etc.)
             if out.len() < MAX_CANDS {
                 if let Some((swaps, gain)) = compute_optimal_joker_reorder(eng, &w) {
                     out.push(Candidate {
@@ -2224,6 +2424,7 @@ pub fn generate_candidates_ex(
                     });
                 }
             }
+            push_utility_copier_reorders(eng, vocab, true, &mut out);
 
             // Sell owned non-eternal Jokers (`80..=84`, `67..=69`)
             for (slot, j) in eng.jokers().iter().enumerate().take(8) {

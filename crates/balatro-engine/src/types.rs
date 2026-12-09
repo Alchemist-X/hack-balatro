@@ -1183,6 +1183,9 @@ pub struct RunConfig {
     pub all_unlocked: bool,
     /// Allow endless mode past `max_ante` instead of ending immediately with `won = true` on Ante 8 Boss clear.
     pub endless: bool,
+    /// Optional continuous training-curriculum blind scale level (`1.0`=1x, `2.0`=2x, `3.0`=4x).
+    /// `None` uses exact vanilla `1.0.1o-FULL` stake scaling (always `None` in eval/test!).
+    pub blind_scale_override: Option<f64>,
 }
 
 impl Default for RunConfig {
@@ -1195,6 +1198,7 @@ impl Default for RunConfig {
             seed_str: String::new(),
             all_unlocked: true,
             endless: false,
+            blind_scale_override: None,
         }
     }
 }

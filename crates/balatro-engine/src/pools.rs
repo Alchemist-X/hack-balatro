@@ -39,6 +39,42 @@ pub fn get_blind_amount(ante: i32, scaling: u8) -> f64 {
     amount
 }
 
+/// Smooth continuous blind-base interpolation across vanilla stake tiers
+/// (`scale_level`: `1.0` = White/Red `1x`, `2.0` = Green/Black/Blue `2x`, `3.0` = Purple/Orange/Gold `4x`).
+/// Exact identity with `get_blind_amount` at integer levels `1.0`, `2.0`, `3.0`.
+/// Used ONLY when `RunConfig.blind_scale_override` is explicitly set during RL training curricula.
+pub fn get_blind_amount_continuous(ante: i32, scale_level: f64) -> f64 {
+    let s = scale_level.clamp(1.0, 4.0);
+    if (s - 1.0).abs() < 1e-9 {
+        return get_blind_amount(ante, 1);
+    }
+    if (s - 2.0).abs() < 1e-9 {
+        return get_blind_amount(ante, 2);
+    }
+    if (s - 3.0).abs() < 1e-9 {
+        return get_blind_amount(ante, 3);
+    }
+    let raw = if s < 2.0 {
+        let t = s - 1.0;
+        let b1 = get_blind_amount(ante, 1);
+        let b2 = get_blind_amount(ante, 2);
+        b1.powf(1.0 - t) * b2.powf(t)
+    } else if s < 3.0 {
+        let t = s - 2.0;
+        let b2 = get_blind_amount(ante, 2);
+        let b3 = get_blind_amount(ante, 3);
+        b2.powf(1.0 - t) * b3.powf(t)
+    } else {
+        let t = s - 3.0;
+        get_blind_amount(ante, 3) * 2.0_f64.powf(t)
+    };
+    if ante <= 8 && raw >= 100.0 {
+        (raw / 50.0).round() * 50.0
+    } else {
+        raw.round()
+    }
+}
+
 /// Vanilla `Stake` modifiers (`game.lua:start_run`, Stakes 1..=8).
 #[derive(Debug, Clone, Copy)]
 pub struct StakeModifiers {

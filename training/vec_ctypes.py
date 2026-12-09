@@ -109,12 +109,29 @@ class BalatroVecEnv:
         lib.bvec_set_auto_hand_order.argtypes = [c_vp, ctypes.c_uint8]
         lib.bvec_set_auto_hand_order.restype = None
 
+        self._has_v3_abi = hasattr(lib, "bvec_attach_aux_buffers")
+        if self._has_v3_abi:
+            lib.bvec_max_hand_tokens.argtypes = []
+            lib.bvec_max_hand_tokens.restype = ctypes.c_int32
+            lib.bvec_hand_feat_dim.argtypes = []
+            lib.bvec_hand_feat_dim.restype = ctypes.c_int32
+            lib.bvec_set_rewards_ex.argtypes = [c_vp, ctypes.c_float, ctypes.c_float]
+            lib.bvec_set_rewards_ex.restype = None
+            lib.bvec_attach_aux_buffers.argtypes = [c_vp, c_f32_p, c_u8_p, c_u64_p, c_u64_p]
+            lib.bvec_attach_aux_buffers.restype = None
+            lib.bvec_set_env_configs.argtypes = [c_vp, c_i32_p, ctypes.POINTER(ctypes.c_double)]
+            lib.bvec_set_env_configs.restype = None
+            lib.bvec_set_seed_group_size.argtypes = [c_vp, ctypes.c_uint64, ctypes.c_int32]
+            lib.bvec_set_seed_group_size.restype = None
+
         self.state_dim = int(lib.bvec_state_dim())
         self.state_ids_dim = int(lib.bvec_state_ids_dim())
         self.max_cands = int(lib.bvec_max_cands())
         self.cand_dim = int(lib.bvec_cand_dim())
         self.info_dim = int(lib.bvec_info_dim())
         self.vocab_size = int(lib.bvec_vocab_size())
+        self.max_hand_tokens = int(lib.bvec_max_hand_tokens()) if self._has_v3_abi else 12
+        self.hand_feat_dim = int(lib.bvec_hand_feat_dim()) if self._has_v3_abi else 24
         self.num_envs = int(num_envs)
 
         self._handle = lib.bvec_create(
@@ -138,6 +155,10 @@ class BalatroVecEnv:
         self.rewards = np.zeros((self.num_envs,), dtype=np.float32)
         self.dones = np.zeros((self.num_envs,), dtype=np.uint8)
         self.infos = np.zeros((self.num_envs, self.info_dim), dtype=np.float32)
+        self.hand_f = np.zeros((self.num_envs, self.max_hand_tokens, self.hand_feat_dim), dtype=np.float32)
+        self.hand_mask = np.zeros((self.num_envs, self.max_hand_tokens), dtype=np.uint8)
+        self.step_seeds = np.zeros((self.num_envs,), dtype=np.uint64)
+        self.done_seeds = np.zeros((self.num_envs,), dtype=np.uint64)
         self._heur_buf = np.zeros((self.num_envs,), dtype=np.int32)
 
         self._sf_p = self.state_f.ctypes.data_as(c_f32_p)
@@ -148,7 +169,13 @@ class BalatroVecEnv:
         self._rw_p = self.rewards.ctypes.data_as(c_f32_p)
         self._dn_p = self.dones.ctypes.data_as(c_u8_p)
         self._inf_p = self.infos.ctypes.data_as(c_f32_p)
+        self._hf_p = self.hand_f.ctypes.data_as(c_f32_p)
+        self._hm_p = self.hand_mask.ctypes.data_as(c_u8_p)
+        self._ss_p = self.step_seeds.ctypes.data_as(c_u64_p)
+        self._ds_p = self.done_seeds.ctypes.data_as(c_u64_p)
         self._hb_p = self._heur_buf.ctypes.data_as(c_i32_p)
+        if self._has_v3_abi:
+            lib.bvec_attach_aux_buffers(self._handle, self._hf_p, self._hm_p, self._ss_p, self._ds_p)
 
     def set_rewards(
         self,
@@ -161,7 +188,9 @@ class BalatroVecEnv:
         unused_hand_bonus: float = 0.03,
         ante_bonus: float = 0.30,
         interest_cashout_scale: float = 0.015,
-        shop_loop_penalty: float = -0.005,
+        shop_loop_penalty: float = -0.002,
+        early_loss_scale: float = 0.0,
+        reroll_penalty: float = 0.0,
     ) -> None:
         self._lib.bvec_set_rewards(
             self._handle,
@@ -176,6 +205,36 @@ class BalatroVecEnv:
             interest_cashout_scale,
             shop_loop_penalty,
         )
+        if self._has_v3_abi:
+            self._lib.bvec_set_rewards_ex(self._handle, early_loss_scale, reroll_penalty)
+
+    def set_env_configs(
+        self,
+        stakes: Optional[np.ndarray] = None,
+        scales: Optional[np.ndarray] = None,
+    ) -> None:
+        """Set per-env `(stake, blind_scale_override)` for training curriculum / replay mixing.
+        `scale <= 0.0` uses exact vanilla `1.0.1o-FULL` scaling. Applied on reset / next auto-reset."""
+        if not self._has_v3_abi:
+            return
+        stp = ctypes.POINTER(ctypes.c_int32)()
+        scp = ctypes.POINTER(ctypes.c_double)()
+        if stakes is not None:
+            st = np.ascontiguousarray(stakes, dtype=np.int32)
+            assert st.shape == (self.num_envs,)
+            stp = st.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))
+        if scales is not None:
+            sc = np.ascontiguousarray(scales, dtype=np.float64)
+            assert sc.shape == (self.num_envs,)
+            scp = sc.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+        self._lib.bvec_set_env_configs(self._handle, stp, scp)
+
+    def set_seed_group_size(self, base_seed: int, group_size: int) -> None:
+        """Enable same-seed parallel env groups (`G=group_size`) for GRPO / RLOO variance reduction."""
+        if self._has_v3_abi:
+            self._lib.bvec_set_seed_group_size(
+                self._handle, ctypes.c_uint64(int(base_seed)), ctypes.c_int32(int(group_size))
+            )
 
     def set_auto_hand_order(self, enabled: bool) -> None:
         self._lib.bvec_set_auto_hand_order(self._handle, ctypes.c_uint8(1 if enabled else 0))

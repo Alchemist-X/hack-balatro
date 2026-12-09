@@ -7,6 +7,76 @@ use balatro_engine::{Engine, Phase, ShopItemKind};
 pub const STATE_DIM: usize = 252;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
 pub const CAND_DIM: usize = 48;
+pub const MAX_HAND_TOKENS: usize = 12;
+pub const HAND_FEAT_DIM: usize = 24;
+
+/// Encode up to `MAX_HAND_TOKENS` currently dealt playing cards (`Blind` or dealt `Pack` hand).
+/// Strict zero-leak contract: any `face_down` card has ALL rank/suit/enhancement/edition/seal
+/// features strictly zeroed (only `is_face_down=1.0`, `debuffed`, `forced`, and slot position).
+pub fn encode_hand_tokens(eng: &Engine, out_f: &mut [f32], out_mask: &mut [u8]) {
+    out_f.fill(0.0);
+    out_mask.fill(0);
+    let in_hand = (*eng.phase() == Phase::Blind && eng.open_pack().is_none()) || eng.pack_dealt_hand();
+    if !in_hand {
+        return;
+    }
+    for (i, c) in eng.available().iter().enumerate().take(MAX_HAND_TOKENS) {
+        out_mask[i] = 1;
+        let f = &mut out_f[i * HAND_FEAT_DIM..(i + 1) * HAND_FEAT_DIM];
+        f[1] = if c.debuffed { 1.0 } else { 0.0 };
+        f[2] = if c.forced_selection { 1.0 } else { 0.0 };
+        f[3] = i as f32 / (MAX_HAND_TOKENS - 1) as f32;
+        if c.face_down {
+            f[0] = 1.0;
+            continue;
+        }
+        let is_stone = c.is_stone();
+        f[23] = if is_stone { 1.0 } else { 0.0 };
+        if !is_stone {
+            f[4] = (c.rank.index() as f32 + 1.0) / 13.0;
+            let vid = c.rank.vanilla_id();
+            f[5] = if matches!(vid, 11 | 12 | 13) { 1.0 } else { 0.0 };
+            f[6] = if vid == 13 { 1.0 } else { 0.0 }; // King (Baron / Triboulet)
+            if c.enhancement.as_deref() == Some("m_wild") {
+                f[7] = 1.0;
+                f[8] = 1.0;
+                f[9] = 1.0;
+                f[10] = 1.0;
+            } else {
+                let si = c.suit.index().min(3);
+                f[7 + si] = 1.0;
+            }
+        }
+        if let Some(ref e) = c.enhancement {
+            match e.as_str() {
+                "m_steel" => f[11] = 1.0,
+                "m_glass" => f[12] = 1.0,
+                "m_gold" => f[13] = 1.0,
+                "m_lucky" => f[14] = 1.0,
+                _ => f[15] = 1.0, // bonus / mult / wild / stone
+            }
+        }
+        if let Some(ref ed) = c.edition {
+            f[16] = match ed.as_str() {
+                "e_foil" => 0.33,
+                "e_holo" => 0.66,
+                "e_polychrome" => 1.0,
+                _ => 0.0,
+            };
+        }
+        if let Some(ref seal) = c.seal {
+            match seal.as_str() {
+                "Red" => f[17] = 1.0,
+                "Blue" => f[18] = 1.0,
+                "Purple" => f[19] = 1.0,
+                "Gold" => f[20] = 1.0,
+                _ => {}
+            }
+        }
+        f[21] = (c.perma_bonus as f32 / 100.0).clamp(0.0, 3.0);
+        f[22] = if c.played_this_ante { 1.0 } else { 0.0 };
+    }
+}
 
 #[inline]
 fn perishable_norm(tally: Option<i32>) -> f32 {

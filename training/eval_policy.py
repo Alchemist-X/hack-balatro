@@ -108,8 +108,10 @@ def evaluate_policy(
                 cf = torch.from_numpy(env.cand_f).to(device, non_blocking=True)
                 ci = torch.from_numpy(env.cand_ids).to(device, non_blocking=True)
                 cm = torch.from_numpy(env.cand_mask).to(device, non_blocking=True)
+                hf = torch.from_numpy(env.hand_f).to(device, non_blocking=True)
+                hm = torch.from_numpy(env.hand_mask).to(device, non_blocking=True)
                 with amp_ctx:
-                    logits, _ = model(sf, si, cf, ci, cm)
+                    logits, _ = model(sf, si, cf, ci, cm, hf, hm)
                 if greedy:
                     acts = logits.argmax(dim=-1).cpu().numpy().astype(np.int32)
                 else:

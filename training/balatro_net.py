@@ -1,8 +1,17 @@
-"""Candidate-action comparative actor-critic network for Balatro RL."""
+"""Candidate-action comparative actor-critic network for Balatro RL (v1 / v2.x / v3.0).
+
+Supports zero-diff function-preserving expansion from v2.1 (6.79M) -> v3.0 (~10.5M):
+  - `use_joker_self_attn`: Joker <-> Joker pre-norm self-attention before Cand -> Joker cross-attn
+  - `use_hand_attn`: Cand -> visible Hand-Card token cross-attention (strictly zeroed on face_down)
+  - `decouple_value`: dedicated Critic state/cand/hand trunk; ZERO value gradients enter Actor trunk
+  - `use_dual_critic`: auxiliary exact-BCE terminal win-probability head `logit(p_win)`
+  - `use_aux_heads`: dense per-step auxiliary heads (current-Ante Boss clear, remaining Antes,
+    and log10 max hand score of current Ante)
+"""
 from __future__ import annotations
 
 import math
-from typing import Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -24,7 +33,7 @@ class ResBlock(nn.Module):
 
 
 class CandSelfAttentionBlock(nn.Module):
-    """Lightweight pre-norm multi-head self-attention across valid candidates."""
+    """Lightweight pre-norm multi-head self-attention across valid tokens (candidates or jokers)."""
 
     def __init__(self, dim: int, num_heads: int = 4) -> None:
         super().__init__()
@@ -41,6 +50,10 @@ class CandSelfAttentionBlock(nn.Module):
     def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         # x: (B, K, D), mask: (B, K) bool (True = valid)
         b, k, d = x.shape
+        has_any = mask.any(dim=-1, keepdim=True)  # (B, 1)
+        safe_mask = mask.clone()
+        safe_mask[:, 0] = safe_mask[:, 0] | (~has_any.squeeze(-1))
+
         h = self.norm1(x)
         qkv = self.qkv(h).view(b, k, 3, self.num_heads, self.head_dim)
         q, kk, v = qkv.unbind(dim=2)
@@ -48,24 +61,21 @@ class CandSelfAttentionBlock(nn.Module):
         kk = kk.transpose(1, 2)
         v = v.transpose(1, 2)
 
-        # Scaled dot-product attention with additive mask (safe when padded rows exist)
         scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
-        key_valid = mask.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, K)
+        key_valid = safe_mask.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, K)
         scores = scores.masked_fill(~key_valid, -1e4)
-        attn = F.softmax(scores, dim=-1)
-        attn = attn * key_valid.to(attn.dtype)
+        attn = F.softmax(scores, dim=-1) * key_valid.to(scores.dtype)
         ctx = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, k, d)
-        x = x + self.proj(ctx)
-        x = x + self.ff2(F.silu(self.ff1(self.norm2(x))))
+        gate = has_any.unsqueeze(-1).to(x.dtype)
+        x = x + self.proj(ctx) * gate
+        x = x + self.ff2(F.silu(self.ff1(self.norm2(x)))) * gate
         return x * mask.unsqueeze(-1).to(x.dtype)
 
 
 class CandJokerCrossAttentionBlock(nn.Module):
-    """Pre-norm multi-head cross-attention from candidates to owned Joker tokens (+ live stats).
+    """Pre-norm multi-head cross-attention from candidates `(B, K, D)` to context tokens `(B, M, D)`.
 
-    Directly models pairwise Joker synergies (Photo+Chad, Baron+Mime, Blueprint+XMult,
-    Baseball+Uncommons, ReplaceJoker sell-vs-buy comparison) without collapsing owned Jokers
-    into a single pooled vector.
+    Used for both `Cand -> Joker` (`M=8`) and `Cand -> HandCard` (`M=12`).
     """
 
     def __init__(self, dim: int, num_heads: int = 4) -> None:
@@ -83,34 +93,36 @@ class CandJokerCrossAttentionBlock(nn.Module):
         self,
         cand_x: torch.Tensor,
         cand_mask: torch.Tensor,
-        joker_kv: torch.Tensor,
-        joker_valid: torch.Tensor,
+        ctx_kv: torch.Tensor,
+        ctx_valid: torch.Tensor,
     ) -> torch.Tensor:
         # cand_x: (B, K, D), cand_mask: (B, K) bool
-        # joker_kv: (B, 8, D), joker_valid: (B, 8) bool
+        # ctx_kv: (B, M, D), ctx_valid: (B, M) bool
         b, k, d = cand_x.shape
-        has_any_j = joker_valid.any(dim=-1, keepdim=True)  # (B, 1)
-        safe_j_valid = joker_valid.clone()
-        safe_j_valid[:, 0] = safe_j_valid[:, 0] | (~has_any_j.squeeze(-1))
+        m = ctx_kv.shape[1]
+        has_any = ctx_valid.any(dim=-1, keepdim=True)  # (B, 1)
+        safe_valid = ctx_valid.clone()
+        safe_valid[:, 0] = safe_valid[:, 0] | (~has_any.squeeze(-1))
 
         q = self.q_proj(self.q_norm(cand_x)).view(b, k, self.num_heads, self.head_dim).transpose(1, 2)
-        kv = self.kv_proj(self.kv_norm(joker_kv)).view(b, 8, 2, self.num_heads, self.head_dim)
+        kv = self.kv_proj(self.kv_norm(ctx_kv)).view(b, m, 2, self.num_heads, self.head_dim)
         kk, vv = kv.unbind(dim=2)
         kk = kk.transpose(1, 2)
         vv = vv.transpose(1, 2)
 
         scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
-        jv_exp = safe_j_valid.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, 8)
+        jv_exp = safe_valid.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, M)
         scores = scores.masked_fill(~jv_exp, -1e4)
         attn = F.softmax(scores, dim=-1) * jv_exp.to(scores.dtype)
         ctx = torch.matmul(attn, vv).transpose(1, 2).contiguous().view(b, k, d)
-        gate = has_any_j.unsqueeze(-1).to(cand_x.dtype)
+        gate = has_any.unsqueeze(-1).to(cand_x.dtype)
         out = cand_x + self.out_proj(ctx) * gate
         return out * cand_mask.unsqueeze(-1).to(cand_x.dtype)
 
 
 class BalatroActorCritic(nn.Module):
-    """Shared-embedding state encoder + comparative candidate-set scorer + candidate-aware critic."""
+    """Comparative candidate-set Actor-Critic with optional v3.0 decoupled Critic,
+    Joker self-attention, Hand-card cross-attention, dual BCE win-prob Critic, and dense aux heads."""
 
     def __init__(
         self,
@@ -122,19 +134,35 @@ class BalatroActorCritic(nn.Module):
         num_heads: int = 4,
         num_attn_layers: int = 2,
         use_joker_cross_attn: bool = False,
+        # v3.0 optional extensions (all default False so v1/v2.x checkpoints load cleanly!)
+        hand_dim: int = 24,
+        use_joker_self_attn: bool = False,
+        use_hand_attn: bool = False,
+        decouple_value: bool = False,
+        use_dual_critic: bool = False,
+        use_aux_heads: bool = False,
     ) -> None:
         super().__init__()
         self.state_dim = state_dim
         self.cand_dim = cand_dim
         self.vocab_size = vocab_size
         self.d_model = d_model
+        self.item_emb_dim = item_emb_dim
+        self.num_heads = num_heads
+        self.num_attn_layers = num_attn_layers
         self.use_joker_cross_attn = use_joker_cross_attn
+        self.hand_dim = hand_dim
+        self.use_joker_self_attn = use_joker_self_attn
+        self.use_hand_attn = use_hand_attn
+        self.decouple_value = decouple_value
+        self.use_dual_critic = use_dual_critic
+        self.use_aux_heads = use_aux_heads
 
+        # === Actor encoder ===
         self.item_emb = nn.Embedding(vocab_size, item_emb_dim, padding_idx=0)
         self.joker_pos_emb = nn.Parameter(torch.randn(1, 8, item_emb_dim) * 0.02)
         self.boss_emb = nn.Embedding(32, 16, padding_idx=0)
 
-        # Owned jokers: ordered slot summary -> mean + max + first/last concat via small MLP
         self.joker_proj = nn.Linear(item_emb_dim, 48)
         self.base_state_dim = min(state_dim, 224)
         self.base_cand_dim = min(cand_dim, 42)
@@ -150,12 +178,17 @@ class BalatroActorCritic(nn.Module):
         if use_joker_cross_attn:
             j_tok_in = item_emb_dim + 6 + (3 if self.has_joker_stickers else 0)
             self.joker_tok_proj = nn.Linear(j_tok_in, d_model)
+            if use_joker_self_attn:
+                self.joker_self_attn = CandSelfAttentionBlock(d_model, num_heads=num_heads)
             self.joker_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
+        if use_hand_attn:
+            self.hand_tok_proj = nn.Linear(hand_dim, d_model)
+            self.hand_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
         self.attn_layers = nn.ModuleList(
             [CandSelfAttentionBlock(d_model, num_heads=num_heads) for _ in range(num_attn_layers)]
         )
 
-        # Policy scorer: combines candidate embedding, state embedding, and elementwise interaction
+        # Policy scorer
         self.policy_norm = nn.LayerNorm(d_model)
         self.policy_head = nn.Sequential(
             nn.Linear(d_model * 3, d_model),
@@ -163,29 +196,96 @@ class BalatroActorCritic(nn.Module):
             nn.Linear(d_model, 1),
         )
 
-        # Critic sees both global state and masked mean/max over legal candidates
+        # Dense per-step auxiliary heads on Actor trunk (boss clear BCE, rem antes, log10 max hand score)
+        if use_aux_heads:
+            self.aux_head = nn.Sequential(
+                nn.LayerNorm(d_model * 3),
+                nn.Linear(d_model * 3, d_model // 2),
+                nn.SiLU(),
+                nn.Linear(d_model // 2, 3),
+            )
+
+        # === Critic encoder (either shared or fully decoupled so ZERO value grads touch Actor!) ===
+        if decouple_value:
+            self.v_state_in_norm = nn.LayerNorm(self.base_state_dim)
+            self.v_state_in = nn.Linear(state_in_dim, d_model)
+            self.v_state_blocks = nn.Sequential(ResBlock(d_model), ResBlock(d_model))
+            self.v_hand_enc = nn.Linear(hand_dim, 64)
+            self.v_cand_enc = nn.Linear(cand_dim, 64)
+            self.v_extra_proj = nn.Linear(64 * 4, d_model)
+
         self.value_head = nn.Sequential(
             nn.LayerNorm(d_model * 3),
             nn.Linear(d_model * 3, d_model),
             nn.SiLU(),
             nn.Linear(d_model, 1),
         )
+        if use_dual_critic:
+            self.win_prob_head = nn.Sequential(
+                nn.LayerNorm(d_model * 3),
+                nn.Linear(d_model * 3, d_model // 2),
+                nn.SiLU(),
+                nn.Linear(d_model // 2, 1),
+            )
 
         # Orthogonal init on final heads for stable PPO start
         nn.init.orthogonal_(self.policy_head[-1].weight, gain=0.01)
         nn.init.zeros_(self.policy_head[-1].bias)
         nn.init.orthogonal_(self.value_head[-1].weight, gain=1.0)
         nn.init.zeros_(self.value_head[-1].bias)
+        if use_dual_critic:
+            nn.init.orthogonal_(self.win_prob_head[-1].weight, gain=0.01)
+            nn.init.zeros_(self.win_prob_head[-1].bias)
+        if use_aux_heads:
+            nn.init.orthogonal_(self.aux_head[-1].weight, gain=0.01)
+            nn.init.zeros_(self.aux_head[-1].bias)
 
-    def forward(
+    def _critic_module_prefixes(self) -> Tuple[str, ...]:
+        return (
+            "value_head",
+            "win_prob_head",
+            "v_state_in_norm",
+            "v_state_in",
+            "v_state_blocks",
+            "v_hand_enc",
+            "v_cand_enc",
+            "v_extra_proj",
+        )
+
+    def actor_parameters(self) -> Iterable[nn.Parameter]:
+        cp = self._critic_module_prefixes()
+        return [p for n, p in self.named_parameters() if p.requires_grad and not n.startswith(cp)]
+
+    def critic_parameters(self) -> Iterable[nn.Parameter]:
+        cp = self._critic_module_prefixes()
+        return [p for n, p in self.named_parameters() if p.requires_grad and n.startswith(cp)]
+
+    def zero_init_v3_residuals(self) -> None:
+        """Zero-initialize residual output projections of newly added v3.0 blocks
+        for exact `0.00e+00` function-preserving warm-start from v2.1 weights."""
+        with torch.no_grad():
+            if self.use_joker_cross_attn and self.use_joker_self_attn:
+                self.joker_self_attn.proj.weight.zero_()
+                self.joker_self_attn.proj.bias.zero_()
+                self.joker_self_attn.ff2.weight.zero_()
+                self.joker_self_attn.ff2.bias.zero_()
+            if self.use_hand_attn:
+                self.hand_cross_attn.out_proj.weight.zero_()
+                self.hand_cross_attn.out_proj.bias.zero_()
+            if self.decouple_value:
+                self.v_extra_proj.weight.zero_()
+                self.v_extra_proj.bias.zero_()
+
+    def forward_full(
         self,
         state_f: torch.Tensor,
         state_ids: torch.Tensor,
         cand_f: torch.Tensor,
         cand_ids: torch.Tensor,
         cand_mask: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
-        # Clamp IDs defensively
+        hand_f: Optional[torch.Tensor] = None,
+        hand_mask: Optional[torch.Tensor] = None,
+    ) -> Dict[str, Optional[torch.Tensor]]:
         s_ids = state_ids.long()
         joker_ids = s_ids[:, :8].clamp(0, self.vocab_size - 1)
         boss_id = s_ids[:, 8].clamp(0, 31)
@@ -201,14 +301,19 @@ class BalatroActorCritic(nn.Module):
         j_max = j_h.masked_fill(~j_valid, -1e4).max(dim=1).values
         j_max = torch.where(j_valid.any(dim=1), j_max, torch.zeros_like(j_max))
 
+        boss_e = self.boss_emb(boss_id)
+        tag_e = self.item_emb(tag_id)
+        c0_e = self.item_emb(cons0_id)
+        c1_e = self.item_emb(cons1_id)
+
         s_parts = [
             self.state_in_norm(state_f[:, : self.base_state_dim]),
             j_mean,
             j_max,
-            self.boss_emb(boss_id),
-            self.item_emb(tag_id),
-            self.item_emb(cons0_id),
-            self.item_emb(cons1_id),
+            boss_e,
+            tag_e,
+            c0_e,
+            c1_e,
         ]
         if self.state_dim > self.base_state_dim:
             s_parts.append(state_f[:, self.base_state_dim : self.state_dim])
@@ -216,7 +321,6 @@ class BalatroActorCritic(nn.Module):
         s_emb = self.state_blocks(F.silu(self.state_in(s_cat)))  # (B, D)
 
         mask = cand_mask.bool()
-        # Ensure at least slot 0 is valid to prevent NaN softmax on degenerate terminal rows
         safe_mask = mask.clone()
         empty_rows = ~safe_mask.any(dim=-1)
         if empty_rows.any():
@@ -232,13 +336,20 @@ class BalatroActorCritic(nn.Module):
         c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
 
         if self.use_joker_cross_attn:
-            # Slice owned joker runtime numeric features (8, 6) + optional sticker features (8, 3)
             j_rt = state_f[:, 56:104].view(-1, 8, 6)
             jt_parts = [j_emb, j_rt]
             if self.has_joker_stickers:
                 jt_parts.append(state_f[:, 228:252].view(-1, 8, 3))
             j_tok = F.silu(self.joker_tok_proj(torch.cat(jt_parts, dim=-1)))
-            c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_valid.squeeze(-1))
+            j_vmask = j_valid.squeeze(-1)
+            if self.use_joker_self_attn:
+                j_tok = self.joker_self_attn(j_tok, j_vmask)
+            c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_vmask)
+
+        if self.use_hand_attn and hand_f is not None and hand_mask is not None:
+            hm_bool = hand_mask.bool()
+            h_tok = F.silu(self.hand_tok_proj(hand_f)) * hm_bool.unsqueeze(-1).to(c_h.dtype)
+            c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool)
 
         for layer in self.attn_layers:
             c_h = layer(c_h, safe_mask)
@@ -251,8 +362,135 @@ class BalatroActorCritic(nn.Module):
         c_cnt = safe_mask.sum(dim=1, keepdim=True).clamp(min=1).to(c_norm.dtype)
         c_mean = (c_norm * safe_mask.unsqueeze(-1).to(c_norm.dtype)).sum(dim=1) / c_cnt
         c_max = c_norm.masked_fill(~safe_mask.unsqueeze(-1), -1e4).max(dim=1).values
-        value = self.value_head(torch.cat([s_emb, c_mean, c_max], dim=-1)).squeeze(-1).float()
-        return logits, value
+        actor_pooled = torch.cat([s_emb, c_mean, c_max], dim=-1)
+
+        if self.decouple_value:
+            # Strict gradient firewall: detached Actor embeddings feed Critic's own dedicated trunk!
+            vs_parts = [
+                self.v_state_in_norm(state_f[:, : self.base_state_dim]),
+                j_mean.detach(),
+                j_max.detach(),
+                boss_e.detach(),
+                tag_e.detach(),
+                c0_e.detach(),
+                c1_e.detach(),
+            ]
+            if self.state_dim > self.base_state_dim:
+                vs_parts.append(state_f[:, self.base_state_dim : self.state_dim])
+            vs_emb = self.v_state_blocks(F.silu(self.v_state_in(torch.cat(vs_parts, dim=-1))))
+
+            vc = F.silu(self.v_cand_enc(cand_f[:, :, : self.cand_dim]))
+            vc_m = safe_mask.unsqueeze(-1)
+            vc_mean = (vc * vc_m.to(vc.dtype)).sum(dim=1) / c_cnt.to(vc.dtype)
+            vc_max = vc.masked_fill(~vc_m, -1e4).max(dim=1).values
+            if hand_f is not None and hand_mask is not None:
+                hm_b = hand_mask.bool().unsqueeze(-1)
+                vh = F.silu(self.v_hand_enc(hand_f)) * hm_b.to(vc.dtype)
+                h_cnt = hm_b.sum(dim=1).clamp(min=1).to(vc.dtype)
+                vh_mean = vh.sum(dim=1) / h_cnt
+                vh_max = vh.masked_fill(~hm_b, -1e4).max(dim=1).values
+                vh_max = torch.where(hm_b.any(dim=1), vh_max, torch.zeros_like(vh_max))
+            else:
+                vh_mean = torch.zeros_like(vc_mean)
+                vh_max = torch.zeros_like(vc_max)
+            vs_emb = vs_emb + self.v_extra_proj(torch.cat([vc_mean, vc_max, vh_mean, vh_max], dim=-1))
+            v_feat = torch.cat([vs_emb, c_mean.detach(), c_max.detach()], dim=-1)
+        else:
+            v_feat = actor_pooled
+
+        value = self.value_head(v_feat).squeeze(-1).float()
+        win_logit = self.win_prob_head(v_feat).squeeze(-1).float() if self.use_dual_critic else None
+        aux_out = self.aux_head(actor_pooled).float() if self.use_aux_heads else None
+        return {
+            "logits": logits,
+            "value": value,
+            "win_logit": win_logit,
+            "aux_out": aux_out,
+        }
+
+    def forward(
+        self,
+        state_f: torch.Tensor,
+        state_ids: torch.Tensor,
+        cand_f: torch.Tensor,
+        cand_ids: torch.Tensor,
+        cand_mask: torch.Tensor,
+        hand_f: Optional[torch.Tensor] = None,
+        hand_mask: Optional[torch.Tensor] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        out = self.forward_full(state_f, state_ids, cand_f, cand_ids, cand_mask, hand_f, hand_mask)
+        return out["logits"], out["value"]
 
     def param_count(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
+
+
+def expand_checkpoint_to_v3(
+    ckpt: dict,
+    *,
+    state_dim: Optional[int] = None,
+    cand_dim: Optional[int] = None,
+    hand_dim: int = 24,
+    use_joker_self_attn: bool = True,
+    use_hand_attn: bool = True,
+    decouple_value: bool = True,
+    use_dual_critic: bool = True,
+    use_aux_heads: bool = True,
+    value_scale_factor: float = 1.0,
+) -> Tuple[BalatroActorCritic, dict]:
+    """Function-preserving warm-start expansion from v1/v2.x -> v3.0.
+
+    Guarantees `max_abs_diff(actor_logits_new, actor_logits_old) == 0.0` (in fp32)
+    and clones Actor's state trunk into the decoupled Critic so Critic starts calibrated.
+    """
+    old_cfg = dict(ckpt["model_cfg"])
+    sd_old = ckpt["model"]
+    new_cfg = {
+        **old_cfg,
+        "state_dim": int(state_dim or old_cfg.get("state_dim", 252)),
+        "cand_dim": int(cand_dim or old_cfg.get("cand_dim", 48)),
+        "hand_dim": int(hand_dim),
+        "use_joker_cross_attn": bool(old_cfg.get("use_joker_cross_attn", True)),
+        "use_joker_self_attn": bool(old_cfg.get("use_joker_self_attn", False) or use_joker_self_attn),
+        "use_hand_attn": bool(old_cfg.get("use_hand_attn", False) or use_hand_attn),
+        "decouple_value": bool(old_cfg.get("decouple_value", False) or decouple_value),
+        "use_dual_critic": bool(old_cfg.get("use_dual_critic", False) or use_dual_critic),
+        "use_aux_heads": bool(old_cfg.get("use_aux_heads", False) or use_aux_heads),
+    }
+    m_new = BalatroActorCritic(**new_cfg).eval()
+    m_new.zero_init_v3_residuals()
+    sd_new = m_new.state_dict()
+
+    with torch.no_grad():
+        for k, v in sd_old.items():
+            if k not in sd_new:
+                continue
+            tgt = sd_new[k]
+            if tgt.shape == v.shape:
+                tgt.copy_(v)
+            elif tgt.ndim == 2 and v.ndim == 2 and tgt.shape[0] == v.shape[0] and tgt.shape[1] > v.shape[1]:
+                tgt.zero_()
+                tgt[:, : v.shape[1]].copy_(v)
+            else:
+                raise RuntimeError(f"Incompatible tensor shape for {k}: {v.shape} vs {tgt.shape}")
+
+        # If newly enabling decoupled Critic (not yet in sd_old), clone Actor's state trunk weights!
+        if new_cfg["decouple_value"] and "v_state_in.weight" not in sd_old:
+            for src_pref, dst_pref in (
+                ("state_in_norm.", "v_state_in_norm."),
+                ("state_in.", "v_state_in."),
+                ("state_blocks.", "v_state_blocks."),
+            ):
+                for k in list(sd_new.keys()):
+                    if k.startswith(src_pref):
+                        dk = dst_pref + k[len(src_pref) :]
+                        if dk in sd_new and sd_new[dk].shape == sd_new[k].shape:
+                            sd_new[dk].copy_(sd_new[k])
+
+        # Rescale existing value_head output cleanly when shifting reward_scale (e.g. raw -> /40)
+        if abs(value_scale_factor - 1.0) > 1e-9:
+            sd_new["value_head.3.weight"].mul_(value_scale_factor)
+            sd_new["value_head.3.bias"].mul_(value_scale_factor)
+
+    m_new.load_state_dict(sd_new)
+    return m_new, new_cfg

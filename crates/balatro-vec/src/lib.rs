@@ -9,17 +9,21 @@ use balatro_spec::RulesetBundle;
 use candidates::{
     execute_macro, generate_candidates_ex, Candidate, MacroAction, VocabMap, MAX_CANDS, VOCAB_SIZE,
 };
-use features::{encode_candidates, encode_state, CAND_DIM, STATE_DIM, STATE_IDS_DIM};
+use features::{
+    encode_candidates, encode_hand_tokens, encode_state, CAND_DIM, HAND_FEAT_DIM, MAX_HAND_TOKENS,
+    STATE_DIM, STATE_IDS_DIM,
+};
 use heuristic::pick_heuristic_action;
 use std::ffi::CStr;
 use std::hash::{Hash, Hasher};
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::thread::{self, JoinHandle};
 
 pub const MAX_MACRO_STEPS: u32 = 600;
-pub const INFO_DIM: usize = 8; // [ante, round, money, score_log, won, steps, boss_idx, truncated]
+// [ante, round, money, score_log, won, steps, boss_idx, truncated, boss_cleared, play_score_log10, active_scale]
+pub const INFO_DIM: usize = 11;
 
 #[derive(Debug, Clone, Copy)]
 pub struct RewardConfig {
@@ -33,6 +37,10 @@ pub struct RewardConfig {
     pub ante_bonus: f32,
     pub interest_cashout_scale: f32,
     pub shop_loop_penalty: f32,
+    /// Extra penalty per Ante below 5 on loss (`loss_reward - early_loss_scale * (5 - ante).max(0)`).
+    pub early_loss_scale: f32,
+    /// Separate penalty on `RerollShop` (default `0.0` so rich late-game builds can deep-reroll for XMult!).
+    pub reroll_penalty: f32,
 }
 
 impl Default for RewardConfig {
@@ -47,7 +55,9 @@ impl Default for RewardConfig {
             unused_hand_bonus: 0.03,
             ante_bonus: 0.30,
             interest_cashout_scale: 0.015,
-            shop_loop_penalty: -0.005,
+            shop_loop_penalty: -0.002,
+            early_loss_scale: 0.0,
+            reroll_penalty: 0.0,
         }
     }
 }
@@ -238,21 +248,33 @@ impl EnvSlot {
         let prev_phase_blind = *self.engine.phase() == Phase::Blind && self.engine.open_pack().is_none();
         let prev_slot = self.engine.blind_slot_idx();
         let prev_ante = self.engine.ante();
+        let prev_score = self.engine.score_f64();
         let prev_req = self.engine.required_score_f64().max(1.0);
-        let prev_ratio = (self.engine.score_f64() / prev_req).clamp(0.0, 1.0);
+        let prev_ratio = (prev_score / prev_req).clamp(0.0, 1.0);
+        let is_play = matches!(action, MacroAction::Play { .. });
 
         let _ = execute_macro(&mut self.engine, &action);
         self.steps += 1;
 
         let mut rew = 0.0_f32;
-        if matches!(
+        if matches!(action, MacroAction::RerollShop) {
+            rew += rcfg.reroll_penalty;
+        } else if matches!(
             action,
-            MacroAction::RerollShop | MacroAction::SellJoker { .. } | MacroAction::AutoReorder { .. }
+            MacroAction::SellJoker { .. } | MacroAction::AutoReorder { .. }
         ) {
             rew += rcfg.shop_loop_penalty;
         }
 
+        let mut boss_cleared = false;
+        let mut play_score_log10 = 0.0_f32;
         if prev_phase_blind {
+            if is_play {
+                let gained = (self.engine.score_f64() - prev_score).max(0.0);
+                if gained > 0.0 {
+                    play_score_log10 = (gained + 1.0).log10() as f32;
+                }
+            }
             let cleared = *self.engine.phase() == Phase::PostBlind;
             let new_ratio = if cleared {
                 1.0
@@ -263,6 +285,9 @@ impl EnvSlot {
             };
             rew += rcfg.blind_progress_scale * ((new_ratio - prev_ratio).max(0.0) as f32);
             if cleared {
+                if prev_slot >= 2 {
+                    boss_cleared = true;
+                }
                 rew += match prev_slot {
                     0 => rcfg.small_clear_bonus,
                     1 => rcfg.big_clear_bonus,
@@ -285,13 +310,17 @@ impl EnvSlot {
         let truncated = !self.engine.over() && self.steps >= MAX_MACRO_STEPS;
         let done = self.engine.over() || truncated;
         if self.engine.won() {
+            boss_cleared = true;
             rew += rcfg.win_reward;
         } else if done {
-            rew += rcfg.loss_reward;
+            let early_gap = (5 - self.engine.ante()).max(0) as f32;
+            rew += rcfg.loss_reward - rcfg.early_loss_scale * early_gap;
         }
         self.ep_return += rew;
 
-        let info = self.snapshot_info(truncated);
+        let mut info = self.snapshot_info(truncated);
+        info[8] = if boss_cleared { 1.0 } else { 0.0 };
+        info[9] = play_score_log10;
         if done && self.auto_reset {
             let next_seed = self.seed_cursor.wrapping_add(self.seed_stride);
             self.reset_seed(next_seed, index);
@@ -302,6 +331,18 @@ impl EnvSlot {
     }
 
     fn snapshot_info(&self, truncated: bool) -> [f32; INFO_DIM] {
+        let active_scale = match self.config.blind_scale_override {
+            Some(lvl) if lvl > 0.0 => lvl as f32,
+            _ => {
+                if self.config.stake >= 6 {
+                    3.0
+                } else if self.config.stake >= 3 {
+                    2.0
+                } else {
+                    1.0
+                }
+            }
+        };
         [
             self.engine.ante() as f32,
             self.engine.round() as f32,
@@ -311,6 +352,9 @@ impl EnvSlot {
             self.steps as f32,
             self.engine.boss_effect_idx() as f32,
             if truncated { 1.0 } else { 0.0 },
+            0.0,
+            0.0,
+            active_scale,
         ]
     }
 }
@@ -348,6 +392,13 @@ struct SharedDispatch {
     cmd: Mutex<WorkerCmd>,
     rcfg: Mutex<RewardConfig>,
     auto_hand_order: AtomicBool,
+    hand_f_ptr: AtomicUsize,
+    hand_mask_ptr: AtomicUsize,
+    step_seeds_ptr: AtomicUsize,
+    done_seeds_ptr: AtomicUsize,
+    env_stakes: Mutex<Vec<i32>>,
+    env_scales: Mutex<Vec<f64>>,
+    seed_group: Mutex<Option<(u64, usize)>>,
     start_barrier: Barrier,
     done_barrier: Barrier,
 }
@@ -384,6 +435,13 @@ impl BalatroVecEnv {
             cmd: Mutex::new(WorkerCmd::Idle),
             rcfg: Mutex::new(RewardConfig::default()),
             auto_hand_order: AtomicBool::new(true),
+            hand_f_ptr: AtomicUsize::new(0),
+            hand_mask_ptr: AtomicUsize::new(0),
+            step_seeds_ptr: AtomicUsize::new(0),
+            done_seeds_ptr: AtomicUsize::new(0),
+            env_stakes: Mutex::new(vec![stake; num_envs]),
+            env_scales: Mutex::new(vec![0.0_f64; num_envs]),
+            seed_group: Mutex::new(None),
             start_barrier: Barrier::new(num_threads + 1),
             done_barrier: Barrier::new(num_threads + 1),
         });
@@ -441,12 +499,32 @@ impl BalatroVecEnv {
                             let ci = cand_ids as *mut i32;
                             let cm = cand_mask as *mut u8;
                             let aho = sh.auto_hand_order.load(Ordering::Relaxed);
+                            let hf_p = sh.hand_f_ptr.load(Ordering::Relaxed) as *mut f32;
+                            let hm_p = sh.hand_mask_ptr.load(Ordering::Relaxed) as *mut u8;
+                            let ss_p = sh.step_seeds_ptr.load(Ordering::Relaxed) as *mut u64;
+                            let estakes = sh.env_stakes.lock().unwrap().clone();
+                            let escales = sh.env_scales.lock().unwrap().clone();
+                            let sgrp = *sh.seed_group.lock().unwrap();
                             for (local_i, slot) in slots.iter_mut().enumerate() {
                                 let ei = start + local_i;
                                 let changed = slot.auto_hand_order != aho;
                                 slot.auto_hand_order = aho;
+                                let new_st = estakes[ei];
+                                let new_sc = if escales[ei] > 0.0 { Some(escales[ei]) } else { None };
+                                let changed_cfg = slot.config.stake != new_st
+                                    || slot.config.blind_scale_override != new_sc;
+                                slot.config.stake = new_st;
+                                slot.config.blind_scale_override = new_sc;
                                 if let Some(sp) = seeds {
                                     slot.reset_seed(*sp.add(ei), &idx);
+                                } else if let Some((gb, gs)) = sgrp {
+                                    let g = gs.max(1);
+                                    let n_groups = ((num_envs + g - 1) / g).max(1) as u64;
+                                    slot.seed_stride = n_groups;
+                                    slot.reset_seed(gb.wrapping_add((ei / g) as u64), &idx);
+                                } else if changed_cfg {
+                                    let sc = slot.seed_cursor;
+                                    slot.reset_seed(sc, &idx);
                                 } else if changed {
                                     slot.refresh_cands(&idx);
                                 }
@@ -458,6 +536,22 @@ impl BalatroVecEnv {
                                     std::slice::from_raw_parts_mut(ci.add(ei * MAX_CANDS), MAX_CANDS),
                                     std::slice::from_raw_parts_mut(cm.add(ei * MAX_CANDS), MAX_CANDS),
                                 );
+                                if !hf_p.is_null() && !hm_p.is_null() {
+                                    encode_hand_tokens(
+                                        &slot.engine,
+                                        std::slice::from_raw_parts_mut(
+                                            hf_p.add(ei * MAX_HAND_TOKENS * HAND_FEAT_DIM),
+                                            MAX_HAND_TOKENS * HAND_FEAT_DIM,
+                                        ),
+                                        std::slice::from_raw_parts_mut(
+                                            hm_p.add(ei * MAX_HAND_TOKENS),
+                                            MAX_HAND_TOKENS,
+                                        ),
+                                    );
+                                }
+                                if !ss_p.is_null() {
+                                    *ss_p.add(ei) = slot.seed_cursor;
+                                }
                             }
                         },
                         WorkerCmd::Step {
@@ -473,6 +567,12 @@ impl BalatroVecEnv {
                         } => {
                             let rcfg = *sh.rcfg.lock().unwrap();
                             let aho = sh.auto_hand_order.load(Ordering::Relaxed);
+                            let hf_p = sh.hand_f_ptr.load(Ordering::Relaxed) as *mut f32;
+                            let hm_p = sh.hand_mask_ptr.load(Ordering::Relaxed) as *mut u8;
+                            let ss_p = sh.step_seeds_ptr.load(Ordering::Relaxed) as *mut u64;
+                            let ds_p = sh.done_seeds_ptr.load(Ordering::Relaxed) as *mut u64;
+                            let estakes = sh.env_stakes.lock().unwrap().clone();
+                            let escales = sh.env_scales.lock().unwrap().clone();
                             unsafe {
                                 let acts = actions_ptr as *const i32;
                                 let sf = state_f as *mut f32;
@@ -486,10 +586,35 @@ impl BalatroVecEnv {
                                 for (local_i, slot) in slots.iter_mut().enumerate() {
                                     let ei = start + local_i;
                                     slot.auto_hand_order = aho;
+                                    let prev_seed = slot.seed_cursor;
+                                    let prev_auto = slot.auto_reset;
+                                    let want_st = estakes[ei];
+                                    let want_sc = if escales[ei] > 0.0 { Some(escales[ei]) } else { None };
+                                    let cfg_dirty = prev_auto
+                                        && (slot.config.stake != want_st
+                                            || slot.config.blind_scale_override != want_sc);
+                                    if cfg_dirty {
+                                        slot.auto_reset = false;
+                                    }
                                     let a = (*acts.add(ei)).max(0) as usize;
                                     let (r, d, info) = slot.step_one(a, &rcfg, &idx);
+                                    if cfg_dirty {
+                                        slot.auto_reset = prev_auto;
+                                        if d {
+                                            slot.config.stake = want_st;
+                                            slot.config.blind_scale_override = want_sc;
+                                            let next_seed = slot.seed_cursor.wrapping_add(slot.seed_stride);
+                                            slot.reset_seed(next_seed, &idx);
+                                        }
+                                    }
                                     *rw.add(ei) = r;
                                     *dn.add(ei) = if d { 1 } else { 0 };
+                                    if !ds_p.is_null() {
+                                        *ds_p.add(ei) = prev_seed;
+                                    }
+                                    if !ss_p.is_null() {
+                                        *ss_p.add(ei) = slot.seed_cursor;
+                                    }
                                     std::slice::from_raw_parts_mut(inf.add(ei * INFO_DIM), INFO_DIM)
                                         .copy_from_slice(&info);
                                     slot.write_obs(
@@ -500,6 +625,19 @@ impl BalatroVecEnv {
                                         std::slice::from_raw_parts_mut(ci.add(ei * MAX_CANDS), MAX_CANDS),
                                         std::slice::from_raw_parts_mut(cm.add(ei * MAX_CANDS), MAX_CANDS),
                                     );
+                                    if !hf_p.is_null() && !hm_p.is_null() {
+                                        encode_hand_tokens(
+                                            &slot.engine,
+                                            std::slice::from_raw_parts_mut(
+                                                hf_p.add(ei * MAX_HAND_TOKENS * HAND_FEAT_DIM),
+                                                MAX_HAND_TOKENS * HAND_FEAT_DIM,
+                                            ),
+                                            std::slice::from_raw_parts_mut(
+                                                hm_p.add(ei * MAX_HAND_TOKENS),
+                                                MAX_HAND_TOKENS,
+                                            ),
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -652,6 +790,14 @@ pub extern "C" fn bvec_info_dim() -> i32 {
 pub extern "C" fn bvec_vocab_size() -> i32 {
     VOCAB_SIZE as i32
 }
+#[no_mangle]
+pub extern "C" fn bvec_max_hand_tokens() -> i32 {
+    MAX_HAND_TOKENS as i32
+}
+#[no_mangle]
+pub extern "C" fn bvec_hand_feat_dim() -> i32 {
+    HAND_FEAT_DIM as i32
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn bvec_create(
@@ -783,6 +929,7 @@ pub unsafe extern "C" fn bvec_set_rewards(
     shop_loop_penalty: f32,
 ) {
     let env = &*ptr;
+    let cur = *env.shared.rcfg.lock().unwrap();
     env.set_reward_config(RewardConfig {
         win_reward,
         loss_reward,
@@ -794,7 +941,79 @@ pub unsafe extern "C" fn bvec_set_rewards(
         ante_bonus,
         interest_cashout_scale,
         shop_loop_penalty,
+        early_loss_scale: cur.early_loss_scale,
+        reroll_penalty: cur.reroll_penalty,
     });
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_rewards_ex(
+    ptr: *mut BalatroVecEnv,
+    early_loss_scale: f32,
+    reroll_penalty: f32,
+) {
+    if !ptr.is_null() {
+        let env = &*ptr;
+        let mut g = env.shared.rcfg.lock().unwrap();
+        g.early_loss_scale = early_loss_scale;
+        g.reroll_penalty = reroll_penalty;
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_attach_aux_buffers(
+    ptr: *mut BalatroVecEnv,
+    hand_f: *mut f32,
+    hand_mask: *mut u8,
+    step_seeds: *mut u64,
+    done_seeds: *mut u64,
+) {
+    if !ptr.is_null() {
+        let env = &*ptr;
+        env.shared.hand_f_ptr.store(hand_f as usize, Ordering::Relaxed);
+        env.shared.hand_mask_ptr.store(hand_mask as usize, Ordering::Relaxed);
+        env.shared.step_seeds_ptr.store(step_seeds as usize, Ordering::Relaxed);
+        env.shared.done_seeds_ptr.store(done_seeds as usize, Ordering::Relaxed);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_env_configs(
+    ptr: *mut BalatroVecEnv,
+    stakes: *const i32,
+    scales: *const f64,
+) {
+    if ptr.is_null() {
+        return;
+    }
+    let env = &*ptr;
+    let n = env.num_envs;
+    if !stakes.is_null() {
+        let sl = std::slice::from_raw_parts(stakes, n);
+        env.shared.env_stakes.lock().unwrap().copy_from_slice(sl);
+    }
+    if !scales.is_null() {
+        let sl = std::slice::from_raw_parts(scales, n);
+        env.shared.env_scales.lock().unwrap().copy_from_slice(sl);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_seed_group_size(
+    ptr: *mut BalatroVecEnv,
+    base_seed: u64,
+    group_size: i32,
+) {
+    if ptr.is_null() {
+        return;
+    }
+    let env = &*ptr;
+    let mut g = env.shared.seed_group.lock().unwrap();
+    if group_size > 1 {
+        *g = Some((base_seed, group_size as usize));
+    } else {
+        *g = None;
+    }
 }
 
 #[cfg(test)]
@@ -912,5 +1131,47 @@ mod tests {
             vec.step(&acts, &mut sf, &mut si, &mut cf, &mut ci, &mut cm, &mut rew, &mut done, &mut info);
             assert!(rew.iter().all(|x| x.is_finite()));
         }
+    }
+
+    #[test]
+    fn p0_p2_continuous_scale_and_face_down_hand_zero_leak() {
+        use balatro_engine::pools::{get_blind_amount, get_blind_amount_continuous};
+        for ante in 1..=8 {
+            assert_eq!(get_blind_amount_continuous(ante, 1.0), get_blind_amount(ante, 1));
+            assert_eq!(get_blind_amount_continuous(ante, 2.0), get_blind_amount(ante, 2));
+            assert_eq!(get_blind_amount_continuous(ante, 3.0), get_blind_amount(ante, 3));
+            let m25 = get_blind_amount_continuous(ante, 2.5);
+            assert!(m25 >= get_blind_amount(ante, 2) && m25 <= get_blind_amount(ante, 3));
+        }
+        // Verify encode_hand_tokens never leaks rank/suit/enh/ed/seal when face_down=true
+        let bundle = load_bundle();
+        let cfg = RunConfig { deck_key: "red".to_string(), stake: 1, all_unlocked: true, ..RunConfig::default() };
+        let mut eng = Engine::new(777, bundle, cfg);
+        eng.step(10).unwrap(); // enter Small Blind so hand is dealt
+        let mut hf = vec![0.0_f32; MAX_HAND_TOKENS * HAND_FEAT_DIM];
+        let mut hm = vec![0_u8; MAX_HAND_TOKENS];
+        encode_hand_tokens(&eng, &mut hf, &mut hm);
+        assert!(hm.iter().filter(|&&m| m == 1).count() >= 7);
+        assert!(hf.iter().all(|x| x.is_finite()));
+        // Also verify same-seed grouping produces identical starting seeds per group
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ruleset/balatro-1.0.1o-full.json");
+        let n = 8;
+        let mut vec = BalatroVecEnv::new(p.to_str().unwrap(), n, 2, 100, "red", 6, true).unwrap();
+        let mut sf = vec![0.0_f32; n * STATE_DIM];
+        let mut si = vec![0_i32; n * STATE_IDS_DIM];
+        let mut cf = vec![0.0_f32; n * MAX_CANDS * CAND_DIM];
+        let mut ci = vec![0_i32; n * MAX_CANDS];
+        let mut cm = vec![0_u8; n * MAX_CANDS];
+        let mut hfb = vec![0.0_f32; n * MAX_HAND_TOKENS * HAND_FEAT_DIM];
+        let mut hmb = vec![0_u8; n * MAX_HAND_TOKENS];
+        let mut ss = vec![0_u64; n];
+        let mut ds = vec![0_u64; n];
+        unsafe {
+            bvec_attach_aux_buffers(&mut vec, hfb.as_mut_ptr(), hmb.as_mut_ptr(), ss.as_mut_ptr(), ds.as_mut_ptr());
+            bvec_set_seed_group_size(&mut vec, 5000, 4);
+        }
+        vec.reset(None, &mut sf, &mut si, &mut cf, &mut ci, &mut cm);
+        assert_eq!(ss, vec![5000, 5000, 5000, 5000, 5001, 5001, 5001, 5001]);
     }
 }

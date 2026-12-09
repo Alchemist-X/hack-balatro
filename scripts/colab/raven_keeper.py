@@ -34,10 +34,10 @@ STAKE_NAMES = {
 
 REM_ROOT = "/content/hack-balatro/results/rl_runs/stake_gauntlet"
 REPROVISION_CANDIDATES = [
-    ("G4",   False, "balatro-g4-v2",     2800),
-    ("A100", False, "balatro-a100-v2",   3200),
-    ("A100", True,  "balatro-a100hm-v2", 3200),
-    ("L4",   False, "balatro-l4-v2",     1620),
+    ("G4",   False, "balatro-g4-v3",     2400),
+    ("A100", False, "balatro-a100-v3",   2800),
+    ("A100", True,  "balatro-a100hm-v3", 2800),
+    ("L4",   False, "balatro-l4-v3",     1400),
 ]
 
 
@@ -218,15 +218,21 @@ def reprovision_and_launch(
     seed_epoch_eff = args.seed_epoch + launch_idx
     dev_stop_wr = max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025)
 
+    v3_flags = (
+        "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
+        "--seed-group-size 4 --grpo-coef 0.25 --sil-coef 0.035 --replay-frac 0.12 \\\\\n"
+        if args.v3
+        else ""
+    )
     for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
         cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
         if hm:
             cmd.append("--high-mem")
         label = f"{gpu}{'-hm' if hm else ''}"
         log(f"[provision] Trying {label} ({sess})...")
-        rc, _, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
+        rc, out_p, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
         if rc != 0:
-            log(f"  {label} unavailable (rc={rc})")
+            log(f"  {label} unavailable (rc={rc}): {(err or out_p)[-140:]}")
             continue
         _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
         bal, rate = parse_usage_cu(uout)
@@ -292,7 +298,7 @@ python3 scripts/colab/run_stake_gauntlet.py \\\\
   --val-seeds 512 --test-seeds 1024 \\\\
   --total-minutes {max(15.0, eff_rem_min - 5.0):.1f} --round-minutes {args.round_minutes:.1f} \\\\
   --seed-epoch {seed_epoch_eff} --rollback-tol 0.025 --win-reward-s3 40.0 \\\\
-  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\\\
+{v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\\\
   --amp auto --est-sps {est_sps}
 touch /content/train_v2.done
 '''
@@ -504,6 +510,7 @@ def main() -> None:
     ap.add_argument("--round-minutes", type=float, default=120.0)
     ap.add_argument("--dev-seeds", type=int, default=512)
     ap.add_argument("--seed-epoch", type=int, default=0)
+    ap.add_argument("--v3", action="store_true", help="Launch run_stake_gauntlet.py with full P0-P2 v3.0 stack")
     ap.add_argument("--init-ckpt-name", type=str, default="s1_best_6328_252_w.pt")
     ap.add_argument("--interval", type=int, default=480, help="Keepalive & sync interval in seconds (default 8m)")
     ap.add_argument("--max-wall-hours", type=float, default=12.0, help="Hard wall-clock budget in hours")

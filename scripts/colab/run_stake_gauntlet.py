@@ -37,7 +37,7 @@ import torch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
-from training.balatro_net import BalatroActorCritic
+from training.balatro_net import BalatroActorCritic, expand_checkpoint_to_v3
 from training.eval_policy import evaluate_policy
 
 STAKE_NAMES = {
@@ -162,13 +162,17 @@ def eval_ckpt(
     )
 
 
-def ckpt_step(ckpt_path: Path) -> int | None:
+def ckpt_meta(ckpt_path: Path) -> dict:
     try:
         ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-        st = ck.get("meta", {}).get("global_step")
-        return int(st) if st is not None else None
+        return dict(ck.get("meta", {}))
     except Exception:
-        return None
+        return {}
+
+
+def ckpt_step(ckpt_path: Path) -> int | None:
+    st = ckpt_meta(ckpt_path).get("global_step")
+    return int(st) if st is not None else None
 
 
 def save_summary(path: Path, summary: dict) -> None:
@@ -197,7 +201,15 @@ def main() -> None:
     ap.add_argument("--round-minutes", type=float, default=120.0, help="Max minutes per PPO stage before re-checking val-512")
     ap.add_argument("--seed-epoch", type=int, default=0, help="Disjoint training seed epoch offset (200M per epoch)")
     ap.add_argument("--rollback-tol", type=float, default=0.025, help="Continue from latest.pt unless val drops below best - tol")
-    ap.add_argument("--win-reward-s3", type=float, default=40.0, help="Terminal win reward for Stake 3-5 (+6 for Stake 6-8)")
+    ap.add_argument("--win-reward-s3", type=float, default=40.0, help="Terminal win reward for Stake 3-8 (constant across modes in v3!)")
+    ap.add_argument("--v3", action="store_true", help="Enable full P0-P2 v3.0 stack (zero-diff net expansion, decoupled Dual-Critic, GRPO, ReST/SIL, long-horizon GAE, continuous scale curriculum)")
+    ap.add_argument("--rollout-len", type=int, default=128)
+    ap.add_argument("--reward-scale", type=float, default=0.025)
+    ap.add_argument("--early-loss-scale", type=float, default=1.25)
+    ap.add_argument("--seed-group-size", type=int, default=4)
+    ap.add_argument("--grpo-coef", type=float, default=0.25)
+    ap.add_argument("--sil-coef", type=float, default=0.035)
+    ap.add_argument("--replay-frac", type=float, default=0.12)
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
     ap.add_argument("--minibatch-size", type=int, default=2048)
@@ -237,6 +249,40 @@ def main() -> None:
     print(f"=== STAKE GAUNTLET START device={device} dims=({env_sd},{env_cd}) target={args.target_wr:.2%} budget={args.total_minutes:.0f}m ===", flush=True)
 
     cur_ckpt = expand_ckpt_if_needed(args.init_ckpt, out_dir / "init_expanded.pt", env_sd, env_cd)
+    if args.v3:
+        ck0 = torch.load(cur_ckpt, map_location="cpu", weights_only=False)
+        ocfg = ck0.get("model_cfg", {})
+        if not (
+            ocfg.get("use_joker_self_attn")
+            and ocfg.get("use_hand_attn")
+            and ocfg.get("decouple_value")
+            and ocfg.get("use_dual_critic")
+            and ocfg.get("use_aux_heads")
+        ):
+            prev_rs = float(ck0.get("meta", {}).get("reward_scale", 1.0))
+            vsf = float(args.reward_scale) / max(1e-8, prev_rs)
+            m_v3, cfg_v3 = expand_checkpoint_to_v3(
+                ck0,
+                state_dim=env_sd,
+                cand_dim=env_cd,
+                hand_dim=24,
+                value_scale_factor=vsf,
+            )
+            v3_init = out_dir / "init_v3.pt"
+            torch.save(
+                {
+                    "model": m_v3.state_dict(),
+                    "model_cfg": cfg_v3,
+                    "meta": {**ck0.get("meta", {}), "reward_scale": args.reward_scale, "expanded_to_v3_from": str(cur_ckpt)},
+                },
+                v3_init,
+            )
+            print(
+                f"[gauntlet] Zero-diff expanded {cur_ckpt.name} -> v3.0 ({v3_init.name}, "
+                f"params={m_v3.param_count():,}, val_scale={vsf:.4f})",
+                flush=True,
+            )
+            cur_ckpt = v3_init
 
     summary = {
         "deck": args.deck,
@@ -314,6 +360,15 @@ def main() -> None:
             rnd = 0
             no_improve_streak = 0
             last_mode = ""
+            # P1-4 continuous blind-scale curriculum state (only active when zero-shot WR is low!)
+            vanilla_scale = 3.0 if stake >= 6 else (2.0 if stake >= 3 else 1.0)
+            if args.v3 and stake >= 6 and best_val_wr < 0.25:
+                cur_scale_lvl = 2.15
+            elif args.v3 and stake >= 3 and best_val_wr < 0.22:
+                cur_scale_lvl = 1.60
+            else:
+                cur_scale_lvl = 0.0  # exact vanilla stake scaling
+
             while best_val_wr < args.target_wr and rem_minutes() >= 6.0:
                 rnd += 1
                 # Leave ~4m at the very end for final snapshot test eval + Drive sync
@@ -321,45 +376,57 @@ def main() -> None:
                 r_dir = s_dir / f"round{rnd}"
                 r_dir.mkdir(parents=True, exist_ok=True)
 
-                # Adaptive hyperparameters:
-                # - Long-horizon gamma=0.9985 (0.9988 polish) & strong terminal win reward on Stake 3+ (2x/4x scaling)
-                # - Continue from train_cur.pt (latest.pt) across rounds unless regression > rollback_tol
-                # - Automatically trigger low-entropy polish from best_val.pt when close (gap<=8%) OR after 2 stalled rounds!
                 gap = args.target_wr - best_val_wr
-                win_base = (
-                    25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0))
-                )
-                trigger_polish = gap <= 0.08 or (no_improve_streak >= 2 and last_mode != "polish")
+                # In v3, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
+                # so the Critic never gets re-shocked on mode transitions!
+                win_base = args.win_reward_s3 if args.v3 else (25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0)))
+                trigger_polish = (gap <= 0.08) or (no_improve_streak >= 2 and last_mode != "polish" and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05))
                 if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = "4.5e-5", "4.0e-6"
-                    ent_s, ent_e, ent_cap = "0.0016", "0.00018", "0.38"
-                    clip, gamma, win_r = "0.13", "0.9988" if stake >= 3 else "0.998", f"{win_base + 4.0:.1f}"
+                    lr, lr_min = ("5.5e-5", "6.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
+                    ent_s, ent_e, ent_cap = "0.0014", "0.00015", "0.34"
+                    clip = "0.14"
+                    gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
+                    win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
                     resume_src = best_val_ckpt
                     resume_src_tag = "best_val"
                 elif gap <= 0.16:
                     mode_tag = "adapt"
-                    lr, lr_min = "8.0e-5", "1.8e-5"
-                    ent_s, ent_e, ent_cap = "0.0040", "0.0012", "0.56"
-                    clip, gamma, win_r = "0.16", "0.9985" if stake >= 3 else "0.9975", f"{win_base:.1f}"
+                    lr, lr_min = ("9.0e-5", "2.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
+                    ent_s, ent_e, ent_cap = "0.0038", "0.0010", "0.52"
+                    clip = "0.16"
+                    gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
+                    win_r = f"{win_base:.1f}"
                     resume_src = train_ckpt
                     resume_src_tag = "train_cur"
                 else:
-                    # Big difficulty jump (e.g. Green 2x, Black Eternal, Purple 4x): sustained exploration + long horizon
                     mode_tag = "explore"
-                    lr, lr_min = "1.1e-4", "2.5e-5"
-                    ent_s, ent_e, ent_cap = "0.0065", "0.0020", "0.68"
-                    clip, gamma, win_r = "0.18", "0.9985" if stake >= 3 else "0.997", f"{win_base:.1f}"
+                    lr, lr_min = ("1.2e-4", "2.8e-5") if args.v3 else ("1.1e-4", "2.5e-5")
+                    ent_s, ent_e, ent_cap = "0.0058", "0.0018", "0.64"
+                    clip = "0.18"
+                    gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
+                    win_r = f"{win_base:.1f}"
                     resume_src = train_ckpt
                     resume_src_tag = "train_cur"
 
                 # Strictly disjoint training seed ranges per (seed_epoch, stake, round)
                 seed_base = args.seed_epoch * 200_000_000 + stake * 20_000_000 + rnd * 2_000_000
                 r_steps = max(2_000_000, int(round(args.est_sps * r_mins * 60 / 500_000) * 500_000))
+                r_len = args.rollout_len if args.v3 else 64
+                ev_every = max(8, int(round(args.eval_every * 64 / r_len)))
+                sv_every = max(8, int(round(args.save_every * 64 / r_len)))
+                r_scale_start = 0.0 if (not args.v3 or mode_tag == "polish") else cur_scale_lvl
+                r_scale_target = vanilla_scale if r_scale_start > 0.0 else 0.0
+                r_sil = (args.sil_coef * 0.45) if mode_tag == "polish" else args.sil_coef
+                r_grpo = (args.grpo_coef * 0.75) if mode_tag == "polish" else args.grpo_coef
+                r_rep = (args.replay_frac * 0.5) if mode_tag == "polish" else args.replay_frac
+                c_warmup = 4 if (args.v3 and rnd == 1) else 0
+                keep_opt = bool(args.v3 and rnd > 1 and resume_src_tag == "train_cur")
 
                 print(
-                    f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag}, from={resume_src_tag}, streak={no_improve_streak})] "
-                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} gamma={gamma} win_r={win_r} "
+                    f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag}, v3={args.v3}, from={resume_src_tag}, streak={no_improve_streak})] "
+                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} gamma={gamma} win_r={win_r} T={r_len} "
+                    f"scale={r_scale_start:.2f}->{r_scale_target:.2f} keep_opt={keep_opt} "
                     f"cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
                     flush=True,
                 )
@@ -375,7 +442,7 @@ def main() -> None:
                     "--stake", str(stake),
                     "--num-envs", str(args.num_envs),
                     "--threads", str(args.threads),
-                    "--rollout-len", "64",
+                    "--rollout-len", str(r_len),
                     "--total-steps", str(r_steps),
                     "--max-minutes", f"{r_mins:.1f}",
                     "--target-win-rate", f"{args.dev_stop_wr:.4f}",
@@ -383,9 +450,9 @@ def main() -> None:
                     "--lr", lr,
                     "--lr-min", lr_min,
                     "--gamma", gamma,
-                    "--gae-lambda", "0.95",
+                    "--gae-lambda", "0.985" if args.v3 else "0.95",
                     "--clip-coef", clip,
-                    "--vf-coef", "0.5",
+                    "--vf-coef", "0.15" if args.v3 else "0.5",
                     "--ent-start", ent_s,
                     "--ent-end", ent_e,
                     "--ent-cap", ent_cap,
@@ -398,11 +465,41 @@ def main() -> None:
                     "--dev-seeds", str(args.dev_seeds),
                     "--dev-seed-offset", "800000",
                     "--test-seeds", "0",
-                    "--eval-every", str(args.eval_every),
-                    "--save-every", str(args.save_every),
-                    "--log-every", "5",
+                    "--eval-every", str(ev_every),
+                    "--save-every", str(sv_every),
+                    "--log-every", "3" if r_len >= 128 else "5",
                     "--seed", str(5000 + args.seed_epoch * 1000 + stake * 100 + rnd),
                 ]
+                if args.v3:
+                    cmd.extend([
+                        "--upgrade-v3",
+                        "--reward-scale", f"{args.reward_scale:.6f}",
+                        "--early-loss-scale", f"{args.early_loss_scale:.3f}",
+                        "--reroll-penalty", "0.0",
+                        "--shop-loop-penalty", "-0.002",
+                        "--unused-hand-bonus", "0.015",
+                        "--vf-loss", "huber",
+                        "--huber-delta", "0.5",
+                        "--vf-clip", "0.0",
+                        "--win-bce-coef", "0.30",
+                        "--aux-coef", "0.05",
+                        "--critic-lr-mult", "1.5",
+                        "--critic-max-grad-norm", "1.0",
+                        "--critic-warmup-updates", str(c_warmup),
+                        "--seed-group-size", str(args.seed_group_size),
+                        "--grpo-coef", f"{r_grpo:.4f}",
+                        "--sil-coef", f"{r_sil:.4f}",
+                        "--sil-cap", "24576",
+                        "--sil-mb", "256",
+                        "--scale-start", f"{r_scale_start:.3f}",
+                        "--scale-target", f"{r_scale_target:.3f}",
+                        "--scale-step", "0.17",
+                        "--scale-promote-wr", "0.44",
+                        "--scale-min-eps", "128",
+                        "--replay-frac", f"{r_rep:.3f}",
+                    ])
+                    if keep_opt:
+                        cmd.append("--keep-optim")
                 t_r = time.perf_counter()
                 rc = subprocess.call(cmd, cwd=str(REPO_ROOT))
                 dt_r = (time.perf_counter() - t_r) / 60.0
@@ -492,10 +589,18 @@ def main() -> None:
                 print(f"  >>> Next-round continuation cursor: {continued_from} (no_improve_streak={no_improve_streak})", flush=True)
                 last_mode = mode_tag
 
+                # Carry forward continuous blind-scale curriculum progress across rounds
+                if r_scale_start > 0.0 and latest_ck.exists():
+                    end_sc = float(ckpt_meta(latest_ck).get("cur_scale", r_scale_start))
+                    cur_scale_lvl = 0.0 if end_sc >= vanilla_scale - 1e-4 else max(cur_scale_lvl, end_sc)
+
                 s_rec["rounds"].append(
                     {
                         "round": rnd,
                         "mode": mode_tag,
+                        "v3": bool(args.v3),
+                        "scale_start": round(r_scale_start, 3),
+                        "scale_end": round(cur_scale_lvl if cur_scale_lvl > 0 else vanilla_scale, 3),
                         "resume_src": resume_src_tag,
                         "continued_from": continued_from,
                         "picked": picked,

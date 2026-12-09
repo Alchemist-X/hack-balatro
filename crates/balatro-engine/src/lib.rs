@@ -1093,7 +1093,10 @@ impl Engine {
 
     pub(crate) fn required_score_for_slot(&self, slot: BlindSlot) -> f64 {
         let mods = StakeModifiers::from_stake(self.config.stake);
-        let base = get_blind_amount(self.state.ante, mods.scaling);
+        let base = match self.config.blind_scale_override {
+            Some(lvl) if lvl > 0.0 => pools::get_blind_amount_continuous(self.state.ante, lvl),
+            _ => get_blind_amount(self.state.ante, mods.scaling),
+        };
         let mult = match slot {
             BlindSlot::Small => 1.0_f64,
             BlindSlot::Big => 1.5_f64,
