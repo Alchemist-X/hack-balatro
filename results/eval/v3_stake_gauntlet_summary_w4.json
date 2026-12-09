@@ -1,0 +1,115 @@
+{
+  "deck": "red",
+  "target_wr": 0.6,
+  "dev_stop_wr": 0.61,
+  "dev_seeds": 512,
+  "seed_epoch": 4,
+  "rollback_tol": 0.025,
+  "win_reward_s3": 40.0,
+  "val_seeds": 512,
+  "test_seeds": 1024,
+  "total_minutes_budget": 1430.0,
+  "started_utc": "2026-12-09T03:54:03Z",
+  "current_stake": 3,
+  "highest_cleared_stake": 0,
+  "stakes": {
+    "3": {
+      "stake": 3,
+      "name": "Green",
+      "cleared": false,
+      "init_ckpt": "/content/hack-balatro/results/rl_runs/stake_gauntlet/init_expanded.pt",
+      "rounds": [],
+      "zero_shot_val": {
+        "mode": "greedy",
+        "auto_hand_order": true,
+        "num_seeds": 512,
+        "seed_offset": 800000,
+        "deck": "red",
+        "stake": 3,
+        "wins": 215,
+        "win_rate": 0.4199,
+        "ci95": [
+          0.3779,
+          0.4631
+        ],
+        "mean_ante": 6.512,
+        "mean_round": 20.338,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 19,
+          "A2": 20,
+          "A3": 13,
+          "A4": 32,
+          "A5": 58,
+          "A6": 46,
+          "A7": 50,
+          "A8": 59
+        },
+        "survival_by_ante": {
+          "A1": 1.0,
+          "A2": 0.9629,
+          "A3": 0.9238,
+          "A4": 0.8984,
+          "A5": 0.8359,
+          "A6": 0.7227,
+          "A7": 0.6328,
+          "A8": 0.5352,
+          "WIN": 0.4199
+        },
+        "top_loss_bosses": [
+          [
+            "The Wall",
+            26
+          ],
+          [
+            "The Needle",
+            24
+          ],
+          [
+            "Crimson Heart",
+            24
+          ],
+          [
+            "The Water",
+            21
+          ],
+          [
+            "Violet Vessel",
+            18
+          ],
+          [
+            "The Mouth",
+            15
+          ],
+          [
+            "The Manacle",
+            13
+          ],
+          [
+            "The Club",
+            11
+          ]
+        ],
+        "sample_winning_seeds": [
+          800043,
+          800062,
+          800055,
+          800012,
+          800023,
+          800114,
+          800118,
+          800145,
+          800212,
+          800061,
+          800169,
+          800019
+        ],
+        "macro_steps": 102394,
+        "seconds": 30.11,
+        "steps_per_sec": 3401.0
+      },
+      "best_val_wr": 0.4199,
+      "best_val_ante": 6.512
+    }
+  }
+}

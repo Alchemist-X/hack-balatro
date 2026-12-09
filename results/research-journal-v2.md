@@ -1,6 +1,6 @@
 # Hack-Balatro RL Research Journal & Paper Artifact Index
 
-> Auto-generated UTC: `2026-12-08T13:41:17Z` | Branch: `feat/macro-rl-white-stake`
+> Updated UTC: `2026-12-09T04:54:00Z` | Branch: `feat/macro-rl-white-stake` | Head before snapshot: `518d960`
 
 ## 1. Key Findings & Contributions (Paper Outline)
 
@@ -45,7 +45,7 @@
 |---:|---|---|---:|---:|---:|---:|---:|---:|---:|
 | 1 | White | YES | `62.11%` | `62.11%` | 0 | `65.14%` | `61.33%` | `64.06%` | `+1.08%` |
 | 2 | Red | YES | `50.98%` | `61.13%` | 2 | `60.94%` | `62.01%` | `60.94%` | `+0.00%` |
-| 3 | Green | IN PROG | `24.22%` | `35.55%` | 4 | `33.11%` | `31.84%` | `33.01%` | `+0.10%` |
+| 3 | Green | IN PROG | `24.22%` | `42.97%` (`v3.1` init; `42.38%` W2) | 4 (W1) + 5 (W2) + W3/W4 | `33.11%` (W1) | `31.84%` (W1) | `33.01%` (W1) | `+0.10%` |
 
 ## 4. Headline Finding: Monotonic Backward Positive Transfer (Zero Forgetting!)
 
@@ -63,7 +63,38 @@ Training on harder stakes strictly improved performance on **every** easier and 
 - **`stake3_green` → Stake 1 (White)**: Greedy `drag=1` = **`78.61%`** (`805/1024`, CI `[76.00%, 81.02%]`, Ante `7.641`) | Sampled = **`77.25%`** (`791/1024`) | Greedy `drag=0` = **`78.71%`** (`806/1024`)
 - **`stake3_green` → Stake 2 (Red)**: Greedy `drag=1` = **`64.55%`** (`661/1024`, CI `[61.57%, 67.42%]`, Ante `7.272`) | Sampled = **`67.09%`** (`687/1024`) | Greedy `drag=0` = **`64.45%`** (`660/1024`)
 
-## 5. Bundled Raw Files (`raw_metrics/`)
+## 5. Wave 2–4 Progression, Ablations & Behavioral Autopsy (Stake 3 Green `2×`)
+
+| Wave | Arch / Dims / Params | Commit | Steps / Wall / CU | Peak `val-512` / `dev-512` (`trunc=0`) | Key Outcome |
+|---|---|---|---|---:|---|
+| W1 | `v2.1` (`252/48`, `6.79M`) | `72a28fd` | `24.6M` (4 rounds) | `35.55%` (`test-1024: 33.11%`) | Backward transfer **`78.61%`** White / `64.55%` Red |
+| W2 | `v2.1` anti-plateau (`c929072`) | `c929072` | `~54M` (`9.2h`, `24.43 CU`, 5 rounds) | **`42.38%`** (`217/512`, `A6.49`, R2 `latest`) | `+6.83 pt`; exposed shared-clip Critic starvation (`vf=15.4`, `gn=11–19`) |
+| W3 (`v3.0` abl.) | `v3.0` (`252/48`, `10.50M`, focal-SIL) | `9c37382` | `43m` (`1.83 CU`) | `40.23% → 27.73%` (ablation) | `focal=(1-p)` SIL triggered entropy runaway `0.46 → 1.008` |
+| W3 (`v3.1`) | `v3.1` (`252/48`, `10.50M`, TR-SIL) | `7e5136a` | `6.88M` (`~98m`, `4.32 CU`) | **`42.97%`** init (`220/512`, `A6.49`); `41.99%` `@6.88M` | `AutoReorder` zero-cycle (`trunc: 21→0`), Purple ZS `1.56%→7.03%` (`4.5×`); `ent` locked `0.37–0.51`, `vf=0.022`, `ev=0.77–0.80`, A1–A4 deaths `-28%` (`104→75`) |
+| W4 (`v3.2`, live) | `v3.2` (`268/60`, `10.52M`, `G=8`) | `518d960` | `3.74M` (`52.8m`, `2.50 CU`, running) | `41.99%` init & `@0.49M` (`A6.56`); `36.91%` `@3.44M` | Zero-diff (`logit=0.00e+00`, `val=5.96e-08`); `ev=0.820`, `vf=0.0183`, `ent=0.362`, `sil` buffer full (`36,864`, `4,006` win eps) |
+
+### Wave 2 Round-by-Round `val-512` (`results/eval/v2_stake_gauntlet_summary_w2.json`)
+- **R1 (`explore`, `120.7m`)**: picked `best.pt` = `37.11%` (`190/512`, `A6.32`; `latest=36.13%`)
+- **R2 (`explore`, `120.2m`)**: picked `latest.pt` = **`42.38%`** (`217/512`, `A6.49`; `best=40.04%`)
+- **R3 (`explore`, `120.2m`)**: picked `best.pt` = `40.62%` (`208/512`, `A6.46`; `latest=38.67%`)
+- **R4 (`explore`, `120.2m`)**: picked `latest.pt` = `40.62%` (`208/512`, `A6.40`; `best=39.26%`)
+- **R5 (`polish`, interrupted for `v3` hot-swap)**: `dev-512` `32.81% (@2.46M) → 40.82% (209/512, A6.33 @5.41M)`
+
+### Behavioral Autopsy (`stake3_green_best.pt`, `v3.1` env, `trunc=0`, 256 Green + 128 Purple seeds)
+1. **Large `Pass@8` headroom**: Green `Pass@1 = 41.4%` vs **`Pass@8 = 76.6%` (`98/128`, `+35.2 pt`)**, with **`67.2%` pivotal mixed seeds** (`1–7/8` wins). Purple `4×` zero-shot: `Pass@1 = 7.0%`, **`Pass@8 = 18.0%` (`23/128`)**.
+2. **Dying rich**: Green A5–8 losses (`n=100`, `81` on Boss) ended with **`$45.3`** unspent cash (`median score/req = 0.77`, `59.0% ≥ 70%`). Purple A5–8 losses (`n=74`) ended with **`$48.6`** (`median score/req = 0.81`, `75.7% ≥ 70%`). Early A1–4 losses held `$16.3–$21.1` and `1.42–1.62` empty Joker slots.
+3. **Seals & deck fixing (Green WIN vs LATE LOSS)**: Seals **`1.48` vs `0.52` (`2.85×`)**, Steel **`1.00` vs `0.49` (`2.04×`)**, Glass **`0.49` vs `0.31` (`1.58×`)**; Lucky was over-selected (`2.60` vs `2.52`).
+4. **Unused macro controls**: `Boss Reroll = 0.00` and `SkipBlind = 0.00` across all `384` audited games (`Violet Vessel + The Wall + Crimson Heart` = `34%` of Green late losses); `RerollBoss` and `NextRound` previously had empty feature payloads.
+5. **Emergent hand meta & `XMult` conversion**: Green A5+ WR by main hand: **`Pair 59.0%`** (`n=100`), `High Card 50.0%` (`n=6`), `Two Pair 48.2%` (`n=83`), `Straight 10.0%` (`n=10`). `1 XMult = 28.6%` vs **`2 XMult = 61.0%` (`+32.4 pt`)**.
+
+All 6 findings were implemented zero-diff in `v3.2` (`518d960`): `STATE_DIM 252 → 268` (Shop/Boss danger alarms, seal counts, Bull/Bootstraps flag), `CAND_DIM 48 → 60` (explicit seal/Glass/Steel/Tarot/Spectral bits, `RerollBoss`/`NextRound`/`BuyVoucher`/`ReplaceJoker` payloads), `Blue Seal` priority & `c_trance` targeting, `interest_scale = 0.0`, `hoard_death_penalty = 0.04` (loss-only, `0.25×` with `Bull`/`Bootstraps`), and `G=8` same-seed ReST/GRPO (`grpo_coef = 0.25`, `sil_coef = 0.012`, `sil_cap = 36,864`).
+
+### Tracked Git Evaluation Files (`results/eval/`)
+- `results/eval/v2_stake_gauntlet_summary.json` (W1), `v2_stake_gauntlet_summary_w2.json` (W2), `v3_stake_gauntlet_summary_w3.json` (W3), `v3_stake_gauntlet_summary_w4.json` (W4 live)
+- `results/eval/experiment_ledger.json` (machine-readable ledger across v1/v2/W1–W4)
+- `results/eval/metrics/*.jsonl` (13 Wave 1–4 PPO update metric curves, `652 KB` total)
+
+## 6. Bundled Raw Files (`raw_metrics/`, Google Drive Mirror)
 
 - `raw_metrics/docs/sim2real-v2-audit.md`
 - `raw_metrics/v1_a100/metrics_s1.jsonl`

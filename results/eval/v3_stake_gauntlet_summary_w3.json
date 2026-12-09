@@ -1,0 +1,115 @@
+{
+  "deck": "red",
+  "target_wr": 0.6,
+  "dev_stop_wr": 0.61,
+  "dev_seeds": 512,
+  "seed_epoch": 3,
+  "rollback_tol": 0.025,
+  "win_reward_s3": 40.0,
+  "val_seeds": 512,
+  "test_seeds": 1024,
+  "total_minutes_budget": 712.0,
+  "started_utc": "2026-12-09T02:13:17Z",
+  "current_stake": 3,
+  "highest_cleared_stake": 0,
+  "stakes": {
+    "3": {
+      "stake": 3,
+      "name": "Green",
+      "cleared": false,
+      "init_ckpt": "/content/hack-balatro/results/rl_runs/stake_gauntlet/init_v3.pt",
+      "rounds": [],
+      "zero_shot_val": {
+        "mode": "greedy",
+        "auto_hand_order": true,
+        "num_seeds": 512,
+        "seed_offset": 800000,
+        "deck": "red",
+        "stake": 3,
+        "wins": 220,
+        "win_rate": 0.4297,
+        "ci95": [
+          0.3875,
+          0.4729
+        ],
+        "mean_ante": 6.49,
+        "mean_round": 20.232,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 17,
+          "A2": 29,
+          "A3": 18,
+          "A4": 25,
+          "A5": 54,
+          "A6": 48,
+          "A7": 32,
+          "A8": 69
+        },
+        "survival_by_ante": {
+          "A1": 1.0,
+          "A2": 0.9668,
+          "A3": 0.9102,
+          "A4": 0.875,
+          "A5": 0.8262,
+          "A6": 0.7207,
+          "A7": 0.627,
+          "A8": 0.5645,
+          "WIN": 0.4297
+        },
+        "top_loss_bosses": [
+          [
+            "Violet Vessel",
+            24
+          ],
+          [
+            "Crimson Heart",
+            21
+          ],
+          [
+            "The Wall",
+            20
+          ],
+          [
+            "The Needle",
+            18
+          ],
+          [
+            "The Mouth",
+            16
+          ],
+          [
+            "The Water",
+            14
+          ],
+          [
+            "The Flint",
+            14
+          ],
+          [
+            "The Club",
+            12
+          ]
+        ],
+        "sample_winning_seeds": [
+          800023,
+          800055,
+          800048,
+          800118,
+          800019,
+          800172,
+          800121,
+          800125,
+          800043,
+          800011,
+          800036,
+          800012
+        ],
+        "macro_steps": 95845,
+        "seconds": 28.68,
+        "steps_per_sec": 3341.6
+      },
+      "best_val_wr": 0.4297,
+      "best_val_ante": 6.49
+    }
+  }
+}
