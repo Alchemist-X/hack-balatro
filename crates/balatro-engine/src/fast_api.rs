@@ -569,6 +569,23 @@ impl Engine {
         }
         (suits, ranks, ex)
     }
+
+    /// Unordered per-color seal counts `[Blue, Red, Purple, Gold]` in `master_deck` (strictly visible info).
+    pub fn master_deck_seal_counts(&self) -> [u16; 4] {
+        let mut sc = [0_u16; 4];
+        for c in &self.state.master_deck {
+            if let Some(ref s) = c.seal {
+                match s.as_str() {
+                    "Blue" => sc[0] += 1,
+                    "Red" => sc[1] += 1,
+                    "Purple" => sc[2] += 1,
+                    "Gold" => sc[3] += 1,
+                    _ => {}
+                }
+            }
+        }
+        sc
+    }
     #[inline]
     pub fn planet_target_hand_idx(&self, cons_id: &str) -> Option<usize> {
         let sp = self.pools.consumable_by_id.get(cons_id)?;

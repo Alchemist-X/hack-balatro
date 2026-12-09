@@ -117,6 +117,9 @@ class BalatroVecEnv:
             lib.bvec_hand_feat_dim.restype = ctypes.c_int32
             lib.bvec_set_rewards_ex.argtypes = [c_vp, ctypes.c_float, ctypes.c_float]
             lib.bvec_set_rewards_ex.restype = None
+            if hasattr(lib, "bvec_set_hoard_penalty"):
+                lib.bvec_set_hoard_penalty.argtypes = [c_vp, ctypes.c_float]
+                lib.bvec_set_hoard_penalty.restype = None
             lib.bvec_attach_aux_buffers.argtypes = [c_vp, c_f32_p, c_u8_p, c_u64_p, c_u64_p]
             lib.bvec_attach_aux_buffers.restype = None
             lib.bvec_set_env_configs.argtypes = [c_vp, c_i32_p, ctypes.POINTER(ctypes.c_double)]
@@ -191,6 +194,7 @@ class BalatroVecEnv:
         shop_loop_penalty: float = -0.002,
         early_loss_scale: float = 0.0,
         reroll_penalty: float = 0.0,
+        hoard_death_penalty_scale: float = 0.0,
     ) -> None:
         self._lib.bvec_set_rewards(
             self._handle,
@@ -207,6 +211,8 @@ class BalatroVecEnv:
         )
         if self._has_v3_abi:
             self._lib.bvec_set_rewards_ex(self._handle, early_loss_scale, reroll_penalty)
+            if hasattr(self._lib, "bvec_set_hoard_penalty"):
+                self._lib.bvec_set_hoard_penalty(self._handle, hoard_death_penalty_scale)
 
     def set_env_configs(
         self,

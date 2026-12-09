@@ -675,8 +675,8 @@ fn card_keep_score(c: &CardInstance, dom_suit: usize, eng: &Engine) -> f32 {
     }
     if let Some(ref seal) = c.seal {
         s += match seal.as_str() {
-            "Red" => 11.0,
-            "Blue" => 10.0,
+            "Blue" => 15.0,
+            "Red" => 11.5,
             "Purple" => 7.0,
             "Gold" => 7.0,
             _ => 0.0,
@@ -934,6 +934,12 @@ pub fn smart_consumable_target_mask(
                     }
                     if c.seal.is_some() && matches!(cons_id, "c_trance" | "c_medium") {
                         sc -= 10.0;
+                    }
+                    if cons_id == "c_trance"
+                        && c.seal.is_none()
+                        && matches!(c.enhancement.as_deref(), Some("m_steel") | Some("m_gold"))
+                    {
+                        sc += 12.0; // God-tier hold-in-hand combo: Blue Seal on Steel/Gold!
                     }
                     if cons_id == "c_chariot"
                         && !c.is_stone()

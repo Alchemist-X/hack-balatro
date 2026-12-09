@@ -2,13 +2,69 @@
 //! Strictly visible-info only; zero heuristic score leakage into model inputs.
 
 use crate::candidates::{Candidate, MacroAction, VocabMap, MAX_CANDS};
-use balatro_engine::{Engine, Phase, ShopItemKind};
+use balatro_engine::{BossEffect, Engine, Phase, ShopItemKind};
 
-pub const STATE_DIM: usize = 252;
+pub const STATE_DIM: usize = 268;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
-pub const CAND_DIM: usize = 48;
+pub const CAND_DIM: usize = 60;
 pub const MAX_HAND_TOKENS: usize = 12;
 pub const HAND_FEAT_DIM: usize = 24;
+
+/// Strictly visible-info Shop / Boss readiness & danger estimator (`v3.2`).
+fn compute_boss_danger(eng: &Engine, base_ref: &[f64; 8]) -> [f32; 8] {
+    let mp = eng.most_played_hand_idx().min(7);
+    let max_ref = base_ref.iter().copied().fold(0.0_f64, f64::max);
+    let est_hand = base_ref[mp].max(base_ref[1]).max(0.65 * max_ref);
+    let disabled = eng.boss_blind_disabled();
+    let boss_eff = if disabled { None } else { eng.active_boss_effect_pub() };
+    let bslot = eng.blind_slot_idx();
+    let is_boss_next = if bslot >= 2 { 1.0_f32 } else { 0.0_f32 };
+    let is_scary = if matches!(
+        boss_eff,
+        Some(
+            BossEffect::VioletVessel
+                | BossEffect::TheWall
+                | BossEffect::TheNeedle
+                | BossEffect::TheFlint
+                | BossEffect::CrimsonHeart
+                | BossEffect::ThePlant
+                | BossEffect::TheMouth
+                | BossEffect::TheEye
+                | BossEffect::TheWater
+                | BossEffect::TheArm
+        )
+    ) {
+        1.0_f32
+    } else {
+        0.0_f32
+    };
+    let base_plays = eng.base_plays().max(1) as f64;
+    let boss_plays = if boss_eff == Some(BossEffect::TheNeedle) { 1.0 } else { base_plays };
+    let boss_mult_adj = match boss_eff {
+        Some(BossEffect::TheFlint) => 0.25,
+        Some(BossEffect::TheEye | BossEffect::TheMouth) => 0.70,
+        Some(BossEffect::TheWater) => 0.75,
+        _ => 1.0,
+    };
+    let next_plays = if bslot >= 2 { boss_plays } else { base_plays };
+    let next_mult_adj = if bslot >= 2 { boss_mult_adj } else { 1.0 };
+    let est_next = est_hand * next_plays * next_mult_adj;
+    let est_boss = est_hand * boss_plays * boss_mult_adj;
+    let next_req = eng.required_score_f64().max(1.0);
+    let boss_req = eng.boss_blind_score_f64().max(1.0);
+    let small_req = eng.small_blind_score_f64().max(1.0);
+    let lr_next = (((est_next + 1.0).ln() - (next_req + 1.0).ln()).clamp(-4.0, 4.0) / 4.0) as f32;
+    let lr_boss = (((est_boss + 1.0).ln() - (boss_req + 1.0).ln()).clamp(-4.0, 4.0) / 4.0) as f32;
+    let d_next = if est_next < next_req * 1.15 { 1.0_f32 } else { 0.0_f32 };
+    let d_boss = if est_boss < boss_req * 1.15 { 1.0_f32 } else { 0.0_f32 };
+    let boss_ratio = (boss_req / (small_req * 6.0)).clamp(0.0, 1.5) as f32;
+    let has_cash_scaler = if eng.has_active_joker_pub("j_bull") || eng.has_active_joker_pub("j_bootstraps") {
+        1.0_f32
+    } else {
+        0.0_f32
+    };
+    [lr_next, lr_boss, d_next, d_boss, is_boss_next, is_scary, boss_ratio, has_cash_scaler]
+}
 
 /// Encode up to `MAX_HAND_TOKENS` currently dealt playing cards (`Blind` or dealt `Pack` hand).
 /// Strict zero-leak contract: any `face_down` card has ALL rank/suit/enhancement/edition/seal
@@ -563,12 +619,43 @@ pub fn encode_state(
     }
     out_f[k + 2] = n_et / 8.0;
     out_f[k + 3] = n_rent / 8.0;
-    let _ = k + 28; // == 252
+
+    // v3.2 zero-diff columns [252..268]: Shop/Boss danger alarms, Boss Reroll voucher bits, per-color Seals!
+    let k32 = k + 28; // == 252
+    let dm = compute_boss_danger(eng, base_ref);
+    let has_dc = if eng.has_voucher("v_directors_cut") { 1.0_f32 } else { 0.0 };
+    let has_ret = if eng.has_voucher("v_retcon") { 1.0_f32 } else { 0.0 };
+    let cash_scale = if dm[7] > 0.5 { 0.25_f32 } else { 1.0_f32 };
+    let unspent_danger = dm[2].max(dm[3]) * (money.clamp(0, 80) as f32 / 40.0) * cash_scale;
+    let empty_afford = if jokers.len() < j_lim && money >= 6 { 1.0_f32 } else { 0.0 };
+    let can_aff_br = if (has_dc > 0.5 || has_ret > 0.5) && eng.can_reroll_boss() && money >= 10 {
+        1.0_f32
+    } else {
+        0.0
+    };
+    let seals = eng.master_deck_seal_counts();
+    out_f[k32] = dm[0]; // log_ratio_next_blind
+    out_f[k32 + 1] = dm[1]; // log_ratio_ante_boss
+    out_f[k32 + 2] = dm[2]; // danger_next_flag
+    out_f[k32 + 3] = dm[3]; // danger_boss_flag
+    out_f[k32 + 4] = dm[4]; // is_boss_next
+    out_f[k32 + 5] = unspent_danger;
+    out_f[k32 + 6] = empty_afford;
+    out_f[k32 + 7] = has_dc;
+    out_f[k32 + 8] = has_ret;
+    out_f[k32 + 9] = can_aff_br;
+    out_f[k32 + 10] = dm[5]; // is_scary_boss
+    out_f[k32 + 11] = (seals[0] as f32 / 6.0).clamp(0.0, 2.0); // Blue seals
+    out_f[k32 + 12] = (seals[1] as f32 / 6.0).clamp(0.0, 2.0); // Red seals
+    out_f[k32 + 13] = (seals[2] as f32 / 6.0).clamp(0.0, 2.0); // Purple seals
+    out_f[k32 + 14] = (seals[3] as f32 / 6.0).clamp(0.0, 2.0); // Gold seals
+    out_f[k32 + 15] = dm[7]; // has_bull_or_bootstraps
 }
 
 pub fn encode_candidates(
     eng: &Engine,
     cands: &[Candidate],
+    base_ref: &[f64; 8],
     best_play_det: f64,
     out_f: &mut [f32],
     out_ids: &mut [i32],
@@ -580,6 +667,18 @@ pub fn encode_candidates(
     out_f.fill(0.0);
     out_ids.fill(0);
     out_mask.fill(0);
+
+    let dm = compute_boss_danger(eng, base_ref);
+    let owned_xm_cnt = eng
+        .jokers()
+        .iter()
+        .filter(|j| !j.face_down && !j.debuffed && is_xmult_joker(&j.joker_id))
+        .count();
+    let j_lim_cur = eng.joker_slot_limit_eff();
+    let empty_afford = if eng.jokers().len() < j_lim_cur && eng.money() >= 6 { 1.0_f32 } else { 0.0 };
+    let cash_scale = if dm[7] > 0.5 { 0.25_f32 } else { 1.0_f32 };
+    let unspent_danger = dm[2].max(dm[3]) * (eng.money().clamp(0, 80) as f32 / 40.0) * cash_scale;
+    let ante_cur = eng.ante();
 
     let rem_score = (eng.required_score_f64() - eng.score_f64()).max(1.0);
     let money = eng.money();
@@ -981,6 +1080,129 @@ pub fn encode_candidates(
                 }
             }
             MacroAction::SelectBlind(_) | MacroAction::RerollBoss | MacroAction::NextRound => {}
+        }
+
+        // v3.2 zero-diff candidate payload [48..60] (leaves [0..48] 100% bit-identical for zero-diff expansion!)
+        let x = &mut f[48..60];
+        let fill_cons_v32 = |cid: &str, x: &mut [f32]| {
+            x[0] = if cid == "c_trance" { 1.0 } else { 0.0 }; // Blue Seal!
+            x[1] = if cid == "c_deja_vu" { 1.0 } else { 0.0 }; // Red Seal!
+            x[2] = if cid == "c_medium" { 1.0 } else { 0.0 }; // Purple Seal!
+            x[3] = if cid == "c_talisman" { 1.0 } else { 0.0 }; // Gold Seal!
+            x[4] = if cid == "c_justice" { 1.0 } else { 0.0 }; // Glass 2x!
+            x[5] = if cid == "c_chariot" { 1.0 } else { 0.0 }; // Steel 1.5x!
+            x[6] = if matches!(cid, "c_death" | "c_cryptid") { 1.0 } else { 0.0 }; // Clone best card!
+            x[7] = if matches!(cid, "c_hanged_man" | "c_immolate") { 1.0 } else { 0.0 }; // Deck trim!
+            let is_main_p = eng.planet_target_hand_idx(cid).map(|hi| hi == most_played).unwrap_or(false);
+            x[8] = if is_main_p { 1.0 } else { 0.0 };
+            x[9] = if matches!(cid, "c_mercury" | "c_pluto") { 1.0 } else { 0.0 }; // Pair / High Card planets
+            x[10] = if matches!(cid, "c_hermit" | "c_temperance" | "c_devil") { 1.0 } else { 0.0 };
+            x[11] = if (x[4] > 0.5 || x[5] > 0.5 || is_main_p) && dm[3] > 0.5 { 1.0 } else { 0.0 };
+        };
+        match &cand.action {
+            MacroAction::PickPack { choice_idx, .. } => {
+                if let Some(pk) = eng.open_pack() {
+                    if let Some(ch) = pk.choices.get(*choice_idx) {
+                        if let Some(ref card) = ch.card {
+                            x[0] = if card.seal.as_deref() == Some("Blue") { 1.0 } else { 0.0 };
+                            x[1] = if card.seal.as_deref() == Some("Red") { 1.0 } else { 0.0 };
+                            x[2] = if card.seal.as_deref() == Some("Purple") { 1.0 } else { 0.0 };
+                            x[3] = if card.seal.as_deref() == Some("Gold") { 1.0 } else { 0.0 };
+                            x[4] = if card.enhancement.as_deref() == Some("m_glass") { 1.0 } else { 0.0 };
+                            x[5] = if card.enhancement.as_deref() == Some("m_steel") { 1.0 } else { 0.0 };
+                            x[6] = if card.enhancement.as_deref() == Some("m_gold") { 1.0 } else { 0.0 };
+                            x[7] = if card.enhancement.as_deref() == Some("m_lucky") { 1.0 } else { 0.0 };
+                            x[8] = match card.edition.as_deref() {
+                                Some("e_polychrome") => 1.0,
+                                Some("e_holo") => 0.66,
+                                Some("e_foil") => 0.33,
+                                _ => 0.0,
+                            };
+                            x[9] = if !card.is_stone() && card.rank.vanilla_id() == 13 { 1.0 } else { 0.0 };
+                        } else if let Some(ref cid) = ch.consumable_id {
+                            fill_cons_v32(cid, x);
+                        }
+                    }
+                }
+            }
+            MacroAction::UseConsumable { slot, .. } => {
+                if let Some(c) = eng.consumables().get(*slot) {
+                    fill_cons_v32(&c.consumable_id, x);
+                }
+            }
+            MacroAction::BuyShopCard { slot } => {
+                if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *slot) {
+                    match &sc.item {
+                        ShopItemKind::Consumable(c) => {
+                            fill_cons_v32(&c.consumable_id, x);
+                        }
+                        ShopItemKind::Joker(j) => {
+                            let bx = if is_xmult_joker(&j.joker_id) { 1.0_f32 } else { 0.0 };
+                            x[0] = bx * dm[3];
+                            x[1] = if ante_cur >= 4 && owned_xm_cnt < 2 && bx > 0.5 { 1.0 } else { 0.0 };
+                            x[2] = empty_afford * dm[2];
+                        }
+                        ShopItemKind::PlayingCard { card, .. } => {
+                            x[0] = if card.seal.as_deref() == Some("Blue") { 1.0 } else { 0.0 };
+                            x[1] = if card.seal.as_deref() == Some("Red") { 1.0 } else { 0.0 };
+                            x[4] = if card.enhancement.as_deref() == Some("m_glass") { 1.0 } else { 0.0 };
+                            x[5] = if card.enhancement.as_deref() == Some("m_steel") { 1.0 } else { 0.0 };
+                        }
+                    }
+                }
+            }
+            MacroAction::BuyVoucher { idx } => {
+                if let Some(v) = eng.shop_vouchers().get(*idx) {
+                    let vid = v.voucher_id.as_str();
+                    let is_dc = matches!(vid, "v_directors_cut" | "v_retcon");
+                    x[0] = if is_dc { 1.0 } else { 0.0 };
+                    x[1] = if is_dc && (dm[3] > 0.5 || dm[5] > 0.5) { 1.0 } else { 0.0 };
+                    x[2] = if matches!(vid, "v_telescope" | "v_observatory") { 1.0 } else { 0.0 };
+                    x[3] = if matches!(vid, "v_grabber" | "v_nacho_tong" | "v_wasteful" | "v_recyclomancy") { 1.0 } else { 0.0 };
+                }
+            }
+            MacroAction::RerollBoss => {
+                x[0] = dm[5];
+                x[1] = dm[3];
+                x[2] = dm[6];
+                x[3] = ((money - 10).max(0) as f32 / 50.0).clamp(0.0, 2.0);
+                x[4] = dm[4];
+            }
+            MacroAction::NextRound => {
+                x[0] = dm[2];
+                x[1] = dm[3];
+                x[2] = unspent_danger;
+                x[3] = empty_afford;
+                x[4] = dm[4];
+                x[5] = if eng.shop_reroll_count() == 0 && money >= 25 { 1.0 } else { 0.0 };
+            }
+            MacroAction::RerollShop => {
+                x[0] = dm[3];
+                x[1] = unspent_danger;
+                x[2] = empty_afford;
+                x[3] = if money - cand.cost >= 25 { 1.0 } else { 0.0 };
+                x[4] = if ante_cur >= 4 && owned_xm_cnt < 2 { 1.0 } else { 0.0 };
+            }
+            MacroAction::ReplaceJoker { sell_slot, buy_slot, .. } => {
+                let sell_econ = eng.jokers().get(*sell_slot).map(|oj| !oj.face_down && is_econ_joker(&oj.joker_id)).unwrap_or(false);
+                let buy_xm = eng.shop_cards().iter().find(|s| s.slot == *buy_slot).map(|s| match &s.item {
+                    ShopItemKind::Joker(j) => is_xmult_joker(&j.joker_id),
+                    _ => false,
+                }).unwrap_or(false);
+                x[0] = if sell_econ && buy_xm { 1.0 } else { 0.0 };
+                x[1] = if sell_econ && buy_xm && ante_cur >= 4 { 1.0 } else { 0.0 };
+                x[2] = if buy_xm { dm[3] } else { 0.0 };
+                x[3] = if buy_xm && ante_cur >= 5 && owned_xm_cnt < 2 { 1.0 } else { 0.0 };
+            }
+            MacroAction::ReplaceJokerFromPack { sell_slot, choice_idx, .. } => {
+                let sell_econ = eng.jokers().get(*sell_slot).map(|oj| !oj.face_down && is_econ_joker(&oj.joker_id)).unwrap_or(false);
+                let buy_xm = eng.open_pack().and_then(|pk| pk.choices.get(*choice_idx)).and_then(|c| c.joker.as_ref()).map(|j| is_xmult_joker(&j.joker_id)).unwrap_or(false);
+                x[0] = if sell_econ && buy_xm { 1.0 } else { 0.0 };
+                x[1] = if sell_econ && buy_xm && ante_cur >= 4 { 1.0 } else { 0.0 };
+                x[2] = if buy_xm { dm[3] } else { 0.0 };
+                x[3] = if buy_xm && ante_cur >= 5 && owned_xm_cnt < 2 { 1.0 } else { 0.0 };
+            }
+            _ => {}
         }
     }
 }

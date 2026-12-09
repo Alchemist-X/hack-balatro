@@ -41,6 +41,8 @@ pub struct RewardConfig {
     pub early_loss_scale: f32,
     /// Separate penalty on `RerollShop` (default `0.0` so rich late-game builds can deep-reroll for XMult!).
     pub reroll_penalty: f32,
+    /// Penalty per unspent `$1` (clamped 0..=100) ONLY on loss (`done && !won`); `0.25x` if owning Bull/Bootstraps.
+    pub hoard_death_penalty_scale: f32,
 }
 
 impl Default for RewardConfig {
@@ -58,6 +60,7 @@ impl Default for RewardConfig {
             shop_loop_penalty: -0.002,
             early_loss_scale: 0.0,
             reroll_penalty: 0.0,
+            hoard_death_penalty_scale: 0.0,
         }
     }
 }
@@ -229,6 +232,7 @@ impl EnvSlot {
         encode_candidates(
             &self.engine,
             &self.cands,
+            &self.base_ref,
             self.best_play_det,
             cand_f,
             cand_ids,
@@ -326,6 +330,13 @@ impl EnvSlot {
         } else if done {
             let early_gap = (5 - self.engine.ante()).max(0) as f32;
             rew += rcfg.loss_reward - rcfg.early_loss_scale * early_gap;
+            if rcfg.hoard_death_penalty_scale > 0.0 {
+                let has_cash_scaler = self.engine.has_active_joker_pub("j_bull")
+                    || self.engine.has_active_joker_pub("j_bootstraps");
+                let mult = if has_cash_scaler { 0.25_f32 } else { 1.0_f32 };
+                let unspent = self.engine.money().clamp(0, 100) as f32;
+                rew -= rcfg.hoard_death_penalty_scale * mult * unspent;
+            }
         }
         self.ep_return += rew;
 
@@ -954,6 +965,7 @@ pub unsafe extern "C" fn bvec_set_rewards(
         shop_loop_penalty,
         early_loss_scale: cur.early_loss_scale,
         reroll_penalty: cur.reroll_penalty,
+        hoard_death_penalty_scale: cur.hoard_death_penalty_scale,
     });
 }
 
@@ -968,6 +980,17 @@ pub unsafe extern "C" fn bvec_set_rewards_ex(
         let mut g = env.shared.rcfg.lock().unwrap();
         g.early_loss_scale = early_loss_scale;
         g.reroll_penalty = reroll_penalty;
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_hoard_penalty(
+    ptr: *mut BalatroVecEnv,
+    hoard_death_penalty_scale: f32,
+) {
+    if !ptr.is_null() {
+        let env = &*ptr;
+        env.shared.rcfg.lock().unwrap().hoard_death_penalty_scale = hoard_death_penalty_scale;
     }
 }
 

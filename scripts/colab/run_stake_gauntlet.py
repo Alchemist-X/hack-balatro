@@ -206,9 +206,12 @@ def main() -> None:
     ap.add_argument("--rollout-len", type=int, default=128)
     ap.add_argument("--reward-scale", type=float, default=0.025)
     ap.add_argument("--early-loss-scale", type=float, default=1.25)
-    ap.add_argument("--seed-group-size", type=int, default=4)
-    ap.add_argument("--grpo-coef", type=float, default=0.20)
-    ap.add_argument("--sil-coef", type=float, default=0.008)
+    ap.add_argument("--interest-scale", type=float, default=0.0, help="v3.2: 0.0 eliminates dying-with-$48 cash hoarding bias")
+    ap.add_argument("--hoard-death-penalty", type=float, default=0.04, help="v3.2: penalty per unspent $1 ONLY on loss (0.25x Bull/Bootstraps)")
+    ap.add_argument("--seed-group-size", type=int, default=8, help="v3.2: G=8 same-seed parallel runs (Pass@8=76.6% ReST/RLOO!)")
+    ap.add_argument("--grpo-coef", type=float, default=0.25)
+    ap.add_argument("--sil-coef", type=float, default=0.012)
+    ap.add_argument("--sil-cap", type=int, default=36864)
     ap.add_argument("--replay-frac", type=float, default=0.12)
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
@@ -475,6 +478,8 @@ def main() -> None:
                         "--upgrade-v3",
                         "--reward-scale", f"{args.reward_scale:.6f}",
                         "--early-loss-scale", f"{args.early_loss_scale:.3f}",
+                        "--interest-scale", f"{args.interest_scale:.4f}",
+                        "--hoard-death-penalty", f"{args.hoard_death_penalty:.4f}",
                         "--reroll-penalty", "0.0",
                         "--shop-loop-penalty", "-0.002",
                         "--unused-hand-bonus", "0.015",
@@ -489,7 +494,7 @@ def main() -> None:
                         "--seed-group-size", str(args.seed_group_size),
                         "--grpo-coef", f"{r_grpo:.4f}",
                         "--sil-coef", f"{r_sil:.4f}",
-                        "--sil-cap", "24576",
+                        "--sil-cap", str(args.sil_cap),
                         "--sil-mb", "256",
                         "--scale-start", f"{r_scale_start:.3f}",
                         "--scale-target", f"{r_scale_target:.3f}",

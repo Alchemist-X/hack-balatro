@@ -405,6 +405,8 @@ def main() -> int:
     ap.add_argument("--reroll-penalty", type=float, default=0.0, help="Penalty on RerollShop (0.0 allows deep late rerolls)")
     ap.add_argument("--shop-loop-penalty", type=float, default=-0.002)
     ap.add_argument("--unused-hand-bonus", type=float, default=0.03)
+    ap.add_argument("--interest-scale", type=float, default=0.015, help="Per-$1 interest shaping (0.0 in v3.2 stops hoarding cash into death!)")
+    ap.add_argument("--hoard-death-penalty", type=float, default=0.0, help="Penalty per unspent $1 on loss only (0.25x for Bull/Bootstraps)")
     ap.add_argument("--reward-scale", type=float, default=1.0, help="Multiply all env rewards before GAE (e.g. 0.025 = /40)")
 
     # P1-4: Online continuous blind-scale curriculum + multi-stake replay mixing (TRAINING ONLY!)
@@ -466,9 +468,11 @@ def main() -> int:
         win_reward=args.win_reward,
         loss_reward=args.loss_reward,
         unused_hand_bonus=args.unused_hand_bonus,
+        interest_cashout_scale=args.interest_scale,
         shop_loop_penalty=args.shop_loop_penalty,
         early_loss_scale=args.early_loss_scale,
         reroll_penalty=args.reroll_penalty,
+        hoard_death_penalty_scale=args.hoard_death_penalty,
     )
     env.set_auto_hand_order(bool(args.auto_hand_order))
 
@@ -693,7 +697,8 @@ def main() -> int:
         outs = seed_outcomes.get(sid, [])
         m = len(outs)
         min_need = 1 if args.seed_group_size <= 1 else min(args.seed_group_size, 2)
-        if not force and m < args.seed_group_size:
+        flush_at = min(args.seed_group_size, 4)
+        if not force and m < flush_at:
             return
         eps_list = pending_wins.pop(sid)
         if m <= 0:
