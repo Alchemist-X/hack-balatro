@@ -424,10 +424,12 @@ def main() -> int:
     ap.add_argument("--sil-cap", type=int, default=24576, help="Max winning transitions in ReST ring buffer")
     ap.add_argument("--sil-mb", type=int, default=256, help="SIL batch size per PPO minibatch")
 
-    # v4.0: Per-phase closed-loop entropy targeting, new-column Actor LR multiplier, & keep-optim warmup
+    # v4.0/v4.1: Per-phase closed-loop entropy targeting, auto zero-init column boost, rare-macro exploration, & keep-optim warmup
     ap.add_argument("--phase-ent", action="store_true", help="Independent per-phase entropy controllers for PreBlind/Blind/Shop/Pack")
-    ap.add_argument("--phase-ent-targets", type=str, default="0.14,0.48,0.42,0.38", help="Comma-separated multi-choice target entropy for PreBlind,Blind,Shop,Pack")
-    ap.add_argument("--new-col-lr-mult", type=float, default=1.0, help="Effective Actor step multiplier for v3.2/v4.0 tail columns & hand_sel_bias")
+    ap.add_argument("--phase-ent-targets", type=str, default="0.11,0.46,0.40,0.36", help="Comma-separated multi-choice target entropy for PreBlind,Blind,Shop,Pack")
+    ap.add_argument("--phase-ent-end-scale", type=float, default=1.0, help="v4.1: linearly anneal phase-ent targets from 1.0x to this scale over frac in [0.3, 1.0]")
+    ap.add_argument("--new-col-lr-mult", type=float, default=1.0, help="Effective Actor step multiplier for genuinely near-zero newly expanded tail columns (norm < 1e-3)")
+    ap.add_argument("--rare-macro-eps", type=float, default=0.0, help="v4.1: training-only unbiased off-policy IS exploration floor for Director's Cut ($25+) and RerollBoss (scary boss); 0 in polish/eval")
     ap.add_argument("--keep-optim-warmup", type=int, default=8, help="Linear LR warmup updates (0.2x->1.0x) when --keep-optim is set")
 
     # Eval / checkpointing (strictly disjoint seeds from training!)
@@ -742,17 +744,58 @@ def main() -> int:
     global_step = start_step
     t_start = time.perf_counter()
     last_entropy = 0.0
-    pe_targets = [float(x) for x in args.phase_ent_targets.split(",")]
-    assert len(pe_targets) == 4, "--phase-ent-targets requires 4 comma-separated floats (PreBlind,Blind,Shop,Pack)"
-    phase_ent_coef = [0.008, float(args.ent_start), 0.010, 0.010]
-    pe_lo = [-0.004, -0.008, -0.005, -0.005]
-    pe_hi = [0.028, 0.012, 0.036, 0.036]
+    pe_targets_base = [float(x) for x in args.phase_ent_targets.split(",")]
+    assert len(pe_targets_base) == 4, "--phase-ent-targets requires 4 comma-separated floats (PreBlind,Blind,Shop,Pack)"
+    pe_targets = list(pe_targets_base)
+    # v4.1: proportional gentle startup init avoids keep_optim round-start entropy overshoot (e.g. W5 R7 0.36->0.553)
+    phase_ent_coef = [
+        min(0.004, pe_targets_base[0] * 0.04),
+        float(args.ent_start),
+        min(0.004, pe_targets_base[2] * 0.012),
+        min(0.004, pe_targets_base[3] * 0.012),
+    ]
+    pe_lo = [-0.005, -0.008, -0.006, -0.006]
+    pe_hi = [0.022, 0.012, 0.032, 0.032]
     last_pe = [0.0, 0.0, 0.0, 0.0]
+
+    # v4.1: auto-detect genuinely newly expanded / dormant (norm < 1e-3) tail columns so ALREADY-TRAINED v3.2/v4.0 cols stay at 1.0x LR!
+    new_s_idx: Optional[torch.Tensor] = None
+    new_c_idx: Optional[torch.Tensor] = None
+    boost_hsb = False
+    if float(args.new_col_lr_mult) > 1.0:
+        with torch.no_grad():
+            if model.state_in.weight.shape[1] > 504:
+                sn = model.state_in.weight[:, 504:].float().norm(dim=0)
+                si_nz = torch.nonzero(sn < 1e-3, as_tuple=False).squeeze(-1) + 504
+                if si_nz.numel() > 0:
+                    new_s_idx = si_nz.to(device)
+            if model.cand_in.weight.shape[1] > 96:
+                cn = model.cand_in.weight[:, 96:].float().norm(dim=0)
+                ci_nz = torch.nonzero(cn < 1e-3, as_tuple=False).squeeze(-1) + 96
+                if ci_nz.numel() > 0:
+                    new_c_idx = ci_nz.to(device)
+            if getattr(model, "has_hand_sel_bias", False) and float(model.hand_sel_bias.float().norm().item()) < 1e-3:
+                boost_hsb = True
+        print(
+            f"[new-col-boost] mult={args.new_col_lr_mult:.2f}x "
+            f"state_cols={0 if new_s_idx is None else int(new_s_idx.numel())} "
+            f"cand_cols={0 if new_c_idx is None else int(new_c_idx.numel())} "
+            f"hand_sel_bias={boost_hsb} rare_macro_eps={args.rare_macro_eps:.3f}",
+            flush=True,
+        )
 
     print(f"=== PPO Training: {num_updates} updates (target {args.total_steps:,} steps, cap {args.max_minutes:.0f}m) ===", flush=True)
     try:
         for upd in range(1, num_updates + 1):
-            frac = (upd - 1) / max(1, num_updates)
+            # v4.1: wall-clock-aware cosine progress so LR always anneals cleanly to lr_min even when capped by max_minutes!
+            step_frac = (upd - 1) / max(1, num_updates)
+            elapsed_now_m = (time.perf_counter() - t_start) / 60.0
+            time_frac = (elapsed_now_m / max(1e-3, args.max_minutes)) if args.max_minutes > 0.0 else 0.0
+            frac = min(1.0, max(step_frac, time_frac))
+            if args.phase_ent and args.phase_ent_end_scale != 1.0:
+                pe_prog = max(0.0, (frac - 0.30) / 0.70)
+                pe_sc = 1.0 + (args.phase_ent_end_scale - 1.0) * pe_prog
+                pe_targets = [t * pe_sc for t in pe_targets_base]
             lr_now = args.lr_min + 0.5 * (args.lr - args.lr_min) * (1.0 + math.cos(math.pi * frac))
             if args.keep_optim and args.keep_optim_warmup > 0 and upd <= args.keep_optim_warmup:
                 lr_now *= 0.2 + 0.8 * (upd / float(args.keep_optim_warmup))
@@ -797,8 +840,24 @@ def main() -> int:
                         logits, val = model(sf_t, si_t, cf_t, ci_t, cm_t, hf_t, hm_t)
                     log_probs = F.log_softmax(logits, dim=-1)
                     probs = log_probs.exp()
-                    act = torch.multinomial(probs, 1).squeeze(-1)
-                    lp = log_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1)
+                    beh_probs = probs
+                    if args.rare_macro_eps > 0.0 and cf_t.shape[-1] >= 79:
+                        eps_dc = float(args.rare_macro_eps)
+                        eps_br = min(0.40, eps_dc * 4.0)
+                        valid_m = cm_t > 0
+                        # Director's Cut / Retcon when holding >= $25 (sf[21] = money/50 >= 0.50)
+                        rich_m = (sf_t[:, 21] >= 0.50).unsqueeze(-1)
+                        dc_m = valid_m & rich_m & (cf_t[:, :, 8] > 0.5) & (cf_t[:, :, 72] > 0.5)
+                        # RerollBoss when upcoming boss is scary/danger (v41[0] = cf[:, :, 78] > 0.5)
+                        br_m = valid_m & (cf_t[:, :, 2] > 0.5) & (cf_t[:, :, 78] > 0.5)
+                        if dc_m.any() or br_m.any():
+                            boost = dc_m.to(probs.dtype) * eps_dc + br_m.to(probs.dtype) * eps_br
+                            bsum = boost.sum(dim=-1, keepdim=True).clamp(max=0.45)
+                            has_b = bsum > 0.0
+                            beh_probs = torch.where(has_b, probs * (1.0 - bsum) + boost, probs)
+                            beh_probs = beh_probs / beh_probs.sum(dim=-1, keepdim=True).clamp_min(1e-12)
+                    act = torch.multinomial(beh_probs, 1).squeeze(-1)
+                    lp = torch.log(beh_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12))
 
                     act_np = act.cpu().numpy().astype(np.int32)
                     buf_act[t] = act_np
@@ -1157,7 +1216,7 @@ def main() -> int:
                         if outcome_buf is not None and outcome_buf.size >= 512:
                             osf, osi, ocf, oci, ocm, ohf, ohm, owon, _ = outcome_buf.sample(args.sil_mb, rng, device)
                             with amp_ctx:
-                                o_wl = model.forward_full(osf, osi, ocf, oci, ocm, ohf, ohm)["win_logit"]
+                                o_wl = model.forward_win_logit(osf, osi, ocf, oci, ocm, ohf, ohm)
                             if o_wl is not None:
                                 wb = F.binary_cross_entropy_with_logits(o_wl, owon.float())
                                 critic_loss = critic_loss + args.win_bce_coef * wb
@@ -1222,13 +1281,14 @@ def main() -> int:
                     if sil_buf is not None and args.sil_coef > 0.0 and sil_buf.size >= 512 and not in_critic_warmup:
                         ssf, ssi, scf, sci, scm, shf, shm, sact, _ = sil_buf.sample(args.sil_mb, rng, device)
                         with amp_ctx:
-                            s_logits, _ = model(ssf, ssi, scf, sci, scm, shf, shm)
+                            s_logits = model.forward_logits(ssf, ssi, scf, sci, scm, shf, shm)
                         s_lp = F.log_softmax(s_logits, dim=-1)
                         s_lpa = s_lp.gather(-1, sact.unsqueeze(-1)).squeeze(-1)
                         s_prob = s_lpa.detach().exp()
-                        tr_gate = ((s_prob >= 0.02) & (s_prob <= 0.78)).to(s_lpa.dtype)
+                        # v4.1: lower gate to 0.005 (soft_w >= 0.25) so winning rare-macro DC/RerollBoss trajectories enter SIL smoothly
+                        tr_gate = ((s_prob >= 0.005) & (s_prob <= 0.78)).to(s_lpa.dtype)
                         soft_w = (s_prob / 0.15).clamp(min=0.25, max=1.0).to(s_lpa.dtype)
-                        sl = (tr_gate * soft_w * (-s_lpa)).sum() / float(max(1, sact.numel()))
+                        sl = (tr_gate * soft_w * (-s_lpa).clamp(max=5.5)).sum() / float(max(1, sact.numel()))
                         actor_loss = actor_loss + args.sil_coef * sl
                         sil_val = float(sl.item())
 
@@ -1240,11 +1300,11 @@ def main() -> int:
                     nc_snaps = []
                     if (not in_critic_warmup) and nc_mult > 1.0:
                         with torch.no_grad():
-                            if model.state_in.weight.shape[1] > 508:
-                                nc_snaps.append((model.state_in.weight, 508, model.state_in.weight[:, 508:].detach().clone()))
-                            if model.cand_in.weight.shape[1] > 96:
-                                nc_snaps.append((model.cand_in.weight, 96, model.cand_in.weight[:, 96:].detach().clone()))
-                            if getattr(model, "has_hand_sel_bias", False):
+                            if new_s_idx is not None:
+                                nc_snaps.append((model.state_in.weight, new_s_idx, model.state_in.weight.index_select(1, new_s_idx).detach().clone()))
+                            if new_c_idx is not None:
+                                nc_snaps.append((model.cand_in.weight, new_c_idx, model.cand_in.weight.index_select(1, new_c_idx).detach().clone()))
+                            if boost_hsb:
                                 nc_snaps.append((model.hand_sel_bias, None, model.hand_sel_bias.detach().clone()))
 
                     if ppo_scaler is not None:
@@ -1280,15 +1340,16 @@ def main() -> int:
                     if nc_snaps:
                         with torch.no_grad():
                             alpha_extra = nc_mult - 1.0
-                            for param, c0, snap in nc_snaps:
-                                if c0 is None:
+                            for param, cidx, snap in nc_snaps:
+                                if cidx is None:
                                     delta = param.data - snap
                                     if torch.isfinite(delta).all():
                                         param.data.add_(delta, alpha=alpha_extra)
                                 else:
-                                    delta = param.data[:, c0:] - snap
+                                    cur_cols = param.data.index_select(1, cidx)
+                                    delta = cur_cols - snap
                                     if torch.isfinite(delta).all():
-                                        param.data[:, c0:].add_(delta, alpha=alpha_extra)
+                                        param.data.index_copy_(1, cidx, cur_cols + alpha_extra * delta)
 
                     pg_l += float(policy_loss.item())
                     vf_l += float(value_loss.item())

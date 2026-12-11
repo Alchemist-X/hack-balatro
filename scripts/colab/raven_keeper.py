@@ -34,10 +34,11 @@ STAKE_NAMES = {
 
 REM_ROOT = "/content/hack-balatro/results/rl_runs/stake_gauntlet"
 REPROVISION_CANDIDATES = [
-    ("G4",   False, "balatro-g4-v3",     2400),
-    ("A100", False, "balatro-a100-v3",   2800),
-    ("A100", True,  "balatro-a100hm-v3", 2800),
-    ("L4",   False, "balatro-l4-v3",     1400),
+    ("H100", False, "balatro-h100-v4",   3600),
+    ("G4",   False, "balatro-g4-v4",     2200),
+    ("A100", False, "balatro-a100-v4",   2150),
+    ("A100", True,  "balatro-a100hm-v4", 2150),
+    ("L4",   False, "balatro-l4-v4",     1300),
 ]
 
 
@@ -230,7 +231,7 @@ def reprovision_and_launch(
         "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
         "--interest-scale 0.0 --hoard-death-penalty 0.20 "
         "--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
-        "--phase-ent --new-col-lr-mult 4.0 \\\\\n"
+        "--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 \\\\\n"
         if args.v3
         else ""
     )

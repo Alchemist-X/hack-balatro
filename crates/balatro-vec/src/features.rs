@@ -6,7 +6,7 @@ use balatro_engine::{BossEffect, Engine, Phase, ShopItemKind};
 
 pub const STATE_DIM: usize = 276;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
-pub const CAND_DIM: usize = 78;
+pub const CAND_DIM: usize = 84;
 pub const MAX_HAND_TOKENS: usize = 12;
 pub const HAND_FEAT_DIM: usize = 24;
 
@@ -33,6 +33,7 @@ fn compute_boss_danger(eng: &Engine, base_ref: &[f64; 8]) -> [f32; 8] {
                 | BossEffect::TheEye
                 | BossEffect::TheWater
                 | BossEffect::TheArm
+                | BossEffect::AmberAcorn
         )
     ) {
         1.0_f32
@@ -719,6 +720,25 @@ pub fn encode_candidates(
     let cur_int = interest_for_money(money, cap, no_int, ttm);
     let most_played = eng.most_played_hand_idx();
     let log_best = (best_play_det.max(0.0) + 1.0).ln();
+    let active_boss = eng.active_boss_effect_pub();
+    let upcoming_boss = eng.upcoming_boss_effect_pub();
+    let mouth_unlocked = active_boss == Some(BossEffect::TheMouth) && eng.boss_forced_hand_idx().is_none();
+    let has_trousers = eng.has_active_joker_pub("j_trousers");
+    let has_mr_bones = eng.has_active_joker_pub("j_mr_bones");
+    let hand_slice = eng.available();
+    let nh_tot = hand_slice.len().min(MAX_HAND_TOKENS);
+    let any_no_bs_play = cands.iter().take(MAX_CANDS).any(|cc| {
+        if let MacroAction::Play { mask, .. } = cc.action {
+            !(0..nh_tot).any(|i| {
+                (mask & (1_u16 << i)) != 0
+                    && !hand_slice[i].face_down
+                    && !hand_slice[i].debuffed
+                    && hand_slice[i].seal.as_deref() == Some("Blue")
+            })
+        } else {
+            false
+        }
+    });
 
     for (ci, cand) in cands.iter().enumerate().take(MAX_CANDS) {
         out_mask[ci] = 1;
@@ -1408,6 +1428,86 @@ pub fn encode_candidates(
                     v4[3] = if matches!(tid, "tag_coupon" | "tag_d_six" | "tag_charm" | "tag_ethereal") { 1.0 } else { 0.0 };
                     v4[4] = if tid == "tag_boss" && dm[5] > 0.5 { 1.0 } else { 0.0 };
                     v4[5] = if tid == "tag_double" { 1.0 } else { 0.0 };
+                }
+            }
+            _ => {}
+        }
+        // v4.1 zero-diff candidate tail [78..84]: explicit boss-trap, last-hand discard, Blue/Purple seal safety, Pair vs Two Pair, and Director's Cut / RerollBoss indicators.
+        let v41 = &mut f[78..84];
+        match &cand.action {
+            MacroAction::Play { mask, .. } => {
+                if let Some(pv) = cand.preview {
+                    let non_lethal = pv.det_score < rem_score && pv.expected_score < rem_score;
+                    let bones_saves = has_mr_bones && (eng.score_f64() + pv.det_score) >= eng.required_score_f64() * 0.25;
+                    v41[0] = if eng.plays() == 1 && eng.discards() > 0 && non_lethal && !bones_saves { 1.0 } else { 0.0 };
+                    v41[1] = if mouth_unlocked && pv.det_score < rem_score && pv.hand_idx >= 2 { 1.0 } else { 0.0 };
+                    v41[2] = if mouth_unlocked && (pv.hand_idx as usize == most_played || (pv.hand_idx <= 1 && eng.hand_level_by_idx(pv.hand_idx as usize) >= 2)) { 1.0 } else { 0.0 };
+                    v41[3] = if pv.hand_idx <= 1 { 1.0 } else { 0.0 };
+                    v41[4] = if active_boss == Some(BossEffect::TheEye) && eng.plays() >= 2 && pv.det_score < rem_score && pv.hand_idx as usize == most_played { 1.0 } else { 0.0 };
+                    let plays_bs = (0..nh).any(|i| {
+                        (mask & (1_u16 << i)) != 0
+                            && !hand_avail[i].face_down
+                            && !hand_avail[i].debuffed
+                            && hand_avail[i].seal.as_deref() == Some("Blue")
+                    });
+                    v41[5] = if plays_bs && any_no_bs_play && pv.det_score < rem_score { 1.0 } else { 0.0 };
+                }
+            }
+            MacroAction::Discard { mask } => {
+                let mut bs_t = false;
+                let mut ps_t = false;
+                let mut st_t = false;
+                for (i, c) in hand_avail.iter().enumerate().take(nh) {
+                    if (mask & (1_u16 << i)) == 0 || c.face_down {
+                        continue;
+                    }
+                    if c.seal.as_deref() == Some("Blue") { bs_t = true; }
+                    if c.seal.as_deref() == Some("Purple") { ps_t = true; }
+                    if c.enhancement.as_deref() == Some("m_steel") { st_t = true; }
+                }
+                let need_dig_boss = (active_boss == Some(BossEffect::TheNeedle) || mouth_unlocked || eng.plays() == 1) && best_play_det < rem_score;
+                v41[0] = if need_dig_boss { 1.0 } else { 0.0 };
+                v41[1] = if !bs_t && !st_t { 1.0 } else { 0.0 };
+                v41[2] = if ps_t && free_cons && !bs_t { 1.0 } else { 0.0 };
+            }
+            MacroAction::BuyVoucher { idx } => {
+                if let Some(v) = eng.shop_vouchers().get(*idx) {
+                    let vid = v.voucher_id.as_str();
+                    if matches!(vid, "v_directors_cut" | "v_retcon") {
+                        v41[0] = if money >= 35 || dm[5] > 0.5 { 1.5 } else if money >= 20 { 1.0 } else { 0.25 };
+                    }
+                    let tier_s = matches!(
+                        vid,
+                        "v_directors_cut" | "v_retcon" | "v_telescope" | "v_observatory"
+                            | "v_grabber" | "v_nacho_tong" | "v_wasteful" | "v_recyclomancy"
+                            | "v_paint_brush" | "v_palette" | "v_blank" | "v_antimatter"
+                            | "v_overstock_norm" | "v_overstock_plus" | "v_reroll_surplus" | "v_reroll_glut"
+                    );
+                    v41[1] = if money >= 35 && tier_s { 1.0 } else { 0.0 };
+                    v41[2] = (ante_cur as f32 / 8.0).clamp(0.0, 1.5);
+                }
+            }
+            MacroAction::RerollBoss => {
+                v41[0] = if dm[5] > 0.5 || dm[3] > 0.5 { 1.0 } else { 0.0 };
+                v41[1] = if upcoming_boss == Some(BossEffect::VioletVessel) { 1.0 } else { 0.0 };
+                v41[2] = if matches!(upcoming_boss, Some(BossEffect::AmberAcorn | BossEffect::CrimsonHeart | BossEffect::TheNeedle | BossEffect::TheWall)) { 1.0 } else { 0.0 };
+            }
+            MacroAction::PickPack { choice_idx, .. } => {
+                if let Some(cid) = eng.open_pack().and_then(|pk| pk.choices.get(*choice_idx)).and_then(|ch| ch.consumable_id.as_deref()) {
+                    v41[0] = if matches!(cid, "c_mercury" | "c_pluto") { 1.0 } else { 0.0 };
+                    v41[1] = if cid == "c_uranus" && !has_trousers { 1.0 } else { 0.0 };
+                    v41[2] = if matches!(cid, "c_justice" | "c_chariot" | "c_death" | "c_trance") { 1.0 } else { 0.0 };
+                }
+            }
+            MacroAction::BuyShopCard { slot } => {
+                if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *slot) {
+                    if let ShopItemKind::Consumable(c) = &sc.item {
+                        let cid = c.consumable_id.as_str();
+                        v41[0] = if matches!(cid, "c_mercury" | "c_pluto") { 1.0 } else { 0.0 };
+                        v41[1] = if cid == "c_uranus" && !has_trousers { 1.0 } else { 0.0 };
+                        v41[2] = if matches!(cid, "c_justice" | "c_chariot" | "c_death" | "c_trance") { 1.0 } else { 0.0 };
+                        v41[3] = if matches!(cid, "c_justice" | "c_chariot" | "c_strength" | "c_death") && money >= 15 && free_cons { 1.0 } else { 0.0 };
+                    }
                 }
             }
             _ => {}

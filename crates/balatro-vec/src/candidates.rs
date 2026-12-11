@@ -1919,6 +1919,19 @@ pub fn generate_candidates_ex(
                             let mut off: Vec<usize> = (0..n)
                                 .filter(|&i| hand[i].face_down || hand[i].is_stone() || hand[i].suit.index() != best_s)
                                 .collect();
+                            // v4.1: sort forced card first and push Blue Seal / Steel / Gold hold-gems to the back so flush-dig never dumps them unnecessarily.
+                            off.sort_by_key(|&i| {
+                                if Some(i) == forced_pos {
+                                    -1000
+                                } else if hand[i].face_down {
+                                    -50
+                                } else {
+                                    let c = &hand[i];
+                                    let gem = matches!(c.enhancement.as_deref(), Some("m_steel" | "m_gold"))
+                                        || c.seal.as_deref() == Some("Blue");
+                                    (if gem { 100 } else { 0 }) + c.rank.index() as i32
+                                }
+                            });
                             if let Some(fp) = forced_pos {
                                 if !off.contains(&fp) {
                                     off.insert(0, fp);

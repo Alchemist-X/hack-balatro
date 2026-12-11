@@ -294,94 +294,107 @@ class BalatroActorCritic(nn.Module):
         cand_mask: torch.Tensor,
         hand_f: Optional[torch.Tensor] = None,
         hand_mask: Optional[torch.Tensor] = None,
+        *,
+        need_critic: bool = True,
+        detach_actor: bool = False,
     ) -> Dict[str, Optional[torch.Tensor]]:
-        s_ids = state_ids.long()
-        joker_ids = s_ids[:, :8].clamp(0, self.vocab_size - 1)
-        boss_id = s_ids[:, 8].clamp(0, 31)
-        tag_id = s_ids[:, 9].clamp(0, self.vocab_size - 1)
-        cons0_id = s_ids[:, 10].clamp(0, self.vocab_size - 1)
-        cons1_id = s_ids[:, 11].clamp(0, self.vocab_size - 1)
+        actor_ctx = torch.no_grad() if detach_actor else torch.enable_grad()
+        with actor_ctx:
+            s_ids = state_ids.long()
+            joker_ids = s_ids[:, :8].clamp(0, self.vocab_size - 1)
+            boss_id = s_ids[:, 8].clamp(0, 31)
+            tag_id = s_ids[:, 9].clamp(0, self.vocab_size - 1)
+            cons0_id = s_ids[:, 10].clamp(0, self.vocab_size - 1)
+            cons1_id = s_ids[:, 11].clamp(0, self.vocab_size - 1)
 
-        j_valid = (joker_ids > 0).unsqueeze(-1)  # (B, 8, 1)
-        j_emb = self.item_emb(joker_ids) + self.joker_pos_emb
-        j_h = F.silu(self.joker_proj(j_emb)) * j_valid.to(j_emb.dtype)
-        j_cnt = j_valid.sum(dim=1).clamp(min=1).to(j_h.dtype)
-        j_mean = j_h.sum(dim=1) / j_cnt
-        j_max = j_h.masked_fill(~j_valid, -1e4).max(dim=1).values
-        j_max = torch.where(j_valid.any(dim=1), j_max, torch.zeros_like(j_max))
+            j_valid = (joker_ids > 0).unsqueeze(-1)  # (B, 8, 1)
+            j_emb = self.item_emb(joker_ids) + self.joker_pos_emb
+            j_h = F.silu(self.joker_proj(j_emb)) * j_valid.to(j_emb.dtype)
+            j_cnt = j_valid.sum(dim=1).clamp(min=1).to(j_h.dtype)
+            j_mean = j_h.sum(dim=1) / j_cnt
+            j_max = j_h.masked_fill(~j_valid, -1e4).max(dim=1).values
+            j_max = torch.where(j_valid.any(dim=1), j_max, torch.zeros_like(j_max))
 
-        boss_e = self.boss_emb(boss_id)
-        tag_e = self.item_emb(tag_id)
-        c0_e = self.item_emb(cons0_id)
-        c1_e = self.item_emb(cons1_id)
+            boss_e = self.boss_emb(boss_id)
+            tag_e = self.item_emb(tag_id)
+            c0_e = self.item_emb(cons0_id)
+            c1_e = self.item_emb(cons1_id)
 
-        s_parts = [
-            self.state_in_norm(state_f[:, : self.base_state_dim]),
-            j_mean,
-            j_max,
-            boss_e,
-            tag_e,
-            c0_e,
-            c1_e,
-        ]
-        if self.state_dim > self.base_state_dim:
-            s_parts.append(state_f[:, self.base_state_dim : self.state_dim])
-        s_cat = torch.cat(s_parts, dim=-1)
-        s_emb = self.state_blocks(F.silu(self.state_in(s_cat)))  # (B, D)
+            s_parts = [
+                self.state_in_norm(state_f[:, : self.base_state_dim]),
+                j_mean,
+                j_max,
+                boss_e,
+                tag_e,
+                c0_e,
+                c1_e,
+            ]
+            if self.state_dim > self.base_state_dim:
+                s_parts.append(state_f[:, self.base_state_dim : self.state_dim])
+            s_cat = torch.cat(s_parts, dim=-1)
+            s_emb = self.state_blocks(F.silu(self.state_in(s_cat)))  # (B, D)
 
-        mask = cand_mask.bool()
-        safe_mask = mask.clone()
-        empty_rows = ~safe_mask.any(dim=-1)
-        if empty_rows.any():
-            safe_mask[empty_rows, 0] = True
+            mask = cand_mask.bool()
+            safe_mask = mask.clone()
+            empty_rows = ~safe_mask.any(dim=-1)
+            if empty_rows.any():
+                safe_mask[empty_rows, 0] = True
 
-        c_ids = cand_ids.long().clamp(0, self.vocab_size - 1)
-        c_parts = [cand_f[:, :, : self.base_cand_dim], self.item_emb(c_ids)]
-        if self.cand_dim > self.base_cand_dim:
-            c_parts.append(cand_f[:, :, self.base_cand_dim : self.cand_dim])
-        c_emb = self.cand_in(torch.cat(c_parts, dim=-1))
-        gamma, beta = self.state_to_cand(s_emb).chunk(2, dim=-1)
-        c_h = F.silu(c_emb * (1.0 + torch.tanh(gamma).unsqueeze(1)) + beta.unsqueeze(1))
-        c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
+            c_ids = cand_ids.long().clamp(0, self.vocab_size - 1)
+            c_parts = [cand_f[:, :, : self.base_cand_dim], self.item_emb(c_ids)]
+            if self.cand_dim > self.base_cand_dim:
+                c_parts.append(cand_f[:, :, self.base_cand_dim : self.cand_dim])
+            c_emb = self.cand_in(torch.cat(c_parts, dim=-1))
+            gamma, beta = self.state_to_cand(s_emb).chunk(2, dim=-1)
+            c_h = F.silu(c_emb * (1.0 + torch.tanh(gamma).unsqueeze(1)) + beta.unsqueeze(1))
+            c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
 
-        if self.use_joker_cross_attn:
-            j_rt = state_f[:, 56:104].view(-1, 8, 6)
-            jt_parts = [j_emb, j_rt]
-            if self.has_joker_stickers:
-                jt_parts.append(state_f[:, 228:252].view(-1, 8, 3))
-            j_tok = F.silu(self.joker_tok_proj(torch.cat(jt_parts, dim=-1)))
-            j_vmask = j_valid.squeeze(-1)
-            if self.use_joker_self_attn:
-                j_tok = self.joker_self_attn(j_tok, j_vmask)
-            c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_vmask)
+            if self.use_joker_cross_attn:
+                j_rt = state_f[:, 56:104].view(-1, 8, 6)
+                jt_parts = [j_emb, j_rt]
+                if self.has_joker_stickers:
+                    jt_parts.append(state_f[:, 228:252].view(-1, 8, 3))
+                j_tok = F.silu(self.joker_tok_proj(torch.cat(jt_parts, dim=-1)))
+                j_vmask = j_valid.squeeze(-1)
+                if self.use_joker_self_attn:
+                    j_tok = self.joker_self_attn(j_tok, j_vmask)
+                c_h = self.joker_cross_attn(c_h, safe_mask, j_tok, j_vmask)
 
-        if self.use_hand_attn and hand_f is not None and hand_mask is not None:
-            hm_bool = hand_mask.bool()
-            h_tok = F.silu(self.hand_tok_proj(hand_f)) * hm_bool.unsqueeze(-1).to(c_h.dtype)
-            h_bias = None
-            if self.has_hand_sel_bias:
-                sel = cand_f[:, :, 60:72]  # (B, K, 12)
-                m_len = h_tok.shape[1]
-                if sel.shape[-1] == m_len:
-                    s_pos = sel.clamp(min=0.0).unsqueeze(1)  # (B, 1, K, M)
-                    s_neg = (-sel).clamp(min=0.0).unsqueeze(1)
-                    b_pos = self.hand_sel_bias[:, 0].view(1, self.num_heads, 1, 1)
-                    b_neg = self.hand_sel_bias[:, 1].view(1, self.num_heads, 1, 1)
-                    h_bias = s_pos * b_pos + s_neg * b_neg
-            c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool, attn_bias=h_bias)
+            if self.use_hand_attn and hand_f is not None and hand_mask is not None:
+                hm_bool = hand_mask.bool()
+                h_tok = F.silu(self.hand_tok_proj(hand_f)) * hm_bool.unsqueeze(-1).to(c_h.dtype)
+                h_bias = None
+                if self.has_hand_sel_bias:
+                    sel = cand_f[:, :, 60:72]  # (B, K, 12)
+                    m_len = h_tok.shape[1]
+                    if sel.shape[-1] == m_len:
+                        s_pos = sel.clamp(min=0.0).unsqueeze(1)  # (B, 1, K, M)
+                        s_neg = (-sel).clamp(min=0.0).unsqueeze(1)
+                        b_pos = self.hand_sel_bias[:, 0].view(1, self.num_heads, 1, 1)
+                        b_neg = self.hand_sel_bias[:, 1].view(1, self.num_heads, 1, 1)
+                        h_bias = s_pos * b_pos + s_neg * b_neg
+                c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool, attn_bias=h_bias)
 
-        for layer in self.attn_layers:
-            c_h = layer(c_h, safe_mask)
+            for layer in self.attn_layers:
+                c_h = layer(c_h, safe_mask)
 
-        c_norm = self.policy_norm(c_h)
-        s_exp = s_emb.unsqueeze(1).expand_as(c_norm)
-        logits = self.policy_head(torch.cat([c_norm, s_exp, c_norm * s_exp], dim=-1)).squeeze(-1)
-        logits = logits.float().masked_fill(~safe_mask, -1e9)
+            c_norm = self.policy_norm(c_h)
+            if not detach_actor:
+                s_exp = s_emb.unsqueeze(1).expand_as(c_norm)
+                logits: Optional[torch.Tensor] = self.policy_head(
+                    torch.cat([c_norm, s_exp, c_norm * s_exp], dim=-1)
+                ).squeeze(-1)
+                logits = logits.float().masked_fill(~safe_mask, -1e9)
+            else:
+                logits = None
 
-        c_cnt = safe_mask.sum(dim=1, keepdim=True).clamp(min=1).to(c_norm.dtype)
-        c_mean = (c_norm * safe_mask.unsqueeze(-1).to(c_norm.dtype)).sum(dim=1) / c_cnt
-        c_max = c_norm.masked_fill(~safe_mask.unsqueeze(-1), -1e4).max(dim=1).values
-        actor_pooled = torch.cat([s_emb, c_mean, c_max], dim=-1)
+            if not need_critic:
+                return {"logits": logits, "value": None, "win_logit": None, "aux_out": None}
+
+            c_cnt = safe_mask.sum(dim=1, keepdim=True).clamp(min=1).to(c_norm.dtype)
+            c_mean = (c_norm * safe_mask.unsqueeze(-1).to(c_norm.dtype)).sum(dim=1) / c_cnt
+            c_max = c_norm.masked_fill(~safe_mask.unsqueeze(-1), -1e4).max(dim=1).values
+            actor_pooled = torch.cat([s_emb, c_mean, c_max], dim=-1)
 
         if self.decouple_value:
             # Strict gradient firewall: detached Actor embeddings feed Critic's own dedicated trunk!
@@ -419,13 +432,45 @@ class BalatroActorCritic(nn.Module):
 
         value = self.value_head(v_feat).squeeze(-1).float()
         win_logit = self.win_prob_head(v_feat).squeeze(-1).float() if self.use_dual_critic else None
-        aux_out = self.aux_head(actor_pooled).float() if self.use_aux_heads else None
+        aux_out = (self.aux_head(actor_pooled).float() if (self.use_aux_heads and not detach_actor) else None)
         return {
             "logits": logits,
             "value": value,
             "win_logit": win_logit,
             "aux_out": aux_out,
         }
+
+    def forward_logits(
+        self,
+        state_f: torch.Tensor,
+        state_ids: torch.Tensor,
+        cand_f: torch.Tensor,
+        cand_ids: torch.Tensor,
+        cand_mask: torch.Tensor,
+        hand_f: Optional[torch.Tensor] = None,
+        hand_mask: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        out = self.forward_full(
+            state_f, state_ids, cand_f, cand_ids, cand_mask, hand_f, hand_mask, need_critic=False
+        )
+        assert out["logits"] is not None
+        return out["logits"]
+
+    def forward_win_logit(
+        self,
+        state_f: torch.Tensor,
+        state_ids: torch.Tensor,
+        cand_f: torch.Tensor,
+        cand_ids: torch.Tensor,
+        cand_mask: torch.Tensor,
+        hand_f: Optional[torch.Tensor] = None,
+        hand_mask: Optional[torch.Tensor] = None,
+    ) -> Optional[torch.Tensor]:
+        out = self.forward_full(
+            state_f, state_ids, cand_f, cand_ids, cand_mask, hand_f, hand_mask,
+            need_critic=True, detach_actor=self.decouple_value,
+        )
+        return out["win_logit"]
 
     def forward(
         self,

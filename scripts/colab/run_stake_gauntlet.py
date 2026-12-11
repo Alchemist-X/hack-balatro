@@ -225,7 +225,8 @@ def main() -> None:
     ap.add_argument("--replay-frac", type=float, default=0.08)
     ap.add_argument("--phase-ent", action="store_true", default=True, help="v4.0: independent per-phase entropy targeting (PreBlind/Blind/Shop/Pack)")
     ap.add_argument("--no-phase-ent", dest="phase_ent", action="store_false")
-    ap.add_argument("--new-col-lr-mult", type=float, default=4.0, help="v4.0: effective Actor LR multiplier on v3.2/v4.0 appended tail columns")
+    ap.add_argument("--new-col-lr-mult", type=float, default=4.0, help="v4.1: effective Actor LR multiplier on genuinely new near-zero tail columns")
+    ap.add_argument("--rare-macro-eps", type=float, default=0.08, help="v4.1: training-only unbiased IS exploration floor for Director's Cut & RerollBoss in explore/adapt (0 in polish/eval)")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
     ap.add_argument("--minibatch-size", type=int, default=2048)
@@ -265,6 +266,7 @@ def main() -> None:
     print(f"=== STAKE GAUNTLET START device={device} dims=({env_sd},{env_cd}) target={args.target_wr:.2%} budget={args.total_minutes:.0f}m ===", flush=True)
 
     cur_ckpt = expand_ckpt_if_needed(args.init_ckpt, out_dir / "init_expanded.pt", env_sd, env_cd)
+    expanded_this_run = cur_ckpt != args.init_ckpt
     if args.v3:
         ck0 = torch.load(cur_ckpt, map_location="cpu", weights_only=False)
         ocfg = ck0.get("model_cfg", {})
@@ -396,24 +398,34 @@ def main() -> None:
                 # In v3, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
                 # so the Critic never gets re-shocked on mode transitions!
                 win_base = args.win_reward_s3 if args.v3 else (25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0)))
-                trigger_polish = (gap <= 0.06) or (no_improve_streak >= 3 and last_mode != "polish" and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05))
+                trigger_polish = (
+                    gap <= 0.075 and (rnd >= 2 or not expanded_this_run)
+                ) or (
+                    no_improve_streak >= 2
+                    and last_mode != "polish"
+                    and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05)
+                )
                 if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = ("3.0e-5", "4.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
-                    ent_s, ent_e, ent_cap = ("0.0008", "0.0001", "0.38") if args.v3 else ("0.0014", "0.00015", "0.34")
-                    pe_targets = "0.06,0.34,0.24,0.22"
-                    nc_mult = max(1.0, args.new_col_lr_mult * 0.375)
+                    lr, lr_min = ("3.0e-5", "3.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
+                    ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.34") if args.v3 else ("0.0014", "0.00015", "0.34")
+                    pe_targets = "0.035,0.32,0.22,0.20"
+                    pe_end_scale = 0.70
+                    r_rare_eps = 0.0
+                    nc_mult = 1.0
                     clip = "0.13" if args.v3 else "0.14"
                     gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
                     win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
                     resume_src = best_val_ckpt
                     resume_src_tag = "best_val"
-                elif gap <= 0.10:
+                elif gap <= 0.11:
                     mode_tag = "adapt"
-                    lr, lr_min = ("5.5e-5", "1.2e-5") if args.v3 else ("8.0e-5", "1.8e-5")
-                    ent_s, ent_e, ent_cap = ("0.0020", "0.0005", "0.48") if args.v3 else ("0.0038", "0.0010", "0.52")
-                    pe_targets = "0.11,0.44,0.36,0.32"
-                    nc_mult = max(1.0, args.new_col_lr_mult * 0.625)
+                    lr, lr_min = ("5.5e-5", "1.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
+                    ent_s, ent_e, ent_cap = ("0.0018", "0.0004", "0.46") if args.v3 else ("0.0038", "0.0010", "0.52")
+                    pe_targets = "0.075,0.42,0.34,0.30"
+                    pe_end_scale = 0.90
+                    r_rare_eps = float(args.rare_macro_eps)
+                    nc_mult = args.new_col_lr_mult if (rnd == 1 and expanded_this_run) else max(1.0, args.new_col_lr_mult * 0.625)
                     clip = "0.15" if args.v3 else "0.16"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
                     win_r = f"{win_base:.1f}"
@@ -421,9 +433,11 @@ def main() -> None:
                     resume_src_tag = "train_cur"
                 else:
                     mode_tag = "explore"
-                    lr, lr_min = ("7.0e-5", "1.8e-5") if args.v3 else ("1.1e-4", "2.5e-5")
-                    ent_s, ent_e, ent_cap = ("0.0028", "0.0008", "0.56") if args.v3 else ("0.0058", "0.0018", "0.64")
-                    pe_targets = "0.14,0.48,0.42,0.38"
+                    lr, lr_min = ("7.0e-5", "1.5e-5") if args.v3 else ("1.1e-4", "2.5e-5")
+                    ent_s, ent_e, ent_cap = ("0.0025", "0.0007", "0.54") if args.v3 else ("0.0058", "0.0018", "0.64")
+                    pe_targets = "0.11,0.46,0.40,0.36"
+                    pe_end_scale = 1.0
+                    r_rare_eps = float(args.rare_macro_eps)
                     nc_mult = args.new_col_lr_mult
                     clip = "0.16" if args.v3 else "0.18"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
@@ -522,9 +536,14 @@ def main() -> None:
                         "--scale-min-eps", "128",
                         "--replay-frac", f"{r_rep:.3f}",
                         "--new-col-lr-mult", f"{nc_mult:.2f}",
+                        "--rare-macro-eps", f"{r_rare_eps:.4f}",
                     ])
                     if args.phase_ent:
-                        cmd.extend(["--phase-ent", "--phase-ent-targets", pe_targets])
+                        cmd.extend([
+                            "--phase-ent",
+                            "--phase-ent-targets", pe_targets,
+                            "--phase-ent-end-scale", f"{pe_end_scale:.3f}",
+                        ])
                     if keep_opt:
                         cmd.append("--keep-optim")
                 t_r = time.perf_counter()
@@ -600,7 +619,7 @@ def main() -> None:
                 late_drift = (
                     ev_best is not None
                     and ev_latest is not None
-                    and float(ev_best["win_rate"]) - float(ev_latest["win_rate"]) > 0.03
+                    and float(ev_best["win_rate"]) - float(ev_latest["win_rate"]) > 0.018
                 )
                 if (
                     ev_latest is not None
