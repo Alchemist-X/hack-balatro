@@ -758,7 +758,7 @@ def main() -> int:
     pe_hi = [0.022, 0.012, 0.032, 0.032]
     last_pe = [0.0, 0.0, 0.0, 0.0]
 
-    # v4.1: auto-detect genuinely newly expanded / dormant (norm < 1e-3) tail columns so ALREADY-TRAINED v3.2/v4.0 cols stay at 1.0x LR!
+    # v4.2: auto-detect newly expanded OR immature (norm < 0.20) tail columns so v4.1 cols (currently ~0.05) & dormant Stake 4+ sticker cols (0.0) get boosted while matured v3.2/v4.0 cols (>= 0.29) stay at 1.0x LR!
     new_s_idx: Optional[torch.Tensor] = None
     new_c_idx: Optional[torch.Tensor] = None
     boost_hsb = False
@@ -766,15 +766,15 @@ def main() -> int:
         with torch.no_grad():
             if model.state_in.weight.shape[1] > 504:
                 sn = model.state_in.weight[:, 504:].float().norm(dim=0)
-                si_nz = torch.nonzero(sn < 1e-3, as_tuple=False).squeeze(-1) + 504
+                si_nz = torch.nonzero(sn < 0.20, as_tuple=False).squeeze(-1) + 504
                 if si_nz.numel() > 0:
                     new_s_idx = si_nz.to(device)
             if model.cand_in.weight.shape[1] > 96:
                 cn = model.cand_in.weight[:, 96:].float().norm(dim=0)
-                ci_nz = torch.nonzero(cn < 1e-3, as_tuple=False).squeeze(-1) + 96
+                ci_nz = torch.nonzero(cn < 0.20, as_tuple=False).squeeze(-1) + 96
                 if ci_nz.numel() > 0:
                     new_c_idx = ci_nz.to(device)
-            if getattr(model, "has_hand_sel_bias", False) and float(model.hand_sel_bias.float().norm().item()) < 1e-3:
+            if getattr(model, "has_hand_sel_bias", False) and float(model.hand_sel_bias.float().norm().item()) < 0.05:
                 boost_hsb = True
         print(
             f"[new-col-boost] mult={args.new_col_lr_mult:.2f}x "

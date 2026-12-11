@@ -354,6 +354,11 @@ def sync_all(
 
     rc_s, out_s, err_s = run(["colab", "--auth=adc", "status", "-s", session], timeout=35)
     lines_s = clean_lines(out_s)
+    if "unauthorized" in (err_s + "\n" + out_s).lower():
+        state["auth_err_streak"] = int(state.get("auth_err_streak", 0)) + 1
+        log(f"AUTH ERROR (streak={state['auth_err_streak']}): Colab returned Unauthorized (refresh ADC with colaboratory scope!): {err_s[-160:]}")
+        return False, False, False
+    state["auth_err_streak"] = 0
     if rc_s != 0 or any("not found" in ln.lower() for ln in lines_s):
         _, ls_out, _ = run(["colab", "--auth=adc", "sessions"], timeout=30)
         log(f"STATUS LOST rc={rc_s} lines={lines_s} sessions={' | '.join(clean_lines(ls_out))} err={err_s[-120:]}")
@@ -624,6 +629,20 @@ def main() -> None:
             break
 
         if not alive:
+            auth_streak = int(state.get("auth_err_streak", 0))
+            if auth_streak > 0:
+                if auth_streak >= 3:
+                    log("Stopping keeper after 3 consecutive Unauthorized errors (do NOT reprovision; re-auth ADC with colaboratory scope and restart!).")
+                    state["status"] = "stopped_auth_error"
+                    state["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                    state_path.write_text(json.dumps(state, indent=2))
+                    ensure_shared_perms(work_dir)
+                    break
+                log(f"Auth error streak {auth_streak}/3; waiting 600s before re-checking (skipping reprovision)...")
+                state_path.write_text(json.dumps(state, indent=2))
+                ensure_shared_perms(work_dir)
+                time.sleep(600)
+                continue
             cu_exhausted = (
                 args.max_cu_spend > 0
                 and float(state.get("cu_spent", 0.0)) >= max(0.0, args.max_cu_spend - 0.5)

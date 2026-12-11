@@ -61,6 +61,51 @@ def save_weights_only_copy(src: Path, dst: Path) -> None:
     os.replace(tmp, dst)
 
 
+def has_immature_tail_cols(ckpt_path: Path, thresh: float = 0.20) -> bool:
+    """Return True if cand_in[:, 96:] has immature columns (norm < thresh) needing warm-adapt."""
+    try:
+        ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        cw = ck["model"].get("cand_in.weight")
+        if cw is not None and cw.shape[1] > 96:
+            return bool((cw[:, 96:].float().norm(dim=0) < thresh).any().item())
+    except Exception:
+        pass
+    return False
+
+
+def build_weight_soup(ckpt_a: Path, ckpt_b: Path, dst: Path, alpha: float = 0.5) -> bool:
+    """Average two same-architecture checkpoints (alpha * A + (1-alpha) * B) for variance-reduced polish soup."""
+    try:
+        ca = torch.load(ckpt_a, map_location="cpu", weights_only=False)
+        cb = torch.load(ckpt_b, map_location="cpu", weights_only=False)
+        if ca.get("model_cfg") != cb.get("model_cfg"):
+            return False
+        sa, sb = ca["model"], cb["model"]
+        out_sd = {}
+        with torch.no_grad():
+            for k, va in sa.items():
+                vb = sb.get(k)
+                if vb is None or va.shape != vb.shape:
+                    return False
+                if va.is_floating_point():
+                    out_sd[k] = (alpha * va.float() + (1.0 - alpha) * vb.float()).to(va.dtype)
+                else:
+                    out_sd[k] = va.clone()
+        tmp = dst.with_suffix(dst.suffix + ".tmp")
+        torch.save(
+            {
+                "model": out_sd,
+                "model_cfg": ca["model_cfg"],
+                "meta": {**ca.get("meta", {}), "soup_alpha": alpha, "soup_a": ckpt_a.name, "soup_b": ckpt_b.name},
+            },
+            tmp,
+        )
+        os.replace(tmp, dst)
+        return True
+    except Exception:
+        return False
+
+
 def atomic_copy(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
@@ -377,7 +422,9 @@ def main() -> None:
 
             rnd = 0
             no_improve_streak = 0
+            polish_streak = 0
             last_mode = ""
+            need_warm_adapt = expanded_this_run or has_immature_tail_cols(cur_ckpt, thresh=0.20)
             # P1-4 continuous blind-scale curriculum state (only active when zero-shot WR is low!)
             vanilla_scale = 3.0 if stake >= 6 else (2.0 if stake >= 3 else 1.0)
             if args.v3 and stake >= 6 and best_val_wr < 0.25:
@@ -395,37 +442,79 @@ def main() -> None:
                 r_dir.mkdir(parents=True, exist_ok=True)
 
                 gap = args.target_wr - best_val_wr
-                # In v3, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
+                # In v3/v4, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
                 # so the Critic never gets re-shocked on mode transitions!
                 win_base = args.win_reward_s3 if args.v3 else (25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0)))
-                trigger_polish = (
-                    gap <= 0.075 and (rnd >= 2 or not expanded_this_run)
-                ) or (
-                    no_improve_streak >= 2
-                    and last_mode != "polish"
-                    and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05)
+                # v4.2: run 1 gentle warm_adapt round when immature tail columns exist (norm < 0.20),
+                # then hand off DIRECTLY from warm_adapt's train_cur into progressive multi-stage polish (no re-heating!).
+                run_warm_adapt = bool(args.v3 and rnd == 1 and need_warm_adapt and gap <= 0.11)
+                # After 3 consecutive non-improving polish rounds, do 1 adapt bounce to escape local basin
+                polish_stuck = (polish_streak >= 3 and no_improve_streak >= 3)
+                trigger_polish = (not run_warm_adapt) and (not polish_stuck) and (
+                    (gap <= 0.075)
+                    or (
+                        no_improve_streak >= 2
+                        and last_mode != "polish"
+                        and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05)
+                    )
                 )
                 if trigger_polish:
                     mode_tag = "polish"
-                    lr, lr_min = ("3.0e-5", "3.0e-6") if args.v3 else ("4.5e-5", "4.0e-6")
-                    ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.34") if args.v3 else ("0.0014", "0.00015", "0.34")
-                    pe_targets = "0.035,0.32,0.22,0.20"
-                    pe_end_scale = 0.70
+                    # Progressive cooling across consecutive polish rounds (eliminates 10x LR & +35% entropy re-heat shock!)
+                    if not args.v3:
+                        lr, lr_min = ("4.5e-5", "4.0e-6")
+                        ent_s, ent_e, ent_cap = ("0.0014", "0.00015", "0.34")
+                        pe_targets = "0.035,0.32,0.22,0.20"
+                        pe_end_scale = 0.72
+                    elif polish_streak == 0:
+                        lr, lr_min = ("2.6e-5", "3.0e-6")
+                        ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.32")
+                        pe_targets = "0.035,0.30,0.21,0.19"
+                        pe_end_scale = 0.72
+                    elif polish_streak == 1:
+                        lr, lr_min = ("1.6e-5", "2.0e-6")
+                        ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.26")
+                        pe_targets = "0.026,0.23,0.16,0.145"
+                        pe_end_scale = 0.80
+                    else:
+                        lr, lr_min = ("1.0e-5", "1.5e-6")
+                        ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.22")
+                        pe_targets = "0.022,0.19,0.135,0.125"
+                        pe_end_scale = 0.85
                     r_rare_eps = 0.0
-                    nc_mult = 1.0
-                    clip = "0.13" if args.v3 else "0.14"
+                    # If tail cols are still immature (e.g., direct polish), allow gentle 2.5x boost ONLY on immature (<0.20) cols
+                    nc_mult = 2.5 if (args.v3 and has_immature_tail_cols(train_ckpt if last_mode == "warm_adapt" else best_val_ckpt, 0.20)) else 1.0
+                    clip = "0.12" if (args.v3 and polish_streak >= 1) else ("0.13" if args.v3 else "0.14")
                     gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
                     win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
-                    resume_src = best_val_ckpt
-                    resume_src_tag = "best_val"
-                elif gap <= 0.11:
+                    # CRITICAL v4.2 fix: if coming right out of warm_adapt, carry forward its trained v4.1 tail cols instead of reverting to 0-init best_val!
+                    if last_mode == "warm_adapt" and train_ckpt.exists():
+                        resume_src = train_ckpt
+                        resume_src_tag = "train_cur"
+                    else:
+                        resume_src = best_val_ckpt
+                        resume_src_tag = "best_val"
+                elif run_warm_adapt:
+                    mode_tag = "warm_adapt"
+                    lr, lr_min = ("3.5e-5", "8.0e-6")
+                    ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.40")
+                    pe_targets = "0.060,0.36,0.28,0.25"
+                    pe_end_scale = 0.85
+                    r_rare_eps = min(0.06, float(args.rare_macro_eps))
+                    nc_mult = args.new_col_lr_mult
+                    clip = "0.14"
+                    gamma = "0.999"
+                    win_r = f"{win_base:.1f}"
+                    resume_src = train_ckpt
+                    resume_src_tag = "train_cur"
+                elif gap <= 0.11 or polish_stuck:
                     mode_tag = "adapt"
                     lr, lr_min = ("5.5e-5", "1.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
                     ent_s, ent_e, ent_cap = ("0.0018", "0.0004", "0.46") if args.v3 else ("0.0038", "0.0010", "0.52")
                     pe_targets = "0.075,0.42,0.34,0.30"
                     pe_end_scale = 0.90
                     r_rare_eps = float(args.rare_macro_eps)
-                    nc_mult = args.new_col_lr_mult if (rnd == 1 and expanded_this_run) else max(1.0, args.new_col_lr_mult * 0.625)
+                    nc_mult = args.new_col_lr_mult if (rnd == 1 and need_warm_adapt) else max(1.0, args.new_col_lr_mult * 0.625)
                     clip = "0.15" if args.v3 else "0.16"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
                     win_r = f"{win_base:.1f}"
@@ -596,6 +685,29 @@ def main() -> None:
                     f"ante={ev_r['mean_ante']:.2f}",
                     flush=True,
                 )
+                # v4.2: try 50/50 Checkpoint Soup (prev best_val + this round's best cand_ck) in polish to harvest free variance reduction!
+                soup_ev = None
+                soup_ck = r_dir / "soup.pt"
+                if (
+                    mode_tag == "polish"
+                    and best_val_ckpt.exists()
+                    and cand_ck.exists()
+                    and rem_minutes() >= 3.0
+                    and float(ev_r["win_rate"]) >= best_val_wr - 0.035
+                    and build_weight_soup(best_val_ckpt, cand_ck, soup_ck, alpha=0.5)
+                ):
+                    soup_ev = eval_ckpt(soup_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
+                    print(
+                        f"  >>> [SOUP 50/50] val-{args.val_seeds}: wr={soup_ev['win_rate']:.4f} "
+                        f"({soup_ev['wins']}/{args.val_seeds}, CI={soup_ev['ci95']}) ante={soup_ev['mean_ante']:.2f} "
+                        f"(vs prev_best={best_val_wr:.4f}, round={ev_r['win_rate']:.4f})",
+                        flush=True,
+                    )
+                    if (soup_ev["win_rate"], soup_ev["mean_ante"]) > (ev_r["win_rate"], ev_r["mean_ante"]):
+                        ev_r = soup_ev
+                        cand_ck = soup_ck
+                        picked = f"soup({picked})"
+
                 improved = float(ev_r["win_rate"]) > best_val_wr or (
                     float(ev_r["win_rate"]) == best_val_wr
                     and float(ev_r["mean_ante"]) > float(s_rec.get("best_val_ante", -1.0))
@@ -615,7 +727,7 @@ def main() -> None:
                 else:
                     no_improve_streak += 1
 
-                # Continuation cursor: keep latest.pt unless genuine >rollback_tol collapse, late-round drift >3%, or failed polish
+                # Continuation cursor: keep latest.pt unless genuine >rollback_tol collapse, late-round drift >1.8%, or failed polish
                 late_drift = (
                     ev_best is not None
                     and ev_latest is not None
@@ -630,10 +742,17 @@ def main() -> None:
                 ):
                     atomic_copy(latest_ck, train_ckpt)
                     continued_from = "latest"
+                elif mode_tag == "warm_adapt" and cand_ck.exists() and float(ev_r["win_rate"]) >= best_val_wr - args.rollback_tol:
+                    atomic_copy(cand_ck, train_ckpt)
+                    continued_from = f"warm_adapt_{picked}"
                 else:
                     atomic_copy(best_val_ckpt, train_ckpt)
                     continued_from = "rollback_best"
-                print(f"  >>> Next-round continuation cursor: {continued_from} (no_improve_streak={no_improve_streak})", flush=True)
+                print(f"  >>> Next-round continuation cursor: {continued_from} (no_improve_streak={no_improve_streak}, polish_streak={polish_streak})", flush=True)
+                if mode_tag == "polish":
+                    polish_streak += 1
+                else:
+                    polish_streak = 0
                 last_mode = mode_tag
 
                 # Carry forward continuous blind-scale curriculum progress across rounds
