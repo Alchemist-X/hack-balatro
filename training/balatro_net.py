@@ -51,8 +51,8 @@ class CandSelfAttentionBlock(nn.Module):
         # x: (B, K, D), mask: (B, K) bool (True = valid)
         b, k, d = x.shape
         has_any = mask.any(dim=-1, keepdim=True)  # (B, 1)
-        safe_mask = mask.clone()
-        safe_mask[:, 0] = safe_mask[:, 0] | (~has_any.squeeze(-1))
+        col0 = torch.arange(k, device=x.device).unsqueeze(0) == 0
+        safe_mask = mask | ((~has_any) & col0)
 
         h = self.norm1(x)
         qkv = self.qkv(h).view(b, k, 3, self.num_heads, self.head_dim)
@@ -61,11 +61,9 @@ class CandSelfAttentionBlock(nn.Module):
         kk = kk.transpose(1, 2)
         v = v.transpose(1, 2)
 
-        scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
         key_valid = safe_mask.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, K)
-        scores = scores.masked_fill(~key_valid, -1e4)
-        attn = F.softmax(scores, dim=-1) * key_valid.to(scores.dtype)
-        ctx = torch.matmul(attn, v).transpose(1, 2).contiguous().view(b, k, d)
+        ctx = F.scaled_dot_product_attention(q, kk, v, attn_mask=key_valid)
+        ctx = ctx.transpose(1, 2).contiguous().view(b, k, d)
         gate = has_any.unsqueeze(-1).to(x.dtype)
         x = x + self.proj(ctx) * gate
         x = x + self.ff2(F.silu(self.ff1(self.norm2(x)))) * gate
@@ -102,8 +100,8 @@ class CandJokerCrossAttentionBlock(nn.Module):
         b, k, d = cand_x.shape
         m = ctx_kv.shape[1]
         has_any = ctx_valid.any(dim=-1, keepdim=True)  # (B, 1)
-        safe_valid = ctx_valid.clone()
-        safe_valid[:, 0] = safe_valid[:, 0] | (~has_any.squeeze(-1))
+        col0 = torch.arange(m, device=cand_x.device).unsqueeze(0) == 0
+        safe_valid = ctx_valid | ((~has_any) & col0)
 
         q = self.q_proj(self.q_norm(cand_x)).view(b, k, self.num_heads, self.head_dim).transpose(1, 2)
         kv = self.kv_proj(self.kv_norm(ctx_kv)).view(b, m, 2, self.num_heads, self.head_dim)
@@ -111,13 +109,13 @@ class CandJokerCrossAttentionBlock(nn.Module):
         kk = kk.transpose(1, 2)
         vv = vv.transpose(1, 2)
 
-        scores = torch.matmul(q, kk.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
-        if attn_bias is not None:
-            scores = scores + attn_bias.to(scores.dtype)
         jv_exp = safe_valid.unsqueeze(1).unsqueeze(2)  # (B, 1, 1, M)
-        scores = scores.masked_fill(~jv_exp, -1e4)
-        attn = F.softmax(scores, dim=-1) * jv_exp.to(scores.dtype)
-        ctx = torch.matmul(attn, vv).transpose(1, 2).contiguous().view(b, k, d)
+        if attn_bias is None:
+            ctx = F.scaled_dot_product_attention(q, kk, vv, attn_mask=jv_exp)
+        else:
+            comb_mask = attn_bias.to(q.dtype).masked_fill(~jv_exp, float("-inf"))
+            ctx = F.scaled_dot_product_attention(q, kk, vv, attn_mask=comb_mask)
+        ctx = ctx.transpose(1, 2).contiguous().view(b, k, d)
         gate = has_any.unsqueeze(-1).to(cand_x.dtype)
         out = cand_x + self.out_proj(ctx) * gate
         return out * cand_mask.unsqueeze(-1).to(cand_x.dtype)
@@ -335,10 +333,9 @@ class BalatroActorCritic(nn.Module):
             s_emb = self.state_blocks(F.silu(self.state_in(s_cat)))  # (B, D)
 
             mask = cand_mask.bool()
-            safe_mask = mask.clone()
-            empty_rows = ~safe_mask.any(dim=-1)
-            if empty_rows.any():
-                safe_mask[empty_rows, 0] = True
+            empty_rows = ~mask.any(dim=-1, keepdim=True)
+            col0_c = torch.arange(mask.shape[1], device=mask.device).unsqueeze(0) == 0
+            safe_mask = mask | (empty_rows & col0_c)
 
             c_ids = cand_ids.long().clamp(0, self.vocab_size - 1)
             c_parts = [cand_f[:, :, : self.base_cand_dim], self.item_emb(c_ids)]

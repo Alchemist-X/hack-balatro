@@ -34,12 +34,45 @@ STAKE_NAMES = {
 
 REM_ROOT = "/content/hack-balatro/results/rl_runs/stake_gauntlet"
 REPROVISION_CANDIDATES = [
-    ("H100", False, "balatro-h100-v4",   3600),
-    ("G4",   False, "balatro-g4-v4",     2200),
-    ("A100", False, "balatro-a100-v4",   2150),
-    ("A100", True,  "balatro-a100hm-v4", 2150),
-    ("L4",   False, "balatro-l4-v4",     1300),
+    ("H100", False, "balatro-h100-v4",   5200),
+    ("G4",   False, "balatro-g4-v4",     3800),
+    ("A100", False, "balatro-a100-v4",   3600),
+    ("A100", True,  "balatro-a100hm-v4", 3600),
+    ("L4",   False, "balatro-l4-v4",     2100),
 ]
+GPU_TIER_RANK = {
+    "H100": 0,
+    "G4": 1,
+    "A100": 2,
+    "A100-hm": 3,
+    "L4": 4,
+    "T4": 5,
+}
+
+
+def gpu_rank(label: str | None) -> int:
+    if not label:
+        return 5
+    s = label.strip().upper()
+    if "H100" in s:
+        return 0
+    if "G4" in s or "RTX" in s:
+        return 1
+    if "A100" in s:
+        return 3 if "HM" in s else 2
+    if "L4" in s:
+        return 4
+    return 5
+
+
+def parse_hardware_label(status_line: str) -> str | None:
+    m = re.search(r"Hardware:\s*([A-Za-z0-9_-]+)", status_line)
+    if not m:
+        return None
+    hw = m.group(1).strip()
+    if "High-RAM" in status_line and hw.upper() == "A100":
+        return "A100-hm"
+    return hw
 
 
 def log(msg: str) -> None:
@@ -213,83 +246,70 @@ def pick_resume_checkpoint(work_dir: Path, state: dict, args: argparse.Namespace
     return max(1, cur_stake), init_bundle
 
 
-def reprovision_and_launch(
-    work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
-) -> str | None:
+def _launch_on_assigned_session(
+    sess: str,
+    label: str,
+    est_sps: int,
+    rate: float | None,
+    bal: float | None,
+    work_dir: Path,
+    state: dict,
+    rem_min: float,
+    args: argparse.Namespace,
+) -> bool:
+    """Upload bundle + best resume checkpoint to an already-assigned Colab session and start detached gauntlet."""
     start_stake, ckpt_path = pick_resume_checkpoint(work_dir, state, args)
     bundle_tar = work_dir / "bundle" / "hack-balatro-v2.tar.gz"
     if not bundle_tar.exists() or not ckpt_path.exists():
         log(f"ERROR: missing bundle ({bundle_tar.exists()}) or ckpt ({ckpt_path.exists()}: {ckpt_path})")
-        return None
+        return False
 
-    # Disjoint seed epoch on every new launch / reprovision inside this wave
     launch_idx = int(state.get("launch_count", 0))
     seed_epoch_eff = args.seed_epoch + launch_idx
-    dev_stop_wr = max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025)
+    dev_stop_wr = max(0.635, args.target_wr + 0.035) if args.v3 else (max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025))
 
     v3_flags = (
         "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
         "--interest-scale 0.0 --hoard-death-penalty 0.20 "
         "--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
-        "--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 \\\\\n"
+        "--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
+        "--aux-buf-every 2 --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 --compile \\\\\n"
         if args.v3
         else ""
     )
-    for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
-        cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
-        if hm:
-            cmd.append("--high-mem")
-        label = f"{gpu}{'-hm' if hm else ''}"
-        log(f"[provision] Trying {label} ({sess})...")
-        rc, out_p, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
-        if rc != 0:
-            log(f"  {label} unavailable (rc={rc}): {(err or out_p)[-140:]}")
-            continue
-        _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
-        bal, rate = parse_usage_cu(uout)
-        if bal is not None:
-            state.setdefault("start_balance_cu", bal)
-            state["last_balance_cu"] = bal
-        if rate is not None and rate > args.max_rate:
-            log(f"  {label} rate {rate:.2f}/hr > {args.max_rate:.2f} cap; stopping.")
-            stop_session(sess)
-            continue
 
-        # Cap run minutes by remaining CU budget too (with small buffer)
-        eff_rem_min = rem_min
-        if args.max_cu_spend > 0 and rate and rate > 0 and "start_balance_cu" in state and bal is not None:
-            rem_cu = max(0.0, args.max_cu_spend - (state["start_balance_cu"] - bal))
-            cu_min = (rem_cu / rate) * 60.0
-            eff_rem_min = min(eff_rem_min, cu_min)
-        if eff_rem_min < 15.0:
-            log(f"  Remaining effective budget {eff_rem_min:.1f}m < 15m (rate={rate}/hr); stopping.")
-            stop_session(sess)
-            return None
+    eff_rem_min = rem_min
+    if args.max_cu_spend > 0 and rate and rate > 0 and "start_balance_cu" in state and bal is not None:
+        rem_cu = max(0.0, args.max_cu_spend - (state["start_balance_cu"] - bal))
+        cu_min = (rem_cu / rate) * 60.0
+        eff_rem_min = min(eff_rem_min, cu_min)
+    if eff_rem_min < 15.0:
+        log(f"  Remaining effective budget {eff_rem_min:.1f}m < 15m (rate={rate}/hr); aborting launch.")
+        return False
 
-        log(
-            f"  ASSIGNED {label} ({sess}, rate={rate}/hr, bal={bal} CU)! "
-            f"Launching Stake {start_stake}->{args.max_stake} ckpt={ckpt_path.name} "
-            f"rem={eff_rem_min:.0f}m round={args.round_minutes:.0f}m seed_epoch={seed_epoch_eff}"
-        )
-        run(["colab", "--auth=adc", "status", "-s", sess], timeout=30)
-        for loc, rem in [
-            (bundle_tar, "/content/hack-balatro-v2.tar.gz"),
-            (ckpt_path, "/content/resume_init.pt"),
-        ]:
-            urc, uerr = 1, ""
-            for attempt in range(1, 4):
-                urc, uout_u, uerr = run(["colab", "--auth=adc", "upload", "-s", sess, str(loc), rem], timeout=240)
-                if urc == 0:
-                    break
-                log(f"  upload {rem} attempt {attempt}/3 failed (rc={urc}): {(uerr or uout_u)[-140:]}")
-                time.sleep(5)
-            if urc != 0:
-                log(f"  upload {rem} failed after 3 attempts; stopping {sess}.")
-                stop_session(sess)
-                return None
+    log(
+        f"  ASSIGNED {label} ({sess}, rate={rate}/hr, bal={bal} CU)! "
+        f"Launching Stake {start_stake}->{args.max_stake} ckpt={ckpt_path.name} "
+        f"rem={eff_rem_min:.0f}m round={args.round_minutes:.0f}m seed_epoch={seed_epoch_eff}"
+    )
+    run(["colab", "--auth=adc", "status", "-s", sess], timeout=30)
+    for loc, rem in [
+        (bundle_tar, "/content/hack-balatro-v2.tar.gz"),
+        (ckpt_path, "/content/resume_init.pt"),
+    ]:
+        urc, uerr = 1, ""
+        for attempt in range(1, 4):
+            urc, uout_u, uerr = run(["colab", "--auth=adc", "upload", "-s", sess, str(loc), rem], timeout=240)
+            if urc == 0:
+                break
+            log(f"  upload {rem} attempt {attempt}/3 failed (rc={urc}): {(uerr or uout_u)[-140:]}")
+            time.sleep(5)
+        if urc != 0:
+            log(f"  upload {rem} failed after 3 attempts.")
+            return False
 
-        launch_py = Path("/tmp/raven_relaunch.py")
-        launch_py.write_text(f"""import os, subprocess
+    launch_py = Path("/tmp/raven_relaunch.py")
+    launch_py.write_text(f"""import os, subprocess
 os.makedirs("/content/hack-balatro", exist_ok=True)
 subprocess.check_call(["tar", "-xzf", "/content/hack-balatro-v2.tar.gz", "-C", "/content/hack-balatro"])
 ncpu = int(subprocess.check_output("nproc", shell=True, text=True).strip())
@@ -315,7 +335,7 @@ python3 scripts/colab/run_stake_gauntlet.py \\\\
   --val-seeds 1024 --val-seed-offset 820000 --test-seeds 1024 \\\\
   --total-minutes {max(15.0, eff_rem_min - 5.0):.1f} --round-minutes {args.round_minutes:.1f} \\\\
   --seed-epoch {seed_epoch_eff} --rollback-tol 0.045 --win-reward-s3 40.0 \\\\
-{v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size 2048 \\\\
+{v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size 4096 \\\\
   --amp auto --est-sps {est_sps}
 touch /content/train_v2.done
 '''
@@ -327,21 +347,101 @@ with open("/content/train_v2.log", "wb") as lf:
 open("/content/train_v2.pid", "w").write(str(p.pid))
 print("RELAUNCHED pid=", p.pid)
 """)
-        run(["colab", "--auth=adc", "status", "-s", sess], timeout=30)
-        erc, eout, eerr = run(["colab", "--auth=adc", "exec", "-s", sess, "--timeout", "120", "-f", str(launch_py)], timeout=140)
-        if erc != 0:
-            log(f"  exec relaunch failed rc={erc}: {eerr[-180:]}")
+    run(["colab", "--auth=adc", "status", "-s", sess], timeout=30)
+    erc, eout, eerr = run(["colab", "--auth=adc", "exec", "-s", sess, "--timeout", "120", "-f", str(launch_py)], timeout=140)
+    if erc != 0:
+        log(f"  exec relaunch failed rc={erc}: {eerr[-180:]}")
+        return False
+    log(f"  LAUNCH OK: {' | '.join(clean_lines(eout))[-220:]}")
+    state["launch_count"] = launch_idx + 1
+    if launch_idx > 0:
+        state["reprovisions"] = int(state.get("reprovisions", 0)) + 1
+    state["session"] = sess
+    state["gpu_label"] = label
+    state["gpu_rate_cu_hr"] = rate
+    state["active_seed_epoch"] = seed_epoch_eff
+    return True
+
+
+def reprovision_and_launch(
+    work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
+) -> str | None:
+    for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
+        cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
+        if hm:
+            cmd.append("--high-mem")
+        label = f"{gpu}{'-hm' if hm else ''}"
+        log(f"[provision] Trying {label} ({sess})...")
+        rc, out_p, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
+        if rc != 0:
+            log(f"  {label} unavailable (rc={rc}): {(err or out_p)[-140:]}")
+            continue
+        _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
+        bal, rate = parse_usage_cu(uout)
+        if bal is not None:
+            state.setdefault("start_balance_cu", bal)
+            state["last_balance_cu"] = bal
+        if rate is not None and rate > args.max_rate:
+            log(f"  {label} rate {rate:.2f}/hr > {args.max_rate:.2f} cap; stopping.")
             stop_session(sess)
+            continue
+        if _launch_on_assigned_session(sess, label, est_sps, rate, bal, work_dir, state, rem_min, args):
+            return sess
+        stop_session(sess)
+        return None
+    return None
+
+
+def try_upgrade_gpu(
+    old_sess: str, work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
+) -> str | None:
+    """Off-peak automatic GPU upgrade (e.g., L4 -> H100/G4/A100) with zero interruption on miss
+    and guaranteed stop of the slower VM immediately upon clean handoff (Active assignments: 1)."""
+    cur_label = str(state.get("gpu_label") or "")
+    cur_rank = gpu_rank(cur_label)
+    if cur_rank < int(args.upgrade_below_rank):
+        return None
+    faster = [c for c in REPROVISION_CANDIDATES if gpu_rank(f"{c[0]}{'-hm' if c[1] else ''}") < cur_rank and c[2] != old_sess]
+    if not faster:
+        return None
+
+    old_rate = float(state.get("gpu_rate_cu_hr") or 0.0)
+    state["last_upgrade_probe_epoch"] = time.time()
+    log(f"[GPU-UPGRADE] Probing faster GPUs than {cur_label or old_sess} (rank={cur_rank}, old_rate={old_rate:.2f}/hr)...")
+
+    for gpu, hm, new_sess, est_sps in faster:
+        cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", new_sess]
+        if hm:
+            cmd.append("--high-mem")
+        label = f"{gpu}{'-hm' if hm else ''}"
+        rc, out_p, err = run(cmd, timeout=70, env={"COLAB_CLI_ASSIGN_RETRIES": "0"})
+        if rc != 0:
+            log(f"  [GPU-UPGRADE] {label} unavailable (rc={rc}): {(err or out_p)[-120:]}")
+            continue
+
+        _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
+        bal, total_rate = parse_usage_cu(uout)
+        est_new_rate = max(0.0, (total_rate or 0.0) - old_rate) if total_rate is not None else None
+        if est_new_rate is not None and est_new_rate > args.max_rate:
+            log(f"  [GPU-UPGRADE] {label} est_rate={est_new_rate:.2f}/hr > {args.max_rate:.2f} cap; stopping {new_sess}.")
+            stop_session(new_sess)
+            continue
+
+        log(f"*** [GPU-UPGRADE] SNATCHED {label} ({new_sess}, est_rate={est_new_rate}/hr)! Syncing latest weights from {old_sess} before handoff... ***")
+        sync_all(old_sess, work_dir, state, args, force_final=True)
+        ok = _launch_on_assigned_session(new_sess, label, est_sps, est_new_rate, bal, work_dir, state, rem_min, args)
+        if not ok:
+            log(f"  [GPU-UPGRADE] Handoff launch on {new_sess} failed; stopping {new_sess} and keeping {old_sess} alive!")
+            stop_session(new_sess)
             return None
-        log(f"  LAUNCH OK: {' | '.join(clean_lines(eout))[-220:]}")
-        state["launch_count"] = launch_idx + 1
-        if launch_idx > 0:
-            state["reprovisions"] = int(state.get("reprovisions", 0)) + 1
-        state["session"] = sess
-        state["gpu_label"] = label
-        state["gpu_rate_cu_hr"] = rate
-        state["active_seed_epoch"] = seed_epoch_eff
-        return sess
+
+        # Immediately terminate slower VM so Active assignments returns strictly to 1!
+        stop_session(old_sess)
+        state["gpu_upgrades"] = int(state.get("gpu_upgrades", 0)) + 1
+        log(f"*** [GPU-UPGRADE SUCCESS] Migrated {old_sess} ({cur_label}) -> {new_sess} ({label}); slower VM stopped! ***")
+        return new_sess
+
+    log(f"[GPU-UPGRADE] No faster GPU available yet; continuing smoothly on {old_sess} ({cur_label}).")
     return None
 
 
@@ -365,6 +465,9 @@ def sync_all(
         return False, False, False
 
     log("STATUS: " + lines_s[0])
+    hw_lbl = parse_hardware_label(lines_s[0])
+    if hw_lbl:
+        state["gpu_label"] = hw_lbl
     is_idle = any("Status: IDLE" in ln for ln in lines_s)
     pid_alive = True
     done_flag = False
@@ -548,6 +651,10 @@ def main() -> None:
     ap.add_argument("--max-rate", type=float, default=13.0, help="Max Colab CU/hr on auto-resume")
     ap.add_argument("--auto-resume", action="store_true", default=True)
     ap.add_argument("--no-auto-resume", dest="auto_resume", action="store_false")
+    ap.add_argument("--upgrade-gpu", action="store_true", default=True, help="v4.3: auto-probe faster GPUs (H100/G4/A100) off-peak when stuck on slower GPU (L4)")
+    ap.add_argument("--no-upgrade-gpu", dest="upgrade_gpu", action="store_false")
+    ap.add_argument("--upgrade-interval", type=int, default=3600, help="Seconds between off-peak faster-GPU upgrade probes (default 3600s)")
+    ap.add_argument("--upgrade-below-rank", type=int, default=4, help="Probe upgrade when current GPU rank >= this (4=L4/T4)")
     args = ap.parse_args()
 
     work_dir = args.work_dir.resolve()
@@ -668,6 +775,29 @@ def main() -> None:
                 continue
             time.sleep(90)
             continue
+
+        # v4.3: off-peak automatic GPU upgrade (L4 -> H100/G4/A100/A100-hm) without disrupting running L4 on miss!
+        if alive and args.upgrade_gpu and args.auto_resume and rem_min >= 45.0:
+            cur_r = gpu_rank(str(state.get("gpu_label") or sess))
+            if cur_r >= int(args.upgrade_below_rank):
+                now_ep = time.time()
+                last_probe = float(state.get("last_upgrade_probe_epoch", t0))
+                total_done_rds = sum(
+                    int(v.get("rounds_this_wave", 0)) for v in state.get("stake_history", {}).values()
+                )
+                prev_checked_rds = int(state.get("last_upgrade_checked_rounds", -1))
+                round_just_ended = total_done_rds > prev_checked_rds and prev_checked_rds >= 0
+                should_probe = (now_ep - last_probe >= float(args.upgrade_interval)) or (
+                    round_just_ended and (now_ep - last_probe >= min(1800.0, float(args.upgrade_interval) * 0.5))
+                )
+                state["last_upgrade_checked_rounds"] = total_done_rds
+                if should_probe:
+                    upgraded_sess = try_upgrade_gpu(sess, work_dir, state, rem_min, args)
+                    state_path.write_text(json.dumps(state, indent=2))
+                    ensure_shared_perms(work_dir)
+                    if upgraded_sess is not None:
+                        time.sleep(90)
+                        continue
 
         time.sleep(args.interval)
 

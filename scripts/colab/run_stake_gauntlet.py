@@ -274,9 +274,15 @@ def main() -> None:
     ap.add_argument("--rare-macro-eps", type=float, default=0.08, help="v4.1: training-only unbiased IS exploration floor for Director's Cut & RerollBoss in explore/adapt (0 in polish/eval)")
     ap.add_argument("--threads", type=int, default=12)
     ap.add_argument("--num-envs", type=int, default=256)
-    ap.add_argument("--minibatch-size", type=int, default=2048)
+    ap.add_argument("--minibatch-size", type=int, default=4096)
+    ap.add_argument("--aux-buf-every", type=int, default=2, help="v4.3: run SIL/outcome auxiliary forwards every K minibatches")
+    ap.add_argument("--sil-late-boost", type=float, default=1.8, help="v4.3: Ante 5-8 weighting multiplier inside Pivotal SIL buffer")
+    ap.add_argument("--ema-decay", type=float, default=0.992, help="v4.3: Polyak EMA decay in polish rounds (0 disables)")
+    ap.add_argument("--min-early-stop-frac", type=float, default=0.50, help="v4.3: require at least this round frac before DEV early-stop")
+    ap.add_argument("--compile", action="store_true", default=True, help="v4.3: enable torch.compile on CUDA")
+    ap.add_argument("--no-compile", dest="compile", action="store_false")
     ap.add_argument("--amp", type=str, default="auto")
-    ap.add_argument("--est-sps", type=int, default=1250, help="Used to size cosine LR/ent total-steps per round")
+    ap.add_argument("--est-sps", type=int, default=2200, help="Used to size cosine LR/ent total-steps per round")
     args = ap.parse_args()
 
     out_dir = args.out_dir.resolve()
@@ -424,7 +430,7 @@ def main() -> None:
             no_improve_streak = 0
             polish_streak = 0
             last_mode = ""
-            need_warm_adapt = expanded_this_run or has_immature_tail_cols(cur_ckpt, thresh=0.20)
+            need_warm_adapt = expanded_this_run or has_immature_tail_cols(cur_ckpt, thresh=0.10)
             # P1-4 continuous blind-scale curriculum state (only active when zero-shot WR is low!)
             vanilla_scale = 3.0 if stake >= 6 else (2.0 if stake >= 3 else 1.0)
             if args.v3 and stake >= 6 and best_val_wr < 0.25:
@@ -481,9 +487,13 @@ def main() -> None:
                         ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.22")
                         pe_targets = "0.022,0.19,0.135,0.125"
                         pe_end_scale = 0.85
-                    r_rare_eps = 0.0
-                    # If tail cols are still immature (e.g., direct polish), allow gentle 2.5x boost ONLY on immature (<0.20) cols
-                    nc_mult = 2.5 if (args.v3 and has_immature_tail_cols(train_ckpt if last_mode == "warm_adapt" else best_val_ckpt, 0.20)) else 1.0
+                    has_imm = bool(args.v3 and has_immature_tail_cols(train_ckpt if last_mode == "warm_adapt" else best_val_ckpt, 0.20))
+                    # v4.3: gentle decaying rare-macro exploration in first 25% of polish if Boss/Seal cols are still <0.20, then 0.0 for final 75%!
+                    r_rare_eps = 0.025 if has_imm else 0.0
+                    r_rare_decay = 0.25 if has_imm else 1.0
+                    # If tail cols are still immature, allow gentle 2.5x boost ONLY on immature (<0.20) Actor & Critic cols
+                    nc_mult = 2.5 if has_imm else 1.0
+                    r_ema_decay = float(args.ema_decay) if args.v3 else 0.0
                     clip = "0.12" if (args.v3 and polish_streak >= 1) else ("0.13" if args.v3 else "0.14")
                     gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
                     win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
@@ -501,7 +511,9 @@ def main() -> None:
                     pe_targets = "0.060,0.36,0.28,0.25"
                     pe_end_scale = 0.85
                     r_rare_eps = min(0.06, float(args.rare_macro_eps))
+                    r_rare_decay = 1.0
                     nc_mult = args.new_col_lr_mult
+                    r_ema_decay = 0.0
                     clip = "0.14"
                     gamma = "0.999"
                     win_r = f"{win_base:.1f}"
@@ -514,7 +526,9 @@ def main() -> None:
                     pe_targets = "0.075,0.42,0.34,0.30"
                     pe_end_scale = 0.90
                     r_rare_eps = float(args.rare_macro_eps)
+                    r_rare_decay = 1.0
                     nc_mult = args.new_col_lr_mult if (rnd == 1 and need_warm_adapt) else max(1.0, args.new_col_lr_mult * 0.625)
+                    r_ema_decay = 0.0
                     clip = "0.15" if args.v3 else "0.16"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
                     win_r = f"{win_base:.1f}"
@@ -527,7 +541,9 @@ def main() -> None:
                     pe_targets = "0.11,0.46,0.40,0.36"
                     pe_end_scale = 1.0
                     r_rare_eps = float(args.rare_macro_eps)
+                    r_rare_decay = 1.0
                     nc_mult = args.new_col_lr_mult
+                    r_ema_decay = 0.0
                     clip = "0.16" if args.v3 else "0.18"
                     gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
                     win_r = f"{win_base:.1f}"
@@ -547,11 +563,16 @@ def main() -> None:
                 r_rep = (args.replay_frac * 0.5) if mode_tag == "polish" else args.replay_frac
                 c_warmup = 4 if (args.v3 and rnd == 1) else 0
                 keep_opt = bool(args.v3 and rnd > 1 and resume_src_tag == "train_cur")
+                # v4.3: prevent premature 8-24m DEV-512 noise early-stops from chopping cosine cooling!
+                r_dev_stop = max(args.dev_stop_wr, best_val_wr + 0.045, args.target_wr + 0.035) if args.v3 else args.dev_stop_wr
+                r_min_es_frac = float(args.min_early_stop_frac) if args.v3 else 0.0
+                r_sil_mb = 384 if args.minibatch_size >= 4096 else 256
 
                 print(
                     f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag}, v3={args.v3}, from={resume_src_tag}, streak={no_improve_streak})] "
-                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} gamma={gamma} win_r={win_r} T={r_len} "
-                    f"scale={r_scale_start:.2f}->{r_scale_target:.2f} keep_opt={keep_opt} "
+                    f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} dev_stop={r_dev_stop:.4f}(@{r_min_es_frac:.2f}) "
+                    f"gamma={gamma} win_r={win_r} T={r_len} mb={args.minibatch_size} "
+                    f"scale={r_scale_start:.2f}->{r_scale_target:.2f} keep_opt={keep_opt} ema={r_ema_decay} "
                     f"cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
                     flush=True,
                 )
@@ -570,7 +591,8 @@ def main() -> None:
                     "--rollout-len", str(r_len),
                     "--total-steps", str(r_steps),
                     "--max-minutes", f"{r_mins:.1f}",
-                    "--target-win-rate", f"{args.dev_stop_wr:.4f}",
+                    "--target-win-rate", f"{r_dev_stop:.4f}",
+                    "--min-early-stop-frac", f"{r_min_es_frac:.3f}",
                     "--auto-hand-order", "1",
                     "--lr", lr,
                     "--lr-min", lr_min,
@@ -595,6 +617,8 @@ def main() -> None:
                     "--log-every", "3" if r_len >= 128 else "5",
                     "--seed", str(5000 + args.seed_epoch * 1000 + stake * 100 + rnd),
                 ]
+                if args.compile and device.type == "cuda":
+                    cmd.append("--compile")
                 if args.v3:
                     cmd.extend([
                         "--upgrade-v3",
@@ -617,7 +641,10 @@ def main() -> None:
                         "--grpo-coef", f"{r_grpo:.4f}",
                         "--sil-coef", f"{r_sil:.4f}",
                         "--sil-cap", str(args.sil_cap),
-                        "--sil-mb", "256",
+                        "--sil-mb", str(r_sil_mb),
+                        "--sil-late-boost", f"{args.sil_late_boost:.2f}",
+                        "--aux-buf-every", str(max(1, int(args.aux_buf_every))),
+                        "--ema-decay", f"{r_ema_decay:.4f}",
                         "--scale-start", f"{r_scale_start:.3f}",
                         "--scale-target", f"{r_scale_target:.3f}",
                         "--scale-step", "0.17",
@@ -626,6 +653,7 @@ def main() -> None:
                         "--replay-frac", f"{r_rep:.3f}",
                         "--new-col-lr-mult", f"{nc_mult:.2f}",
                         "--rare-macro-eps", f"{r_rare_eps:.4f}",
+                        "--rare-macro-decay-frac", f"{r_rare_decay:.3f}",
                     ])
                     if args.phase_ent:
                         cmd.extend([
@@ -641,9 +669,10 @@ def main() -> None:
                 if rc != 0:
                     raise RuntimeError(f"PPO failed on stake {stake} round {rnd} rc={rc}")
 
-                # Evaluate BOTH best.pt AND latest.pt on val-512 (skipping duplicate eval if identical global_step)
+                # Evaluate best.pt, latest.pt, AND ema.pt (v4.3 Polyak EMA) on disjoint val-1024
                 best_ck = r_dir / "best.pt"
                 latest_ck = r_dir / "latest.pt"
+                ema_ck = r_dir / "ema.pt"
                 ev_best = (
                     eval_ckpt(best_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
                     if best_ck.exists()
@@ -660,53 +689,78 @@ def main() -> None:
                         )
                 else:
                     ev_latest = None
+                ev_ema = (
+                    eval_ckpt(ema_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
+                    if ema_ck.exists() and rem_minutes() >= 3.0
+                    else None
+                )
 
-                if ev_best is not None and ev_latest is not None:
-                    pick_latest = (ev_latest["win_rate"], ev_latest["mean_ante"]) > (
-                        ev_best["win_rate"],
-                        ev_best["mean_ante"],
-                    )
-                    picked = "latest" if pick_latest else "best"
-                    cand_ck = latest_ck if pick_latest else best_ck
-                    ev_r = ev_latest if pick_latest else ev_best
-                elif ev_best is not None:
-                    picked, cand_ck, ev_r = "best", best_ck, ev_best
-                elif ev_latest is not None:
-                    picked, cand_ck, ev_r = "latest", latest_ck, ev_latest
-                else:
+                cands: list[tuple[str, Path, dict]] = []
+                if ev_best is not None:
+                    cands.append(("best", best_ck, ev_best))
+                if ev_latest is not None:
+                    cands.append(("latest", latest_ck, ev_latest))
+                if ev_ema is not None:
+                    cands.append(("ema", ema_ck, ev_ema))
+                if not cands:
                     raise RuntimeError(f"Neither best.pt nor latest.pt produced in {r_dir}")
+                picked, cand_ck, ev_r = max(cands, key=lambda x: (x[2]["win_rate"], x[2]["mean_ante"]))
 
                 b_str = f"{ev_best['win_rate']:.4f}(A{ev_best['mean_ante']:.2f})" if ev_best else "-"
                 l_str = f"{ev_latest['win_rate']:.4f}(A{ev_latest['mean_ante']:.2f})" if ev_latest else "-"
+                e_str = f" ema={ev_ema['win_rate']:.4f}(A{ev_ema['mean_ante']:.2f})" if ev_ema else ""
                 print(
                     f"[Stake {stake} {sname} R{rnd} DONE in {dt_r:.1f}m] "
-                    f"val-{args.val_seeds}: best={b_str} latest={l_str} -> picked={picked} "
+                    f"val-{args.val_seeds}: best={b_str} latest={l_str}{e_str} -> picked={picked} "
                     f"wr={ev_r['win_rate']:.4f} ({ev_r['wins']}/{args.val_seeds}, CI={ev_r['ci95']}) "
                     f"ante={ev_r['mean_ante']:.2f}",
                     flush=True,
                 )
-                # v4.2: try 50/50 Checkpoint Soup (prev best_val + this round's best cand_ck) in polish to harvest free variance reduction!
-                soup_ev = None
+                # v4.3: Multi-Alpha Greedy Checkpoint Soup (sweep alpha in {0.20, 0.35, 0.50, 0.65}) on disjoint val-1024!
                 soup_ck = r_dir / "soup.pt"
                 if (
                     mode_tag == "polish"
                     and best_val_ckpt.exists()
                     and cand_ck.exists()
-                    and rem_minutes() >= 3.0
-                    and float(ev_r["win_rate"]) >= best_val_wr - 0.035
-                    and build_weight_soup(best_val_ckpt, cand_ck, soup_ck, alpha=0.5)
+                    and rem_minutes() >= 4.0
+                    and float(ev_r["win_rate"]) >= best_val_wr - 0.045
                 ):
-                    soup_ev = eval_ckpt(soup_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
-                    print(
-                        f"  >>> [SOUP 50/50] val-{args.val_seeds}: wr={soup_ev['win_rate']:.4f} "
-                        f"({soup_ev['wins']}/{args.val_seeds}, CI={soup_ev['ci95']}) ante={soup_ev['mean_ante']:.2f} "
-                        f"(vs prev_best={best_val_wr:.4f}, round={ev_r['win_rate']:.4f})",
-                        flush=True,
-                    )
-                    if (soup_ev["win_rate"], soup_ev["mean_ante"]) > (ev_r["win_rate"], ev_r["mean_ante"]):
-                        ev_r = soup_ev
+                    alphas = (0.20, 0.35, 0.50, 0.65) if rem_minutes() >= 9.0 else (0.35, 0.50)
+                    best_soup_ev = None
+                    best_soup_alpha = None
+                    best_soup_tmp = r_dir / "soup_best.pt"
+                    for a_val in alphas:
+                        if rem_minutes() < 3.0:
+                            break
+                        if not build_weight_soup(best_val_ckpt, cand_ck, soup_ck, alpha=a_val):
+                            break
+                        s_ev = eval_ckpt(soup_ck, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True)
+                        print(
+                            f"  >>> [SOUP a={a_val:.2f}] val-{args.val_seeds}: wr={s_ev['win_rate']:.4f} "
+                            f"({s_ev['wins']}/{args.val_seeds}, CI={s_ev['ci95']}) ante={s_ev['mean_ante']:.2f} "
+                            f"(vs prev_best={best_val_wr:.4f}, round={ev_r['win_rate']:.4f})",
+                            flush=True,
+                        )
+                        if best_soup_ev is None or (s_ev["win_rate"], s_ev["mean_ante"]) > (
+                            best_soup_ev["win_rate"],
+                            best_soup_ev["mean_ante"],
+                        ):
+                            best_soup_ev = s_ev
+                            best_soup_alpha = a_val
+                            atomic_copy(soup_ck, best_soup_tmp)
+                    if best_soup_ev is not None and (best_soup_ev["win_rate"], best_soup_ev["mean_ante"]) > (
+                        ev_r["win_rate"],
+                        ev_r["mean_ante"],
+                    ):
+                        atomic_copy(best_soup_tmp, soup_ck)
+                        ev_r = best_soup_ev
                         cand_ck = soup_ck
-                        picked = f"soup({picked})"
+                        picked = f"soup({picked},a={best_soup_alpha:.2f})"
+                    if best_soup_tmp.exists():
+                        try:
+                            best_soup_tmp.unlink()
+                        except Exception:
+                            pass
 
                 improved = float(ev_r["win_rate"]) > best_val_wr or (
                     float(ev_r["win_rate"]) == best_val_wr

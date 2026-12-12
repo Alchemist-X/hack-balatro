@@ -39,7 +39,7 @@ def wilson_ci(wins: int, n: int, z: float = 1.96) -> Tuple[float, float]:
     return (max(0.0, center - half), min(1.0, center + half))
 
 
-@torch.no_grad()
+@torch.inference_mode()
 def evaluate_policy(
     model: BalatroActorCritic,
     device: torch.device,
@@ -102,21 +102,51 @@ def evaluate_policy(
             finished[cur_n:] = True
             active = cur_n
 
+            use_fast_logits = hasattr(model, "forward_logits")
+            acts_buf = np.zeros(bsz, dtype=np.int32)
             while active > 0:
-                sf = torch.from_numpy(env.state_f).to(device, non_blocking=True)
-                si = torch.from_numpy(env.state_ids).to(device, non_blocking=True)
-                cf = torch.from_numpy(env.cand_f).to(device, non_blocking=True)
-                ci = torch.from_numpy(env.cand_ids).to(device, non_blocking=True)
-                cm = torch.from_numpy(env.cand_mask).to(device, non_blocking=True)
-                hf = torch.from_numpy(env.hand_f).to(device, non_blocking=True)
-                hm = torch.from_numpy(env.hand_mask).to(device, non_blocking=True)
-                with amp_ctx:
-                    logits, _ = model(sf, si, cf, ci, cm, hf, hm)
-                if greedy:
-                    acts = logits.argmax(dim=-1).cpu().numpy().astype(np.int32)
+                if active < (bsz * 3) // 4:
+                    act_idx = np.nonzero(~finished)[0]
+                    sf = torch.from_numpy(env.state_f[act_idx]).to(device, non_blocking=True)
+                    si = torch.from_numpy(env.state_ids[act_idx]).to(device, non_blocking=True)
+                    cf = torch.from_numpy(env.cand_f[act_idx]).to(device, non_blocking=True)
+                    ci = torch.from_numpy(env.cand_ids[act_idx]).to(device, non_blocking=True)
+                    cm = torch.from_numpy(env.cand_mask[act_idx]).to(device, non_blocking=True)
+                    hf = torch.from_numpy(env.hand_f[act_idx]).to(device, non_blocking=True)
+                    hm = torch.from_numpy(env.hand_mask[act_idx]).to(device, non_blocking=True)
+                    with amp_ctx:
+                        logits = (
+                            model.forward_logits(sf, si, cf, ci, cm, hf, hm)
+                            if use_fast_logits
+                            else model(sf, si, cf, ci, cm, hf, hm)[0]
+                        )
+                    if greedy:
+                        sub_acts = logits.argmax(dim=-1).cpu().numpy().astype(np.int32)
+                    else:
+                        probs = torch.softmax(logits / max(1e-3, temperature), dim=-1)
+                        sub_acts = torch.multinomial(probs, 1).squeeze(-1).cpu().numpy().astype(np.int32)
+                    acts_buf.fill(0)
+                    acts_buf[act_idx] = sub_acts
+                    acts = acts_buf
                 else:
-                    probs = torch.softmax(logits / max(1e-3, temperature), dim=-1)
-                    acts = torch.multinomial(probs, 1).squeeze(-1).cpu().numpy().astype(np.int32)
+                    sf = torch.from_numpy(env.state_f).to(device, non_blocking=True)
+                    si = torch.from_numpy(env.state_ids).to(device, non_blocking=True)
+                    cf = torch.from_numpy(env.cand_f).to(device, non_blocking=True)
+                    ci = torch.from_numpy(env.cand_ids).to(device, non_blocking=True)
+                    cm = torch.from_numpy(env.cand_mask).to(device, non_blocking=True)
+                    hf = torch.from_numpy(env.hand_f).to(device, non_blocking=True)
+                    hm = torch.from_numpy(env.hand_mask).to(device, non_blocking=True)
+                    with amp_ctx:
+                        logits = (
+                            model.forward_logits(sf, si, cf, ci, cm, hf, hm)
+                            if use_fast_logits
+                            else model(sf, si, cf, ci, cm, hf, hm)[0]
+                        )
+                    if greedy:
+                        acts = logits.argmax(dim=-1).cpu().numpy().astype(np.int32)
+                    else:
+                        probs = torch.softmax(logits / max(1e-3, temperature), dim=-1)
+                        acts = torch.multinomial(probs, 1).squeeze(-1).cpu().numpy().astype(np.int32)
                 env.step(acts)
 
                 just_done = (env.dones != 0) & (~finished)

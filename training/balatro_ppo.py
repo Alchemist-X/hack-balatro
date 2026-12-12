@@ -102,8 +102,10 @@ class PivotalSILBuffer:
         cand_dim: int,
         max_hand: int,
         hand_dim: int,
+        uniform_weights: bool = False,
     ) -> None:
         self.capacity = max(512, int(capacity))
+        self.uniform_weights = bool(uniform_weights)
         self.sf = np.zeros((self.capacity, state_dim), dtype=np.float16)
         self.si = np.zeros((self.capacity, state_ids_dim), dtype=np.int32)
         self.cf = np.zeros((self.capacity, max_cands, cand_dim), dtype=np.float16)
@@ -117,6 +119,7 @@ class PivotalSILBuffer:
         self.pos = 0
         self.total_added = 0
         self.pivotal_eps = 0
+        self._cdf: Optional[np.ndarray] = None
 
     def push_episode(
         self,
@@ -125,6 +128,7 @@ class PivotalSILBuffer:
         keep_prob: float,
         rng: np.random.Generator,
         is_pivotal: bool = False,
+        late_boost: float = 1.0,
     ) -> int:
         if not frames or weight <= 0.0:
             return 0
@@ -138,6 +142,7 @@ class PivotalSILBuffer:
         if is_pivotal:
             self.pivotal_eps += 1
         w = float(weight)
+        lb = float(late_boost)
         for sf, si, cf, ci, cm, hf, hm, act in chosen:
             i = self.pos
             self.sf[i] = sf
@@ -148,21 +153,34 @@ class PivotalSILBuffer:
             self.hf[i] = hf
             self.hm[i] = hm
             self.act[i] = act
-            self.wt[i] = w
+            # v4.3: sf[7] = ante / 8.0 -> >= 0.62 corresponds strictly to Ante 5..8 late-game decisions
+            self.wt[i] = (w * lb) if (lb > 1.0 and sf.shape[0] > 7 and float(sf[7]) >= 0.62) else w
             self.pos = (i + 1) % self.capacity
             if self.size < self.capacity:
                 self.size += 1
             self.total_added += 1
+        self._cdf = None
         return len(chosen)
 
     def sample(self, batch_size: int, rng: np.random.Generator, device: torch.device):
-        w = self.wt[: self.size].astype(np.float64)
-        wsum = w.sum()
-        if wsum <= 0.0:
+        if self.uniform_weights:
             idx = rng.integers(0, self.size, size=batch_size)
         else:
-            p = w / wsum
-            idx = rng.choice(self.size, size=batch_size, replace=(batch_size > self.size), p=p)
+            if self._cdf is None:
+                w = self.wt[: self.size].astype(np.float64)
+                wsum = w.sum()
+                if wsum <= 0.0:
+                    self._cdf = np.empty(0, dtype=np.float64)
+                else:
+                    cdf = np.cumsum(w)
+                    cdf /= cdf[-1]
+                    cdf[-1] = 1.0
+                    self._cdf = cdf
+            if self._cdf.size == 0:
+                idx = rng.integers(0, self.size, size=batch_size)
+            else:
+                idx = np.searchsorted(self._cdf, rng.random(batch_size), side="right")
+                np.clip(idx, 0, self.size - 1, out=idx)
         return (
             torch.from_numpy(self.sf[idx].astype(np.float32)).to(device, non_blocking=True),
             torch.from_numpy(self.si[idx]).to(device, non_blocking=True),
@@ -424,13 +442,19 @@ def main() -> int:
     ap.add_argument("--sil-cap", type=int, default=24576, help="Max winning transitions in ReST ring buffer")
     ap.add_argument("--sil-mb", type=int, default=256, help="SIL batch size per PPO minibatch")
 
-    # v4.0/v4.1: Per-phase closed-loop entropy targeting, auto zero-init column boost, rare-macro exploration, & keep-optim warmup
+    # v4.0/v4.1/v4.3: Per-phase closed-loop entropy targeting, auto immature column boost, rare-macro exploration, EMA & GPU speedups
     ap.add_argument("--phase-ent", action="store_true", help="Independent per-phase entropy controllers for PreBlind/Blind/Shop/Pack")
     ap.add_argument("--phase-ent-targets", type=str, default="0.11,0.46,0.40,0.36", help="Comma-separated multi-choice target entropy for PreBlind,Blind,Shop,Pack")
     ap.add_argument("--phase-ent-end-scale", type=float, default=1.0, help="v4.1: linearly anneal phase-ent targets from 1.0x to this scale over frac in [0.3, 1.0]")
-    ap.add_argument("--new-col-lr-mult", type=float, default=1.0, help="Effective Actor step multiplier for genuinely near-zero newly expanded tail columns (norm < 1e-3)")
-    ap.add_argument("--rare-macro-eps", type=float, default=0.0, help="v4.1: training-only unbiased off-policy IS exploration floor for Director's Cut ($25+) and RerollBoss (scary boss); 0 in polish/eval")
+    ap.add_argument("--new-col-lr-mult", type=float, default=1.0, help="Effective step multiplier for immature newly expanded tail columns (norm < 0.20, Actor & Critic)")
+    ap.add_argument("--rare-macro-eps", type=float, default=0.0, help="v4.1: training-only unbiased off-policy IS exploration floor for Director's Cut ($25+) and RerollBoss (scary boss)")
+    ap.add_argument("--rare-macro-decay-frac", type=float, default=1.0, help="v4.3: linearly decay rare-macro-eps to 0 by this round frac (1.0 = constant)")
     ap.add_argument("--keep-optim-warmup", type=int, default=8, help="Linear LR warmup updates (0.2x->1.0x) when --keep-optim is set")
+    ap.add_argument("--sil-late-boost", type=float, default=1.0, help="v4.3: sampling weight multiplier for Ante 5-8 frames inside Pivotal SIL buffer")
+    ap.add_argument("--aux-buf-every", type=int, default=1, help="v4.3: run SIL/outcome auxiliary forward passes every K minibatches (cuts redundant GPU work)")
+    ap.add_argument("--min-early-stop-frac", type=float, default=0.0, help="v4.3: minimum round frac before dev >= target_win_rate early-stop is allowed")
+    ap.add_argument("--ema-decay", type=float, default=0.0, help="v4.3: Polyak EMA decay (e.g. 0.992) to maintain smooth in-round ema.pt shadow weights (0 disables)")
+    ap.add_argument("--compile", action="store_true", help="v4.3: enable torch.compile on CUDA hot paths for ~1.5-2x GPU speedup")
 
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
@@ -569,8 +593,32 @@ def main() -> int:
 
     actor_params = list(model.actor_parameters())
     critic_params = list(model.critic_parameters())
-    actor_opt = torch.optim.AdamW(actor_params, lr=args.lr, eps=1e-5, weight_decay=1e-4)
-    critic_opt = torch.optim.AdamW(critic_params, lr=args.lr * args.critic_lr_mult, eps=1e-5, weight_decay=1e-4)
+    opt_kwargs: Dict[str, object] = {"eps": 1e-5, "weight_decay": 1e-4}
+    if device.type == "cuda":
+        opt_kwargs["fused"] = True
+    try:
+        actor_opt = torch.optim.AdamW(actor_params, lr=args.lr, **opt_kwargs)
+        critic_opt = torch.optim.AdamW(critic_params, lr=args.lr * args.critic_lr_mult, **opt_kwargs)
+    except (TypeError, RuntimeError):
+        opt_kwargs.pop("fused", None)
+        actor_opt = torch.optim.AdamW(actor_params, lr=args.lr, **opt_kwargs)
+        critic_opt = torch.optim.AdamW(critic_params, lr=args.lr * args.critic_lr_mult, **opt_kwargs)
+
+    # v4.3: optional torch.compile on CUDA hot paths (raw `model` remains untouched for clean state_dict/ckpt saving!)
+    fn_roll = model
+    fn_full = model.forward_full
+    fn_logits = model.forward_logits
+    fn_win = model.forward_win_logit
+    compiled_ok = False
+    if args.compile and device.type == "cuda" and hasattr(torch, "compile"):
+        try:
+            fn_roll = torch.compile(model, mode="default")
+            fn_full = torch.compile(model.forward_full, mode="default")
+            fn_logits = torch.compile(model.forward_logits, mode="default")
+            fn_win = torch.compile(model.forward_win_logit, mode="default")
+            compiled_ok = True
+        except Exception as ex:
+            print(f"[compile] Fallback to eager mode: {ex}", flush=True)
 
     if resumed_ck is not None and args.keep_optim:
         try:
@@ -582,13 +630,15 @@ def main() -> int:
             print(f"[optim] Skipped restoring AdamW state (arch changed): {ex}", flush=True)
 
     print(
-        f"device={device} amp={amp_label} params={model.param_count():,} "
+        f"device={device} amp={amp_label} fused={bool(opt_kwargs.get('fused', False))} compile={compiled_ok} "
+        f"params={model.param_count():,} "
         f"(actor={sum(p.numel() for p in actor_params):,} critic={sum(p.numel() for p in critic_params):,}) "
         f"v3={{jsa:{model.use_joker_self_attn}, ha:{model.use_hand_attn}, decV:{model.decouple_value}, "
         f"dual:{model.use_dual_critic}, aux:{model.use_aux_heads}}} "
-        f"envs={args.num_envs} thr={args.threads} T={args.rollout_len} batch={args.num_envs * args.rollout_len:,} "
+        f"envs={args.num_envs} thr={args.threads} T={args.rollout_len} batch={args.num_envs * args.rollout_len:,} mb={args.minibatch_size} "
         f"rs={args.reward_scale} vf={args.vf_loss} G={args.seed_group_size} grpo={args.grpo_coef} "
-        f"sil={args.sil_coef} scale={cur_scale:.2f}->{scale_target:.2f} rep={args.replay_frac:.2f}",
+        f"sil={args.sil_coef}(late={args.sil_late_boost}x,every={args.aux_buf_every}) ema={args.ema_decay} "
+        f"scale={cur_scale:.2f}->{scale_target:.2f} rep={args.replay_frac:.2f}",
         flush=True,
     )
 
@@ -699,10 +749,11 @@ def main() -> int:
             env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
         )
     if model.use_dual_critic and args.win_bce_coef > 0.0:
-        # v4.0: Complete-episode (step 0..done) buffer eliminates T=128 right-censoring on win_prob_head!
+        # v4.0/v4.3: Complete-episode (step 0..done) uniform buffer eliminates T=128 right-censoring & O(N) CDF overhead!
         outcome_buf = PivotalSILBuffer(
             24576, env.state_dim, env.state_ids_dim,
             env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
+            uniform_weights=True,
         )
     if sil_buf is not None or outcome_buf is not None:
         ep_frames = [[] for _ in range(n)]
@@ -732,7 +783,7 @@ def main() -> int:
             # All-win trivial god-seed: strongly downweight to avoid sloppy imitation
             wt, kp, piv = 0.15, 0.10, False
         for frames in eps_list:
-            sil_buf.push_episode(frames, wt, kp, rng, is_pivotal=piv)
+            sil_buf.push_episode(frames, wt, kp, rng, is_pivotal=piv, late_boost=args.sil_late_boost)
 
     env.reset()
     recent_wins: deque[float] = deque(maxlen=512)
@@ -758,9 +809,11 @@ def main() -> int:
     pe_hi = [0.022, 0.012, 0.032, 0.032]
     last_pe = [0.0, 0.0, 0.0, 0.0]
 
-    # v4.2: auto-detect newly expanded OR immature (norm < 0.20) tail columns so v4.1 cols (currently ~0.05) & dormant Stake 4+ sticker cols (0.0) get boosted while matured v3.2/v4.0 cols (>= 0.29) stay at 1.0x LR!
+    # v4.2/v4.3: auto-detect newly expanded OR immature (norm < 0.20) tail columns on BOTH Actor & Critic!
     new_s_idx: Optional[torch.Tensor] = None
     new_c_idx: Optional[torch.Tensor] = None
+    new_vs_idx: Optional[torch.Tensor] = None
+    new_vc_idx: Optional[torch.Tensor] = None
     boost_hsb = False
     if float(args.new_col_lr_mult) > 1.0:
         with torch.no_grad():
@@ -774,15 +827,58 @@ def main() -> int:
                 ci_nz = torch.nonzero(cn < 0.20, as_tuple=False).squeeze(-1) + 96
                 if ci_nz.numel() > 0:
                     new_c_idx = ci_nz.to(device)
+            if getattr(model, "decouple_value", False):
+                if hasattr(model, "v_state_in") and model.v_state_in.weight.shape[1] > 504:
+                    vsn = model.v_state_in.weight[:, 504:].float().norm(dim=0)
+                    vsi_nz = torch.nonzero(vsn < 0.20, as_tuple=False).squeeze(-1) + 504
+                    if vsi_nz.numel() > 0:
+                        new_vs_idx = vsi_nz.to(device)
+                if hasattr(model, "v_cand_enc") and model.v_cand_enc.weight.shape[1] > 78:
+                    vcn = model.v_cand_enc.weight[:, 78:].float().norm(dim=0)
+                    vci_nz = torch.nonzero(vcn < 0.20, as_tuple=False).squeeze(-1) + 78
+                    if vci_nz.numel() > 0:
+                        new_vc_idx = vci_nz.to(device)
             if getattr(model, "has_hand_sel_bias", False) and float(model.hand_sel_bias.float().norm().item()) < 0.05:
                 boost_hsb = True
         print(
             f"[new-col-boost] mult={args.new_col_lr_mult:.2f}x "
             f"state_cols={0 if new_s_idx is None else int(new_s_idx.numel())} "
             f"cand_cols={0 if new_c_idx is None else int(new_c_idx.numel())} "
-            f"hand_sel_bias={boost_hsb} rare_macro_eps={args.rare_macro_eps:.3f}",
+            f"v_state_cols={0 if new_vs_idx is None else int(new_vs_idx.numel())} "
+            f"v_cand_cols={0 if new_vc_idx is None else int(new_vc_idx.numel())} "
+            f"hand_sel_bias={boost_hsb} rare_macro_eps={args.rare_macro_eps:.3f}(decay@{args.rare_macro_decay_frac:.2f})",
             flush=True,
         )
+
+    # v4.3: optional in-round Polyak EMA shadow weights (saved to ema.pt at round end)
+    ema_sd: Optional[Dict[str, torch.Tensor]] = None
+    ema_updates = 0
+    if float(args.ema_decay) > 0.0:
+        ema_sd = {k: v.detach().float().clone() for k, v in model.state_dict().items()}
+
+    def save_ema_ckpt(step_now: int, upd_now: int) -> None:
+        if ema_sd is None or ema_updates < 5:
+            return
+        ep = args.out_dir / "ema.pt"
+        tmp = ep.with_suffix(".tmp")
+        torch.save(
+            {
+                "model": {k: v.detach().cpu() for k, v in ema_sd.items()},
+                "model_cfg": model_cfg,
+                "meta": {
+                    "global_step": step_now,
+                    "upd": upd_now,
+                    "best_dev_wr": best_dev_wr,
+                    "reward_scale": args.reward_scale,
+                    "cur_scale": round(cur_scale, 3),
+                    "is_ema": True,
+                    "ema_decay": float(args.ema_decay),
+                    "ema_updates": ema_updates,
+                },
+            },
+            tmp,
+        )
+        tmp.replace(ep)
 
     print(f"=== PPO Training: {num_updates} updates (target {args.total_steps:,} steps, cap {args.max_minutes:.0f}m) ===", flush=True)
     try:
@@ -816,6 +912,16 @@ def main() -> int:
             )
             in_critic_warmup = upd <= args.critic_warmup_updates
 
+            # v4.3: optional linear decay of rare-macro exploration floor (e.g., first 25% of polish, 0% thereafter)
+            if args.rare_macro_eps > 0.0:
+                if args.rare_macro_decay_frac < 1.0:
+                    rm_scale = max(0.0, 1.0 - frac / max(1e-4, float(args.rare_macro_decay_frac)))
+                    rare_eps_now = float(args.rare_macro_eps) * rm_scale
+                else:
+                    rare_eps_now = float(args.rare_macro_eps)
+            else:
+                rare_eps_now = 0.0
+
             t_roll = time.perf_counter()
             ep_seg_start = np.zeros((n,), dtype=np.int32)
             model.eval()
@@ -837,12 +943,12 @@ def main() -> int:
                     hf_t = torch.from_numpy(env.hand_f).to(device, non_blocking=True)
                     hm_t = torch.from_numpy(env.hand_mask).to(device, non_blocking=True)
                     with amp_ctx:
-                        logits, val = model(sf_t, si_t, cf_t, ci_t, cm_t, hf_t, hm_t)
+                        logits, val = fn_roll(sf_t, si_t, cf_t, ci_t, cm_t, hf_t, hm_t)
                     log_probs = F.log_softmax(logits, dim=-1)
                     probs = log_probs.exp()
                     beh_probs = probs
-                    if args.rare_macro_eps > 0.0 and cf_t.shape[-1] >= 79:
-                        eps_dc = float(args.rare_macro_eps)
+                    if rare_eps_now > 0.0 and cf_t.shape[-1] >= 79:
+                        eps_dc = rare_eps_now
                         eps_br = min(0.40, eps_dc * 4.0)
                         valid_m = cm_t > 0
                         # Director's Cut / Retcon when holding >= $25 (sf[21] = money/50 >= 0.50)
@@ -850,19 +956,20 @@ def main() -> int:
                         dc_m = valid_m & rich_m & (cf_t[:, :, 8] > 0.5) & (cf_t[:, :, 72] > 0.5)
                         # RerollBoss when upcoming boss is scary/danger (v41[0] = cf[:, :, 78] > 0.5)
                         br_m = valid_m & (cf_t[:, :, 2] > 0.5) & (cf_t[:, :, 78] > 0.5)
-                        if dc_m.any() or br_m.any():
-                            boost = dc_m.to(probs.dtype) * eps_dc + br_m.to(probs.dtype) * eps_br
-                            bsum = boost.sum(dim=-1, keepdim=True).clamp(max=0.45)
-                            has_b = bsum > 0.0
-                            beh_probs = torch.where(has_b, probs * (1.0 - bsum) + boost, probs)
-                            beh_probs = beh_probs / beh_probs.sum(dim=-1, keepdim=True).clamp_min(1e-12)
+                        boost = dc_m.to(probs.dtype) * eps_dc + br_m.to(probs.dtype) * eps_br
+                        bsum = boost.sum(dim=-1, keepdim=True).clamp(max=0.45)
+                        has_b = bsum > 0.0
+                        beh_probs = torch.where(has_b, probs * (1.0 - bsum) + boost, probs)
+                        beh_probs = beh_probs / beh_probs.sum(dim=-1, keepdim=True).clamp_min(1e-12)
                     act = torch.multinomial(beh_probs, 1).squeeze(-1)
                     lp = torch.log(beh_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12))
 
-                    act_np = act.cpu().numpy().astype(np.int32)
+                    # v4.3: single combined GPU->CPU sync per rollout step instead of 3 separate syncs!
+                    packed = torch.stack((act.float(), lp.float(), val.float()), dim=0).cpu().numpy()
+                    act_np = packed[0].astype(np.int32)
                     buf_act[t] = act_np
-                    buf_logp[t] = lp.cpu().numpy()
-                    buf_val[t] = val.cpu().numpy()
+                    buf_logp[t] = packed[1]
+                    buf_val[t] = packed[2]
 
                     if ep_frames is not None:
                         pass  # populated in vectorized slices on episode-end / rollout-end below!
@@ -971,14 +1078,14 @@ def main() -> int:
                                 fr.append((s_sf[k], s_si[k], s_cf[k], s_ci[k], s_cm[k], s_hf[k], s_hm[k], int(s_ac[k])))
 
                 with amp_ctx:
-                    _, last_val = model(
-                        torch.from_numpy(env.state_f).to(device),
-                        torch.from_numpy(env.state_ids).to(device),
-                        torch.from_numpy(env.cand_f).to(device),
-                        torch.from_numpy(env.cand_ids).to(device),
-                        torch.from_numpy(env.cand_mask).to(device),
-                        torch.from_numpy(env.hand_f).to(device),
-                        torch.from_numpy(env.hand_mask).to(device),
+                    _, last_val = fn_roll(
+                        torch.from_numpy(env.state_f).to(device, non_blocking=True),
+                        torch.from_numpy(env.state_ids).to(device, non_blocking=True),
+                        torch.from_numpy(env.cand_f).to(device, non_blocking=True),
+                        torch.from_numpy(env.cand_ids).to(device, non_blocking=True),
+                        torch.from_numpy(env.cand_mask).to(device, non_blocking=True),
+                        torch.from_numpy(env.hand_f).to(device, non_blocking=True),
+                        torch.from_numpy(env.hand_mask).to(device, non_blocking=True),
                     )
             roll_s = time.perf_counter() - t_roll
             global_step += batch_steps
@@ -1157,17 +1264,23 @@ def main() -> int:
 
             model.train()
             mb = args.minibatch_size
-            pg_l, vf_l, wb_l, aux_l, sil_l, ent_l, kl_l, clip_f, bc_kl_l = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
-            pe_sum = [0.0, 0.0, 0.0, 0.0]
-            pe_cnt = [0, 0, 0, 0]
-            agn_l, cgn_l, agn_n, cgn_n, n_mb = 0.0, 0.0, 0, 0, 0
+            aux_every = max(1, int(args.aux_buf_every))
+            # v4.3: 0-sync GPU scalar accumulators eliminate ~864 CUDA pipeline stalls per PPO update!
+            acc = torch.zeros(13, dtype=torch.float32, device=device)
+            # indices: 0=pg, 1=vf, 2=wb, 3=aux, 4=sil, 5=ent, 6=kl, 7=clip, 8=bckl, 9=agn, 10=agn_n, 11=cgn, 12=cgn_n
+            pe_sum_t = torch.zeros(4, dtype=torch.float32, device=device)
+            pe_cnt_t = torch.zeros(4, dtype=torch.float32, device=device)
+            n_mb = 0
+            wb_n = 0
+            sil_n = 0
 
             for _ in range(args.ppo_epochs):
                 perm = torch.randperm(batch_steps, device=device)
                 for start in range(0, batch_steps, mb):
                     idx = perm[start : start + mb]
+                    do_aux_buf = (n_mb % aux_every) == 0
                     with amp_ctx:
-                        out = model.forward_full(
+                        out = fn_full(
                             f_sf[idx], f_si[idx], f_cf[idx], f_ci[idx], f_cm[idx], f_hf[idx], f_hm[idx]
                         )
                     logits = out["logits"]
@@ -1209,24 +1322,27 @@ def main() -> int:
                             vc = f_old_val[idx] + torch.clamp(new_val - f_old_val[idx], -band, band)
                             value_loss = 0.5 * torch.max((new_val - ret_mb) ** 2, (vc - ret_mb) ** 2).mean()
 
-                    # Dual-Critic exact BCE win-probability head (v4.0: unbiased complete-episode buffer avoids T=128 right-censoring!)
+                    # Dual-Critic exact BCE win-probability head (v4.0/v4.3: complete-episode buffer, decimated via --aux-buf-every)
                     critic_loss = value_loss
-                    wb_val = 0.0
                     if win_logit is not None and args.win_bce_coef > 0.0:
                         if outcome_buf is not None and outcome_buf.size >= 512:
-                            osf, osi, ocf, oci, ocm, ohf, ohm, owon, _ = outcome_buf.sample(args.sil_mb, rng, device)
-                            with amp_ctx:
-                                o_wl = model.forward_win_logit(osf, osi, ocf, oci, ocm, ohf, ohm)
-                            if o_wl is not None:
-                                wb = F.binary_cross_entropy_with_logits(o_wl, owon.float())
-                                critic_loss = critic_loss + args.win_bce_coef * wb
-                                wb_val = float(wb.item())
+                            if do_aux_buf:
+                                osf, osi, ocf, oci, ocm, ohf, ohm, owon, _ = outcome_buf.sample(args.sil_mb, rng, device)
+                                with amp_ctx:
+                                    o_wl = fn_win(osf, osi, ocf, oci, ocm, ohf, ohm)
+                                if o_wl is not None:
+                                    wb = F.binary_cross_entropy_with_logits(o_wl, owon.float())
+                                    critic_loss = critic_loss + args.win_bce_coef * wb
+                                    acc[2] = acc[2] + wb.detach()
+                                    wb_n += 1
                         elif f_win_tgt is not None and f_win_msk is not None:
-                            wm = f_win_msk[idx] > 0.5
-                            if wm.any():
-                                wb = F.binary_cross_entropy_with_logits(win_logit[wm], f_win_tgt[idx][wm])
-                                critic_loss = critic_loss + args.win_bce_coef * wb
-                                wb_val = float(wb.item())
+                            wm_f = (f_win_msk[idx] > 0.5).to(win_logit.dtype)
+                            wm_cnt = wm_f.sum()
+                            wb_raw = F.binary_cross_entropy_with_logits(win_logit, f_win_tgt[idx], reduction="none")
+                            wb = (wb_raw * wm_f).sum() / wm_cnt.clamp_min(1.0)
+                            critic_loss = critic_loss + args.win_bce_coef * wb
+                            acc[2] = acc[2] + wb.detach()
+                            wb_n += 1
 
                     valid = f_cm[idx].bool()
                     safe_lp = torch.where(valid, log_p, torch.zeros_like(log_p))
@@ -1238,50 +1354,44 @@ def main() -> int:
                     if args.phase_ent:
                         ent_bonus = torch.zeros((), dtype=entropy.dtype, device=device)
                     for pid in range(4):
-                        pm = is_choice & (ph_id == pid)
-                        cnt_p = int(pm.sum().item())
-                        if cnt_p > 0:
-                            mp_ent = ent_row[pm].mean()
-                            pe_sum[pid] += float(mp_ent.detach().item()) * cnt_p
-                            pe_cnt[pid] += cnt_p
-                            if args.phase_ent:
-                                wp = min(1.0, cnt_p / 32.0) * (0.25 if pid == 0 else 1.0)
-                                ent_bonus = ent_bonus + (phase_ent_coef[pid] * wp) * mp_ent
+                        pm_f = (is_choice & (ph_id == pid)).to(ent_row.dtype)
+                        cnt_f = pm_f.sum()
+                        ent_sum_p = (ent_row * pm_f).sum()
+                        pe_sum_t[pid] = pe_sum_t[pid] + ent_sum_p.detach()
+                        pe_cnt_t[pid] = pe_cnt_t[pid] + cnt_f.detach()
+                        if args.phase_ent:
+                            mp_ent = ent_sum_p / cnt_f.clamp_min(1.0)
+                            wp = (cnt_f / 32.0).clamp(max=1.0) * (0.25 if pid == 0 else 1.0)
+                            ent_bonus = ent_bonus + (phase_ent_coef[pid] * wp) * mp_ent
 
                     actor_loss = policy_loss - ent_bonus
                     if kl_coef > 0.0 and f_ref_lp is not None:
                         safe_ref_lp = torch.where(valid, f_ref_lp[idx], torch.zeros_like(log_p))
                         bc_kl = (probs * (safe_lp - safe_ref_lp)).sum(dim=-1).mean()
                         actor_loss = actor_loss + kl_coef * bc_kl
-                        bc_kl_l += float(bc_kl.item())
+                        acc[8] = acc[8] + bc_kl.detach()
 
-                    # Dense per-step Actor auxiliary heads (P2-8)
-                    aux_val = 0.0
+                    # Dense per-step Actor auxiliary heads (P2-8, branchless 0-sync GPU masks)
                     if aux_out is not None and args.aux_coef > 0.0 and not in_critic_warmup:
-                        a_terms = []
-                        bm = f_boss_msk[idx] > 0.5
-                        if bm.any():
-                            a_terms.append(F.binary_cross_entropy_with_logits(aux_out[bm, 0], f_boss_tgt[idx][bm]))
-                        am = f_win_msk[idx] > 0.5
-                        if am.any():
-                            a_terms.append(F.smooth_l1_loss(aux_out[am, 1], f_ante_tgt[idx][am], beta=0.25))
-                        sm = f_score_msk[idx] > 0.5
-                        if sm.any():
-                            a_terms.append(F.smooth_l1_loss(aux_out[sm, 2], f_score_tgt[idx][sm], beta=0.25))
-                        if a_terms:
-                            al = sum(a_terms) / len(a_terms)
-                            actor_loss = actor_loss + args.aux_coef * al
-                            aux_val = float(al.item())
+                        bm_f = (f_boss_msk[idx] > 0.5).to(aux_out.dtype)
+                        am_f = (f_win_msk[idx] > 0.5).to(aux_out.dtype)
+                        sm_f = (f_score_msk[idx] > 0.5).to(aux_out.dtype)
+                        al_b = (F.binary_cross_entropy_with_logits(aux_out[:, 0], f_boss_tgt[idx], reduction="none") * bm_f).sum() / bm_f.sum().clamp_min(1.0)
+                        al_a = (F.smooth_l1_loss(aux_out[:, 1], f_ante_tgt[idx], beta=0.25, reduction="none") * am_f).sum() / am_f.sum().clamp_min(1.0)
+                        al_s = (F.smooth_l1_loss(aux_out[:, 2], f_score_tgt[idx], beta=0.25, reduction="none") * sm_f).sum() / sm_f.sum().clamp_min(1.0)
+                        hb = (bm_f.sum() > 0).to(aux_out.dtype)
+                        ha = (am_f.sum() > 0).to(aux_out.dtype)
+                        hs = (sm_f.sum() > 0).to(aux_out.dtype)
+                        denom_a = (hb + ha + hs).clamp_min(1.0)
+                        al = (al_b * hb + al_a * ha + al_s * hs) / denom_a
+                        actor_loss = actor_loss + args.aux_coef * al
+                        acc[3] = acc[3] + al.detach()
 
-                    # v4.0 fixed Pivotal-Seed ReST / SIL loss:
-                    # - Gate p in [0.02, 0.78] with smooth detached weight in [0.25, 1.0] (NO clamp(max=1.5) deadzone at p < 0.223!)
-                    # - NO double swt multiplication (sil_buf.sample() already samples proportional to wt!)
-                    # - Normalize by full minibatch size sact.numel() so sharpening naturally decays as confident moves pass 0.78!
-                    sil_val = 0.0
-                    if sil_buf is not None and args.sil_coef > 0.0 and sil_buf.size >= 512 and not in_critic_warmup:
+                    # v4.0/v4.3 fixed Pivotal-Seed ReST / SIL loss (decimated via --aux-buf-every)
+                    if do_aux_buf and sil_buf is not None and args.sil_coef > 0.0 and sil_buf.size >= 512 and not in_critic_warmup:
                         ssf, ssi, scf, sci, scm, shf, shm, sact, _ = sil_buf.sample(args.sil_mb, rng, device)
                         with amp_ctx:
-                            s_logits = model.forward_logits(ssf, ssi, scf, sci, scm, shf, shm)
+                            s_logits = fn_logits(ssf, ssi, scf, sci, scm, shf, shm)
                         s_lp = F.log_softmax(s_logits, dim=-1)
                         s_lpa = s_lp.gather(-1, sact.unsqueeze(-1)).squeeze(-1)
                         s_prob = s_lpa.detach().exp()
@@ -1290,7 +1400,8 @@ def main() -> int:
                         soft_w = (s_prob / 0.15).clamp(min=0.25, max=1.0).to(s_lpa.dtype)
                         sl = (tr_gate * soft_w * (-s_lpa).clamp(max=5.5)).sum() / float(max(1, sact.numel()))
                         actor_loss = actor_loss + args.sil_coef * sl
-                        sil_val = float(sl.item())
+                        acc[4] = acc[4] + sl.detach()
+                        sil_n += 1
 
                     actor_opt.zero_grad(set_to_none=True)
                     critic_opt.zero_grad(set_to_none=True)
@@ -1298,43 +1409,48 @@ def main() -> int:
 
                     nc_mult = float(args.new_col_lr_mult)
                     nc_snaps = []
-                    if (not in_critic_warmup) and nc_mult > 1.0:
+                    if nc_mult > 1.0:
                         with torch.no_grad():
-                            if new_s_idx is not None:
-                                nc_snaps.append((model.state_in.weight, new_s_idx, model.state_in.weight.index_select(1, new_s_idx).detach().clone()))
-                            if new_c_idx is not None:
-                                nc_snaps.append((model.cand_in.weight, new_c_idx, model.cand_in.weight.index_select(1, new_c_idx).detach().clone()))
-                            if boost_hsb:
-                                nc_snaps.append((model.hand_sel_bias, None, model.hand_sel_bias.detach().clone()))
+                            if not in_critic_warmup:
+                                if new_s_idx is not None:
+                                    nc_snaps.append((model.state_in.weight, new_s_idx, model.state_in.weight.index_select(1, new_s_idx).detach().clone()))
+                                if new_c_idx is not None:
+                                    nc_snaps.append((model.cand_in.weight, new_c_idx, model.cand_in.weight.index_select(1, new_c_idx).detach().clone()))
+                                if boost_hsb:
+                                    nc_snaps.append((model.hand_sel_bias, None, model.hand_sel_bias.detach().clone()))
+                            if new_vs_idx is not None:
+                                nc_snaps.append((model.v_state_in.weight, new_vs_idx, model.v_state_in.weight.index_select(1, new_vs_idx).detach().clone()))
+                            if new_vc_idx is not None:
+                                nc_snaps.append((model.v_cand_enc.weight, new_vc_idx, model.v_cand_enc.weight.index_select(1, new_vc_idx).detach().clone()))
 
                     if ppo_scaler is not None:
                         ppo_scaler.scale(total_loss).backward()
                         if not in_critic_warmup:
                             ppo_scaler.unscale_(actor_opt)
                             agn = nn.utils.clip_grad_norm_(actor_params, args.max_grad_norm)
-                            if torch.isfinite(agn):
-                                agn_l += float(agn.item())
-                                agn_n += 1
+                            afin = torch.isfinite(agn)
+                            acc[9] = acc[9] + torch.where(afin, agn.float(), torch.zeros((), device=device))
+                            acc[10] = acc[10] + afin.float()
                             ppo_scaler.step(actor_opt)
                         ppo_scaler.unscale_(critic_opt)
                         cgn = nn.utils.clip_grad_norm_(critic_params, args.critic_max_grad_norm)
-                        if torch.isfinite(cgn):
-                            cgn_l += float(cgn.item())
-                            cgn_n += 1
+                        cfin = torch.isfinite(cgn)
+                        acc[11] = acc[11] + torch.where(cfin, cgn.float(), torch.zeros((), device=device))
+                        acc[12] = acc[12] + cfin.float()
                         ppo_scaler.step(critic_opt)
                         ppo_scaler.update()
                     else:
                         total_loss.backward()
                         if not in_critic_warmup:
                             agn = nn.utils.clip_grad_norm_(actor_params, args.max_grad_norm)
-                            if torch.isfinite(agn):
-                                agn_l += float(agn.item())
-                                agn_n += 1
+                            afin = torch.isfinite(agn)
+                            acc[9] = acc[9] + torch.where(afin, agn.float(), torch.zeros((), device=device))
+                            acc[10] = acc[10] + afin.float()
                             actor_opt.step()
                         cgn = nn.utils.clip_grad_norm_(critic_params, args.critic_max_grad_norm)
-                        if torch.isfinite(cgn):
-                            cgn_l += float(cgn.item())
-                            cgn_n += 1
+                        cfin = torch.isfinite(cgn)
+                        acc[11] = acc[11] + torch.where(cfin, cgn.float(), torch.zeros((), device=device))
+                        acc[12] = acc[12] + cfin.float()
                         critic_opt.step()
 
                     if nc_snaps:
@@ -1343,23 +1459,37 @@ def main() -> int:
                             for param, cidx, snap in nc_snaps:
                                 if cidx is None:
                                     delta = param.data - snap
-                                    if torch.isfinite(delta).all():
-                                        param.data.add_(delta, alpha=alpha_extra)
+                                    safe_d = torch.where(torch.isfinite(delta), delta, torch.zeros_like(delta))
+                                    param.data.add_(safe_d, alpha=alpha_extra)
                                 else:
                                     cur_cols = param.data.index_select(1, cidx)
                                     delta = cur_cols - snap
-                                    if torch.isfinite(delta).all():
-                                        param.data.index_copy_(1, cidx, cur_cols + alpha_extra * delta)
+                                    safe_d = torch.where(torch.isfinite(delta), delta, torch.zeros_like(delta))
+                                    param.data.index_copy_(1, cidx, cur_cols + alpha_extra * safe_d)
 
-                    pg_l += float(policy_loss.item())
-                    vf_l += float(value_loss.item())
-                    wb_l += wb_val
-                    aux_l += aux_val
-                    sil_l += sil_val
-                    ent_l += float(entropy.item())
-                    kl_l += float(approx_kl.item())
-                    clip_f += float(c_frac.item())
+                    acc[0] = acc[0] + policy_loss.detach()
+                    acc[1] = acc[1] + value_loss.detach()
+                    acc[5] = acc[5] + entropy.detach()
+                    acc[6] = acc[6] + approx_kl.detach()
+                    acc[7] = acc[7] + c_frac.detach()
                     n_mb += 1
+
+            # v4.3: Single consolidated GPU->CPU scalar read after all PPO epochs!
+            acc_v = acc.cpu().tolist()
+            pg_l, vf_l, wb_l, aux_l, sil_l, ent_l, kl_l, clip_f, bc_kl_l, agn_l, agn_n, cgn_l, cgn_n = acc_v
+            pe_sum = pe_sum_t.cpu().tolist()
+            pe_cnt = pe_cnt_t.cpu().tolist()
+
+            # v4.3: Polyak EMA weight update (1x per PPO update, <0.5ms overhead)
+            if ema_sd is not None and not in_critic_warmup:
+                with torch.no_grad():
+                    d_ema = min(float(args.ema_decay), (ema_updates + 1.0) / (ema_updates + 10.0))
+                    for k, v in model.state_dict().items():
+                        if v.is_floating_point():
+                            ema_sd[k].mul_(d_ema).add_(v.detach().float(), alpha=1.0 - d_ema)
+                        else:
+                            ema_sd[k].copy_(v)
+                    ema_updates += 1
 
             opt_s = time.perf_counter() - t_opt
             last_entropy = ent_l / max(1, n_mb)
@@ -1378,8 +1508,8 @@ def main() -> int:
                 tr_ante = float(np.mean(recent_antes)) if recent_antes else 0.0
                 tr_len = float(np.mean(recent_lens)) if recent_lens else 0.0
                 tr_trunc = float(np.mean(recent_truncs)) if recent_truncs else 0.0
-                agn_avg = agn_l / max(1, agn_n)
-                cgn_avg = cgn_l / max(1, cgn_n)
+                agn_avg = agn_l / max(1.0, agn_n)
+                cgn_avg = cgn_l / max(1.0, cgn_n)
                 rec = {
                     "phase": "ppo",
                     "upd": upd,
@@ -1390,9 +1520,9 @@ def main() -> int:
                     "train_trunc": round(tr_trunc, 4),
                     "pg_loss": round(pg_l / n_mb, 4),
                     "vf_loss": round(vf_l / n_mb, 4),
-                    "win_bce": round(wb_l / n_mb, 4),
+                    "win_bce": round(wb_l / max(1, wb_n), 4),
                     "aux_loss": round(aux_l / n_mb, 4),
-                    "sil_loss": round(sil_l / n_mb, 4),
+                    "sil_loss": round(sil_l / max(1, sil_n), 4),
                     "sil_size": sil_buf.size if sil_buf is not None else 0,
                     "sil_piv_eps": sil_buf.pivotal_eps if sil_buf is not None else 0,
                     "grpo_frac": round(grpo_frac, 3),
@@ -1473,8 +1603,8 @@ def main() -> int:
                         critic_opt=critic_opt,
                     )
                     print(f"  >>> Saved new best.pt (dev wr={best_dev_wr:.4f}, ante={best_dev_ante:.2f})", flush=True)
-                if ev["win_rate"] >= args.target_win_rate and ev["ci95"][0] > 0.55:
-                    print(f"Reached target dev win rate {ev['win_rate']:.4f} >= {args.target_win_rate:.4f}; stopping early!", flush=True)
+                if ev["win_rate"] >= args.target_win_rate and ev["ci95"][0] > 0.55 and frac >= float(args.min_early_stop_frac):
+                    print(f"Reached target dev win rate {ev['win_rate']:.4f} >= {args.target_win_rate:.4f} (frac={frac:.2f}); stopping early!", flush=True)
                     save_ckpt(
                         args.out_dir / "latest.pt",
                         model,
@@ -1483,6 +1613,7 @@ def main() -> int:
                         {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
                         critic_opt=critic_opt,
                     )
+                    save_ema_ckpt(global_step, upd)
                     break
 
             if upd % args.save_every == 0 or upd == num_updates:
@@ -1494,6 +1625,7 @@ def main() -> int:
                     {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
                     critic_opt=critic_opt,
                 )
+                save_ema_ckpt(global_step, upd)
 
             if elapsed_m >= args.max_minutes:
                 print(f"Hit time budget {elapsed_m:.1f}m >= {args.max_minutes:.1f}m; saving & finishing.", flush=True)
@@ -1505,6 +1637,7 @@ def main() -> int:
                     {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
                     critic_opt=critic_opt,
                 )
+                save_ema_ckpt(global_step, upd)
                 break
     finally:
         env.close()
