@@ -14,6 +14,7 @@ use features::{
     STATE_DIM, STATE_IDS_DIM,
 };
 use heuristic::pick_heuristic_action;
+use std::collections::VecDeque;
 use std::ffi::CStr;
 use std::hash::{Hash, Hasher};
 use std::os::raw::c_char;
@@ -24,6 +25,98 @@ use std::thread::{self, JoinHandle};
 pub const MAX_MACRO_STEPS: u32 = 600;
 // [ante, round, money, score_log, won, steps, boss_idx, truncated, boss_cleared, play_score_log10, active_scale]
 pub const INFO_DIM: usize = 11;
+/// Hard safety barrier: training hard-seed replay strictly refuses any seed < 1_000_000_000
+/// so dev (800k), val (820k), diagnostic audit (850k), and test (900k) seeds can NEVER leak into training!
+pub const MIN_HARD_SEED: u64 = 1_000_000_000;
+pub const MAX_HARD_POOL: usize = 8192;
+
+struct HardSeedBank {
+    pool: Vec<u64>,
+    write_pos: usize,
+    cursor: usize,
+    lo_grp: usize,
+    hi_grp: usize,
+    group_base_ep: Vec<usize>,
+    group_hist: Vec<VecDeque<u64>>,
+}
+
+impl HardSeedBank {
+    fn new() -> Self {
+        Self {
+            pool: Vec::new(),
+            write_pos: 0,
+            cursor: 0,
+            lo_grp: 0,
+            hi_grp: 0,
+            group_base_ep: Vec::new(),
+            group_hist: Vec::new(),
+        }
+    }
+
+    fn set_groups(&mut self, lo_grp: usize, hi_grp: usize) {
+        let hi = hi_grp.max(lo_grp);
+        self.lo_grp = lo_grp;
+        self.hi_grp = hi;
+        let n = hi.saturating_sub(lo_grp);
+        self.group_base_ep = vec![0; n];
+        self.group_hist = (0..n).map(|_| VecDeque::new()).collect();
+    }
+
+    fn reset_schedules(&mut self) {
+        for b in &mut self.group_base_ep {
+            *b = 0;
+        }
+        for q in &mut self.group_hist {
+            q.clear();
+        }
+    }
+
+    fn push_seeds(&mut self, seeds: &[u64]) -> usize {
+        let mut added = 0_usize;
+        for &s in seeds {
+            if s < MIN_HARD_SEED {
+                continue;
+            }
+            if self.pool.len() < MAX_HARD_POOL {
+                self.pool.push(s);
+            } else {
+                self.pool[self.write_pos % MAX_HARD_POOL] = s;
+                self.write_pos = self.write_pos.wrapping_add(1);
+            }
+            added += 1;
+        }
+        added
+    }
+
+    /// Return the exact same hard seed for all G envs in `grp` at episode index `ep_idx`.
+    fn seed_for(&mut self, grp: usize, ep_idx: usize) -> Option<u64> {
+        if self.pool.is_empty() || grp < self.lo_grp || grp >= self.hi_grp {
+            return None;
+        }
+        let g_off = grp - self.lo_grp;
+        if g_off >= self.group_hist.len() {
+            return None;
+        }
+        let base = self.group_base_ep[g_off];
+        if ep_idx < base {
+            // Extreme lag fallback (>64 episodes behind leader in same group)
+            return Some(self.pool[ep_idx % self.pool.len()]);
+        }
+        let rel = ep_idx - base;
+        let hist = &mut self.group_hist[g_off];
+        while hist.len() <= rel {
+            let s = self.pool[self.cursor % self.pool.len()];
+            self.cursor = self.cursor.wrapping_add(1);
+            hist.push_back(s);
+        }
+        let seed = hist[rel];
+        while hist.len() > 64 {
+            hist.pop_front();
+            self.group_base_ep[g_off] += 1;
+        }
+        Some(seed)
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct RewardConfig {
@@ -113,6 +206,7 @@ pub struct EnvSlot {
     pub auto_hand_order: bool,
     pub last_was_reorder: bool,
     pub ep_return: f32,
+    pub hard_ep_idx: usize,
 }
 
 impl EnvSlot {
@@ -141,6 +235,7 @@ impl EnvSlot {
             auto_hand_order,
             last_was_reorder: false,
             ep_return: 0.0,
+            hard_ep_idx: 0,
         };
         s.advance_trivial();
         s.refresh_cands(index);
@@ -426,6 +521,8 @@ struct SharedDispatch {
     env_stakes: Mutex<Vec<i32>>,
     env_scales: Mutex<Vec<f64>>,
     seed_group: Mutex<Option<(u64, usize)>>,
+    hard_active: AtomicBool,
+    hard_bank: Mutex<HardSeedBank>,
     start_barrier: Barrier,
     done_barrier: Barrier,
 }
@@ -469,6 +566,8 @@ impl BalatroVecEnv {
             env_stakes: Mutex::new(vec![stake; num_envs]),
             env_scales: Mutex::new(vec![0.0_f64; num_envs]),
             seed_group: Mutex::new(None),
+            hard_active: AtomicBool::new(false),
+            hard_bank: Mutex::new(HardSeedBank::new()),
             start_barrier: Barrier::new(num_threads + 1),
             done_barrier: Barrier::new(num_threads + 1),
         });
@@ -532,8 +631,11 @@ impl BalatroVecEnv {
                             let estakes = sh.env_stakes.lock().unwrap().clone();
                             let escales = sh.env_scales.lock().unwrap().clone();
                             let sgrp = *sh.seed_group.lock().unwrap();
+                            let hard_on = sh.hard_active.load(Ordering::Relaxed);
+                            let g_sz_r = sgrp.map(|(_, g)| g.max(1)).unwrap_or(1);
                             for (local_i, slot) in slots.iter_mut().enumerate() {
                                 let ei = start + local_i;
+                                slot.hard_ep_idx = 0;
                                 let changed = slot.auto_hand_order != aho;
                                 slot.auto_hand_order = aho;
                                 let new_st = estakes[ei];
@@ -544,16 +646,27 @@ impl BalatroVecEnv {
                                 slot.config.blind_scale_override = new_sc;
                                 if let Some(sp) = seeds {
                                     slot.reset_seed(*sp.add(ei), &idx);
-                                } else if let Some((gb, gs)) = sgrp {
-                                    let g = gs.max(1);
-                                    let n_groups = ((num_envs + g - 1) / g).max(1) as u64;
-                                    slot.seed_stride = n_groups;
-                                    slot.reset_seed(gb.wrapping_add((ei / g) as u64), &idx);
-                                } else if changed_cfg {
-                                    let sc = slot.seed_cursor;
-                                    slot.reset_seed(sc, &idx);
-                                } else if changed {
-                                    slot.refresh_cands(&idx);
+                                } else {
+                                    let hard_init = if hard_on {
+                                        let mut hb = sh.hard_bank.lock().unwrap();
+                                        hb.seed_for(ei / g_sz_r, 0)
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(hs) = hard_init {
+                                        slot.hard_ep_idx = 1;
+                                        slot.reset_seed(hs, &idx);
+                                    } else if let Some((gb, gs)) = sgrp {
+                                        let g = gs.max(1);
+                                        let n_groups = ((num_envs + g - 1) / g).max(1) as u64;
+                                        slot.seed_stride = n_groups;
+                                        slot.reset_seed(gb.wrapping_add((ei / g) as u64), &idx);
+                                    } else if changed_cfg {
+                                        let sc = slot.seed_cursor;
+                                        slot.reset_seed(sc, &idx);
+                                    } else if changed {
+                                        slot.refresh_cands(&idx);
+                                    }
                                 }
                                 slot.write_obs(
                                     &idx,
@@ -600,6 +713,14 @@ impl BalatroVecEnv {
                             let ds_p = sh.done_seeds_ptr.load(Ordering::Relaxed) as *mut u64;
                             let estakes = sh.env_stakes.lock().unwrap().clone();
                             let escales = sh.env_scales.lock().unwrap().clone();
+                            let hard_on = sh.hard_active.load(Ordering::Relaxed);
+                            let (g_sz_s, h_lo_s, h_hi_s) = if hard_on {
+                                let gs = sh.seed_group.lock().unwrap().map(|(_, g)| g.max(1)).unwrap_or(1);
+                                let hb = sh.hard_bank.lock().unwrap();
+                                (gs, hb.lo_grp, hb.hi_grp)
+                            } else {
+                                (1, 0, 0)
+                            };
                             unsafe {
                                 let acts = actions_ptr as *const i32;
                                 let sf = state_f as *mut f32;
@@ -620,17 +741,35 @@ impl BalatroVecEnv {
                                     let cfg_dirty = prev_auto
                                         && (slot.config.stake != want_st
                                             || slot.config.blind_scale_override != want_sc);
-                                    if cfg_dirty {
+                                    let grp = ei / g_sz_s;
+                                    let in_hard_grp = prev_auto && hard_on && grp >= h_lo_s && grp < h_hi_s;
+                                    let custom_reset = cfg_dirty || in_hard_grp;
+                                    if custom_reset {
                                         slot.auto_reset = false;
                                     }
                                     let a = (*acts.add(ei)).max(0) as usize;
                                     let (r, d, info) = slot.step_one(a, &rcfg, &idx);
-                                    if cfg_dirty {
+                                    if custom_reset {
                                         slot.auto_reset = prev_auto;
                                         if d {
-                                            slot.config.stake = want_st;
-                                            slot.config.blind_scale_override = want_sc;
-                                            let next_seed = slot.seed_cursor.wrapping_add(slot.seed_stride);
+                                            if cfg_dirty {
+                                                slot.config.stake = want_st;
+                                                slot.config.blind_scale_override = want_sc;
+                                            }
+                                            let next_seed = if in_hard_grp {
+                                                let hs = {
+                                                    let mut hb = sh.hard_bank.lock().unwrap();
+                                                    hb.seed_for(grp, slot.hard_ep_idx)
+                                                };
+                                                if let Some(s) = hs {
+                                                    slot.hard_ep_idx = slot.hard_ep_idx.wrapping_add(1);
+                                                    s
+                                                } else {
+                                                    slot.seed_cursor.wrapping_add(slot.seed_stride)
+                                                }
+                                            } else {
+                                                slot.seed_cursor.wrapping_add(slot.seed_stride)
+                                            };
                                             slot.reset_seed(next_seed, &idx);
                                         }
                                     }
@@ -708,6 +847,9 @@ impl BalatroVecEnv {
         cand_mask: &mut [u8],
     ) {
         assert_eq!(state_f.len(), self.num_envs * STATE_DIM);
+        if self.shared.hard_active.load(Ordering::Relaxed) {
+            self.shared.hard_bank.lock().unwrap().reset_schedules();
+        }
         assert_eq!(state_ids.len(), self.num_envs * STATE_IDS_DIM);
         assert_eq!(cand_f.len(), self.num_envs * MAX_CANDS * CAND_DIM);
         assert_eq!(cand_ids.len(), self.num_envs * MAX_CANDS);
@@ -1055,6 +1197,40 @@ pub unsafe extern "C" fn bvec_set_seed_group_size(
     }
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn bvec_set_hard_seed_groups(
+    ptr: *mut BalatroVecEnv,
+    lo_grp: i32,
+    hi_grp: i32,
+) {
+    if ptr.is_null() {
+        return;
+    }
+    let env = &*ptr;
+    let lo = lo_grp.max(0) as usize;
+    let hi = hi_grp.max(0) as usize;
+    let mut hb = env.shared.hard_bank.lock().unwrap();
+    hb.set_groups(lo, hi);
+    env.shared.hard_active.store(hb.hi_grp > hb.lo_grp && !hb.pool.is_empty(), Ordering::Relaxed);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bvec_push_hard_seeds(
+    ptr: *mut BalatroVecEnv,
+    seeds: *const u64,
+    len: i32,
+) -> i32 {
+    if ptr.is_null() || seeds.is_null() || len <= 0 {
+        return 0;
+    }
+    let env = &*ptr;
+    let sl = std::slice::from_raw_parts(seeds, len as usize);
+    let mut hb = env.shared.hard_bank.lock().unwrap();
+    let added = hb.push_seeds(sl);
+    env.shared.hard_active.store(hb.hi_grp > hb.lo_grp && !hb.pool.is_empty(), Ordering::Relaxed);
+    added as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1212,5 +1388,17 @@ mod tests {
         }
         vec.reset(None, &mut sf, &mut si, &mut cf, &mut ci, &mut cm);
         assert_eq!(ss, vec![5000, 5000, 5000, 5000, 5001, 5001, 5001, 5001]);
+
+        // v4.4: verify G-aligned Hard-Seed Replay AND strict seed >= 1_000_000_000 isolation guard
+        let mixed_seeds: [u64; 5] = [800_001, 820_002, 900_003, 5_600_000_111, 5_600_000_222];
+        unsafe {
+            bvec_set_hard_seed_groups(&mut vec, 1, 2);
+            let added = bvec_push_hard_seeds(&mut vec, mixed_seeds.as_ptr(), mixed_seeds.len() as i32);
+            assert_eq!(added, 2, "must reject dev/val/test seeds < 1_000_000_000");
+        }
+        vec.reset(None, &mut sf, &mut si, &mut cf, &mut ci, &mut cm);
+        // Group 0 keeps normal seeds (5000), Group 1 gets aligned hard seed (5_600_000_111)!
+        assert_eq!(ss[0..4], [5000, 5000, 5000, 5000]);
+        assert_eq!(ss[4..8], [5_600_000_111, 5_600_000_111, 5_600_000_111, 5_600_000_111]);
     }
 }

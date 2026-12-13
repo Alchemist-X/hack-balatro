@@ -4,7 +4,7 @@ from __future__ import annotations
 import ctypes
 import platform
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
@@ -126,6 +126,14 @@ class BalatroVecEnv:
             lib.bvec_set_env_configs.restype = None
             lib.bvec_set_seed_group_size.argtypes = [c_vp, ctypes.c_uint64, ctypes.c_int32]
             lib.bvec_set_seed_group_size.restype = None
+            self._has_hard_seed_abi = hasattr(lib, "bvec_set_hard_seed_groups") and hasattr(lib, "bvec_push_hard_seeds")
+            if self._has_hard_seed_abi:
+                lib.bvec_set_hard_seed_groups.argtypes = [c_vp, ctypes.c_int32, ctypes.c_int32]
+                lib.bvec_set_hard_seed_groups.restype = None
+                lib.bvec_push_hard_seeds.argtypes = [c_vp, c_u64_p, ctypes.c_int32]
+                lib.bvec_push_hard_seeds.restype = ctypes.c_int32
+        else:
+            self._has_hard_seed_abi = False
 
         self.state_dim = int(lib.bvec_state_dim())
         self.state_ids_dim = int(lib.bvec_state_ids_dim())
@@ -241,6 +249,26 @@ class BalatroVecEnv:
             self._lib.bvec_set_seed_group_size(
                 self._handle, ctypes.c_uint64(int(base_seed)), ctypes.c_int32(int(group_size))
             )
+
+    def set_hard_seed_groups(self, lo_grp: int, hi_grp: int) -> None:
+        """Assign seed-group range `[lo_grp, hi_grp)` to replay hard training seeds (>= 1e9)."""
+        if self._has_hard_seed_abi:
+            self._lib.bvec_set_hard_seed_groups(
+                self._handle, ctypes.c_int32(int(lo_grp)), ctypes.c_int32(int(hi_grp))
+            )
+
+    def push_hard_seeds(self, seeds: Sequence[int] | np.ndarray) -> int:
+        """Append training-only hard seeds (>= 1_000_000_000) to the Rust hard-seed bank."""
+        if not self._has_hard_seed_abi:
+            return 0
+        arr = np.ascontiguousarray(seeds, dtype=np.uint64)
+        if arr.size == 0:
+            return 0
+        return int(
+            self._lib.bvec_push_hard_seeds(
+                self._handle, arr.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)), ctypes.c_int32(int(arr.size))
+            )
+        )
 
     def set_auto_hand_order(self, enabled: bool) -> None:
         self._lib.bvec_set_auto_hand_order(self._handle, ctypes.c_uint8(1 if enabled else 0))

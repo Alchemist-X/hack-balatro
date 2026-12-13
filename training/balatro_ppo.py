@@ -234,6 +234,30 @@ def build_curriculum_arrays(
     return stakes, scales, is_replay
 
 
+def build_hard_seed_mask(
+    num_envs: int,
+    is_replay: np.ndarray,
+    hard_seed_frac: float,
+    group_size: int,
+) -> Tuple[np.ndarray, int, int]:
+    """Partition `[hard_lo_grp, hard_hi_grp)` immediately before tail replay groups for Hard-Seed Replay."""
+    is_hard = np.zeros((num_envs,), dtype=bool)
+    if hard_seed_frac <= 0.0:
+        return is_hard, 0, 0
+    g = max(1, int(group_size))
+    n_groups = max(1, (num_envs + g - 1) // g)
+    rep_idxs = np.nonzero(is_replay)[0]
+    hard_hi_grp = (int(rep_idxs[0]) // g) if rep_idxs.size > 0 else n_groups
+    if hard_hi_grp < 2:
+        return is_hard, 0, 0
+    n_hard_g = min(max(1, int(round(n_groups * hard_seed_frac))), hard_hi_grp // 2)
+    hard_lo_grp = hard_hi_grp - n_hard_g
+    lo = hard_lo_grp * g
+    hi = min(num_envs, hard_hi_grp * g)
+    is_hard[lo:hi] = True
+    return is_hard, hard_lo_grp, hard_hi_grp
+
+
 def save_ckpt(
     path: Path,
     model: BalatroActorCritic,
@@ -455,6 +479,12 @@ def main() -> int:
     ap.add_argument("--min-early-stop-frac", type=float, default=0.0, help="v4.3: minimum round frac before dev >= target_win_rate early-stop is allowed")
     ap.add_argument("--ema-decay", type=float, default=0.0, help="v4.3: Polyak EMA decay (e.g. 0.992) to maintain smooth in-round ema.pt shadow weights (0 disables)")
     ap.add_argument("--compile", action="store_true", help="v4.3: enable torch.compile on CUDA hot paths for ~1.5-2x GPU speedup")
+
+    # v4.4: Training-only Ante 5-8 Hard-Seed Replay (G-aligned groups, strict seed >= 1e9 isolation)
+    ap.add_argument("--hard-seed-frac", type=float, default=0.0, help="Fraction of env groups replaying hard training seeds (Ante >= min_ante losses)")
+    ap.add_argument("--hard-seed-min-ante", type=int, default=5, help="Minimum terminal Ante on loss to enqueue a training seed into hard-seed bank")
+    ap.add_argument("--hard-seed-pool-in", type=Path, default=None, help="Optional JSON file of prior-round training hard seeds (>= 1e9) to warm-start")
+    ap.add_argument("--hard-seed-pool-out", type=Path, default=None, help="Optional JSON output path to persist unsolved training hard seeds for next round")
 
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
@@ -785,13 +815,52 @@ def main() -> int:
         for frames in eps_list:
             sil_buf.push_episode(frames, wt, kp, rng, is_pivotal=piv, late_boost=args.sil_late_boost)
 
+    is_hard_env, hard_lo_grp, hard_hi_grp = build_hard_seed_mask(
+        args.num_envs, is_replay_env, args.hard_seed_frac, args.seed_group_size
+    )
+    hard_seed_list: List[int] = []
+    hard_seed_set: set[int] = set()
+    new_hard_seeds: List[int] = []
+    if hard_hi_grp > hard_lo_grp:
+        env.set_hard_seed_groups(hard_lo_grp, hard_hi_grp)
+        if args.hard_seed_pool_in and args.hard_seed_pool_in.exists():
+            try:
+                raw_hp = json.loads(args.hard_seed_pool_in.read_text())
+                cand_seeds = raw_hp.get("seeds", raw_hp) if isinstance(raw_hp, dict) else raw_hp
+                for s_val in cand_seeds:
+                    sv = int(s_val)
+                    if sv >= 1_000_000_000 and sv not in hard_seed_set:
+                        hard_seed_set.add(sv)
+                        hard_seed_list.append(sv)
+                if len(hard_seed_list) > 4096:
+                    hard_seed_list = hard_seed_list[-4096:]
+                    hard_seed_set = set(hard_seed_list)
+                if hard_seed_list:
+                    pushed0 = env.push_hard_seeds(hard_seed_list)
+                    print(
+                        f"[hard-seed] Warm-started {pushed0} hard seeds from {args.hard_seed_pool_in.name} "
+                        f"on groups [{hard_lo_grp}, {hard_hi_grp}) ({int(is_hard_env.sum())}/{args.num_envs} envs, min_ante={args.hard_seed_min_ante})",
+                        flush=True,
+                    )
+            except Exception as ex:
+                print(f"[hard-seed] warn loading {args.hard_seed_pool_in}: {ex}", flush=True)
+        else:
+            print(
+                f"[hard-seed] Active online mining on groups [{hard_lo_grp}, {hard_hi_grp}) "
+                f"({int(is_hard_env.sum())}/{args.num_envs} envs, min_ante={args.hard_seed_min_ante})",
+                flush=True,
+            )
+
     env.reset()
     recent_wins: deque[float] = deque(maxlen=512)
     recent_antes: deque[float] = deque(maxlen=512)
     recent_lens: deque[float] = deque(maxlen=512)
     recent_truncs: deque[float] = deque(maxlen=512)
+    hard_wins: deque[float] = deque(maxlen=256)
     curr_tier_wins: deque[float] = deque(maxlen=max(128, args.scale_min_eps * 2))
     scale_promotions = 0
+    sps_sum = 0.0
+    sps_cnt = 0
     global_step = start_step
     t_start = time.perf_counter()
     last_entropy = 0.0
@@ -874,6 +943,8 @@ def main() -> int:
                     "is_ema": True,
                     "ema_decay": float(args.ema_decay),
                     "ema_updates": ema_updates,
+                    "avg_sps": round(sps_sum / max(1, sps_cnt), 1),
+                    "hard_pool_size": len(hard_seed_list),
                 },
             },
             tmp,
@@ -996,7 +1067,10 @@ def main() -> int:
                             buf_ep_ret_end[t, ei] = ep_r
                             running_ep_ret[ei] = 0.0
                             sid = int(env.done_seeds[ei])
-                            if not is_replay_env[ei]:
+                            ante_end = int(round(float(inf[0])))
+                            if is_hard_env[ei]:
+                                hard_wins.append(won_f)
+                            elif not is_replay_env[ei]:
                                 recent_antes.append(float(inf[0]))
                                 recent_wins.append(won_f)
                                 recent_lens.append(float(inf[5]))
@@ -1005,6 +1079,20 @@ def main() -> int:
                                     ep_sc = float(inf[10]) if env.info_dim >= 11 else cur_scale
                                     if abs(ep_sc - cur_scale) < 0.05:
                                         curr_tier_wins.append(won_f)
+                                # v4.4: Mine fresh training-only Ante >= min_ante failures into Hard-Seed Bank
+                                if (
+                                    hard_hi_grp > hard_lo_grp
+                                    and won_f < 0.5
+                                    and ante_end >= args.hard_seed_min_ante
+                                    and sid >= 1_000_000_000
+                                    and sid not in hard_seed_set
+                                ):
+                                    hard_seed_set.add(sid)
+                                    hard_seed_list.append(sid)
+                                    new_hard_seeds.append(sid)
+                                    if len(hard_seed_list) > 4096:
+                                        old_hs = hard_seed_list.pop(0)
+                                        hard_seed_set.discard(old_hs)
 
                             # Record same-seed outcome (keep replay tagged distinctly via high bit)
                             key_sid = sid if not is_replay_env[ei] else (sid ^ (1 << 62))
@@ -1029,7 +1117,8 @@ def main() -> int:
                                 ep_frames[ei] = []
                                 if not is_replay_env[ei]:
                                     want_sil = sil_buf is not None and won_f > 0.5
-                                    want_out = outcome_buf is not None
+                                    # Exclude hard-seed envs from calibrated outcome_buf so P(win|s) stays unbiased!
+                                    want_out = outcome_buf is not None and (not is_hard_env[ei])
                                     if want_sil or want_out:
                                         rem_cap = 450 - len(fr)  # v4.0 fix: preserve Ante 7-8 of rich winning runs (was 260)
                                         if rem_cap > 0 and t >= seg_start:
@@ -1055,6 +1144,11 @@ def main() -> int:
                                                 flush_pending_seed(ok, force=True)
                                 if key_sid in pending_wins:
                                     flush_pending_seed(key_sid, force=False)
+
+                # v4.4: push newly mined Ante 5-8 hard training seeds once per rollout update
+                if new_hard_seeds and hard_hi_grp > hard_lo_grp:
+                    env.push_hard_seeds(new_hard_seeds)
+                    new_hard_seeds.clear()
 
                 # Carry unfinished non-replay episode tails across rollout boundary in 1 vectorized slice per env
                 if ep_frames is not None:
@@ -1502,6 +1596,9 @@ def main() -> int:
                         phase_ent_coef[pid] = float(np.clip(phase_ent_coef[pid] + step_p, pe_lo[pid], pe_hi[pid]))
             elapsed_m = (time.perf_counter() - t_start) / 60.0
             sps = batch_steps / max(1e-6, roll_s + opt_s)
+            sps_sum += sps
+            sps_cnt += 1
+            avg_sps = sps_sum / sps_cnt
 
             if upd == 1 or upd % args.log_every == 0 or upd == num_updates:
                 tr_wr = float(np.mean(recent_wins)) if recent_wins else 0.0
@@ -1540,15 +1637,19 @@ def main() -> int:
                     "lr": round(lr_now, 7),
                     "ent_coef": round(ent_coef, 6),
                     "sps": round(sps, 1),
+                    "avg_sps": round(avg_sps, 1),
+                    "hard_pool": len(hard_seed_list),
+                    "hard_wr": round(float(np.mean(hard_wins)), 4) if hard_wins else None,
                     "roll_s": round(roll_s, 2),
                     "opt_s": round(opt_s, 2),
                     "elapsed_m": round(elapsed_m, 2),
                 }
                 w_tag = "[WU]" if in_critic_warmup else ""
                 sc_tag = f" sc={cur_scale:.2f}" if cur_scale > 0.0 else ""
+                hs_tag = f" hs={len(hard_seed_list)}({float(np.mean(hard_wins)):.2f})" if (hard_hi_grp > hard_lo_grp and hard_wins) else (f" hs={len(hard_seed_list)}" if hard_hi_grp > hard_lo_grp else "")
                 print(
                     f"[PPO{w_tag} {upd:4d}/{num_updates}] step={global_step:>10,} | "
-                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag} | "
+                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag}{hs_tag} | "
                     f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.4f} wb={rec['win_bce']:.3f} "
                     f"ev={rec['explained_var']:.3f} agn={agn_avg:.2f} cgn={cgn_avg:.2f} "
                     f"aux={rec['aux_loss']:.3f} sil={rec['sil_loss']:.3f}({rec['sil_piv_eps']}) "
@@ -1598,6 +1699,8 @@ def main() -> int:
                             "reward_scale": args.reward_scale,
                             "cur_scale": round(cur_scale, 3),
                             "scale_promotions": scale_promotions,
+                            "avg_sps": round(avg_sps, 1),
+                            "hard_pool_size": len(hard_seed_list),
                             "dev_eval": ev,
                         },
                         critic_opt=critic_opt,
@@ -1610,7 +1713,7 @@ def main() -> int:
                         model,
                         actor_opt,
                         model_cfg,
-                        {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
+                        {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
                         critic_opt=critic_opt,
                     )
                     save_ema_ckpt(global_step, upd)
@@ -1622,7 +1725,7 @@ def main() -> int:
                     model,
                     actor_opt,
                     model_cfg,
-                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
+                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
                     critic_opt=critic_opt,
                 )
                 save_ema_ckpt(global_step, upd)
@@ -1634,12 +1737,46 @@ def main() -> int:
                     model,
                     actor_opt,
                     model_cfg,
-                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3)},
+                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
                     critic_opt=critic_opt,
                 )
                 save_ema_ckpt(global_step, upd)
                 break
     finally:
+        if args.hard_seed_pool_out and hard_seed_list:
+            try:
+                # Graduate already-mastered seeds (>= 62.5% win rate over >= 4 attempts) out of the hard pool
+                kept_hs: List[int] = []
+                for s_val in hard_seed_list:
+                    if s_val < 1_000_000_000:
+                        continue
+                    outs = seed_outcomes.get(s_val)
+                    if outs and len(outs) >= 4:
+                        s_wr = sum(1 for w, _ in outs if w > 0.5) / len(outs)
+                        if s_wr >= 0.625:
+                            continue
+                    kept_hs.append(int(s_val))
+                if len(kept_hs) > 4096:
+                    kept_hs = kept_hs[-4096:]
+                args.hard_seed_pool_out.parent.mkdir(parents=True, exist_ok=True)
+                tmp_hp = args.hard_seed_pool_out.with_suffix(".tmp")
+                tmp_hp.write_text(
+                    json.dumps(
+                        {
+                            "stake": args.stake,
+                            "min_ante": args.hard_seed_min_ante,
+                            "count": len(kept_hs),
+                            "seeds": kept_hs,
+                        }
+                    )
+                )
+                tmp_hp.replace(args.hard_seed_pool_out)
+                print(
+                    f"[hard-seed] Saved {len(kept_hs)} unsolved training hard seeds (from {len(hard_seed_list)}) -> {args.hard_seed_pool_out.name}",
+                    flush=True,
+                )
+            except Exception as ex:
+                print(f"[hard-seed] warn saving {args.hard_seed_pool_out}: {ex}", flush=True)
         env.close()
 
     best_path = args.out_dir / "best.pt"

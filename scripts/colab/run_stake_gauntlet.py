@@ -38,7 +38,7 @@ import torch
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 from training.balatro_net import BalatroActorCritic, expand_checkpoint_to_v3
-from training.eval_policy import evaluate_policy
+from training.eval_policy import audit_policy_behavior, evaluate_policy
 
 STAKE_NAMES = {
     1: "White",
@@ -229,6 +229,245 @@ def ckpt_step(ckpt_path: Path) -> int | None:
     return int(st) if st is not None else None
 
 
+def audit_ckpt(
+    ckpt_path: Path,
+    device: torch.device,
+    stake: int,
+    deck: str,
+    num_seeds: int,
+    seed_offset: int,
+    threads: int,
+    auto_hand_order: bool = True,
+) -> dict:
+    ck = torch.load(ckpt_path, map_location=device, weights_only=False)
+    model = BalatroActorCritic(**ck["model_cfg"]).to(device).eval()
+    model.load_state_dict(ck["model"])
+    use_amp = device.type in ("cuda", "mps")
+    return audit_policy_behavior(
+        model,
+        device,
+        stake=stake,
+        deck=deck,
+        num_seeds=num_seeds,
+        seed_offset=seed_offset,
+        num_threads=threads,
+        use_bf16=use_amp,
+        auto_hand_order=auto_hand_order,
+    )
+
+
+def format_audit_lines(tag: str, aud: dict) -> str:
+    br = aud.get("boss_reroll_scary_take_rate")
+    br_s = f"{br:.0%}({aud.get('boss_reroll_scary_opps', 0)})" if br is not None else "-"
+    dc = aud.get("dc_take_rate")
+    dc_s = f"{dc:.0%}({aud.get('dc_opps', 0)})" if dc is not None else "-"
+    alerts = aud.get("structural_alerts") or []
+    al_s = ",".join(alerts) if alerts else "none"
+    return (
+        f"  [AUDIT-{aud.get('num_seeds', 0)} {tag} @{aud.get('seed_offset', 850000)}] "
+        f"greedy={aud.get('greedy_wr', 0.0):.2%} sampled={aud.get('sampled_wr', 0.0):.2%} "
+        f"gap={aud.get('greedy_gap', 0.0):+.2%} A{aud.get('mean_ante', 0.0):.2f} | "
+        f"A5-8_loss={aud.get('late_loss_share', 0.0):.1%} hoard20={aud.get('hoard_death_20_rate', 0.0):.1%} "
+        f"emptyJ={aud.get('empty_joker_loss_rate', 0.0):.1%} et(L/W)={aud.get('mean_loss_eternals', 0.0):.2f}/{aud.get('mean_win_eternals', 0.0):.2f}\n"
+        f"    macros/run: reroll={aud.get('shop_reroll_per_run', 0.0):.2f} sell={aud.get('sell_joker_per_run', 0.0):.2f} "
+        f"skip={aud.get('skip_blind_per_run', 0.0):.2f} buyEt={aud.get('buy_eternal_joker_per_run', 0.0):.2f} "
+        f"DC={dc_s} bossReroll={br_s} | alerts=[{al_s}]"
+    )
+
+
+def select_v44_round_schedule(
+    *,
+    v3: bool,
+    rnd: int,
+    stake: int,
+    best_val_wr: float,
+    target_wr: float,
+    win_reward_s3: float,
+    has_imm: bool,
+    need_warm_adapt: bool,
+    no_improve_streak: int,
+    polish_streak: int,
+    last_mode: str,
+    cur_scale_lvl: float,
+    vanilla_scale: float,
+    base_rare_eps: float,
+    base_new_col_mult: float,
+    base_sil_late_boost: float,
+    base_hard_seed_frac: float,
+    base_ema_decay: float,
+    audit: dict | None = None,
+) -> dict:
+    """Safe closed-loop v4.4 round scheduler.
+
+    Strictly holds `gamma=0.999` and `win_reward=win_reward_s3` constant across modes in v3/v4
+    (zero auto-reward hacking!) while using diagnostic audit telemetry (`greedy_gap`,
+    `late_loss_share`, `early_loss_share`) + immature-column detection to prevent destructive
+    re-heating into `explore` once a checkpoint is already strong (>= 44%).
+    """
+    gap = target_wr - best_val_wr
+    aud = audit or {}
+    greedy_gap = float(aud.get("greedy_gap", 0.0))
+    late_loss_share = float(aud.get("late_loss_share", 0.68))
+    early_loss_share = float(aud.get("early_loss_share", 0.32))
+
+    win_base = (
+        win_reward_s3
+        if v3
+        else (25.0 if stake <= 2 else (win_reward_s3 if stake <= 5 else max(win_reward_s3 + 6.0, 46.0)))
+    )
+    scale_ready = cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05
+
+    run_warm_adapt = bool(v3 and rnd == 1 and need_warm_adapt and gap <= 0.14)
+    # Escape stalled ultra-cold polish if 3 rounds stalled, OR 2 rounds stalled with tiny greedy_gap (<1.5%)
+    polish_stuck = (polish_streak >= 3 and no_improve_streak >= 3) or (
+        v3 and polish_streak >= 2 and no_improve_streak >= 2 and greedy_gap < 0.015
+    )
+    trigger_polish = (not run_warm_adapt) and (not polish_stuck) and scale_ready and (
+        (gap <= 0.095)
+        or (v3 and best_val_wr >= 0.46 and greedy_gap >= 0.035)
+        or (v3 and best_val_wr >= 0.44 and no_improve_streak >= 1 and last_mode in ("explore", "adapt"))
+        or (no_improve_streak >= 2 and last_mode != "polish")
+    )
+
+    if trigger_polish:
+        mode_tag = "polish"
+        if not v3:
+            lr, lr_min = ("4.5e-5", "4.0e-6")
+            ent_s, ent_e, ent_cap = ("0.0014", "0.00015", "0.34")
+            pe_targets = "0.035,0.32,0.22,0.20"
+            pe_end_scale = 0.72
+        elif polish_streak == 0:
+            lr, lr_min = ("2.6e-5", "3.0e-6")
+            ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.32")
+            pe_targets = "0.035,0.30,0.21,0.19"
+            pe_end_scale = 0.72
+        elif polish_streak == 1:
+            lr, lr_min = ("1.6e-5", "2.0e-6")
+            ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.26")
+            pe_targets = "0.026,0.23,0.16,0.145"
+            pe_end_scale = 0.80
+        else:
+            lr, lr_min = ("1.0e-5", "1.5e-6")
+            ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.22")
+            pe_targets = "0.022,0.19,0.135,0.125"
+            pe_end_scale = 0.85
+        r_rare_eps = 0.025 if has_imm else 0.0
+        r_rare_decay = 0.25 if has_imm else 1.0
+        nc_mult = 2.5 if has_imm else 1.0
+        r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        clip = "0.11" if (v3 and polish_streak >= 2) else ("0.12" if (v3 and polish_streak >= 1) else ("0.13" if v3 else "0.14"))
+        gamma = "0.999" if v3 else ("0.9988" if stake >= 3 else "0.998")
+        win_r = f"{win_base:.1f}" if v3 else f"{win_base + 4.0:.1f}"
+        prefer_train_cur = (last_mode == "warm_adapt")
+    elif run_warm_adapt:
+        mode_tag = "warm_adapt"
+        lr, lr_min = ("3.5e-5", "8.0e-6")
+        ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.40")
+        pe_targets = "0.060,0.36,0.28,0.25"
+        pe_end_scale = 0.85
+        r_rare_eps = min(0.06, float(base_rare_eps))
+        r_rare_decay = 0.60
+        nc_mult = base_new_col_mult
+        r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        clip = "0.14"
+        gamma = "0.999"
+        win_r = f"{win_base:.1f}"
+        prefer_train_cur = True
+    elif polish_stuck or (v3 and (best_val_wr >= 0.42 or gap <= 0.18 or (not has_imm and best_val_wr >= 0.38))) or (not v3 and gap <= 0.11):
+        mode_tag = "adapt"
+        # v4.4: calmer controlled adapt prevents Wave 8's 6h over-heated explore trap!
+        lr, lr_min = ("4.5e-5", "8.0e-6") if v3 else ("8.0e-5", "1.8e-5")
+        ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.42") if v3 else ("0.0038", "0.0010", "0.52")
+        pe_targets = "0.065,0.38,0.30,0.27"
+        pe_end_scale = 0.82
+        r_rare_eps = min(0.05, float(base_rare_eps)) if (has_imm or best_val_wr < 0.48) else 0.025
+        r_rare_decay = 0.50
+        nc_mult = base_new_col_mult if (rnd == 1 and need_warm_adapt) else (max(1.0, base_new_col_mult * 0.625) if has_imm else 1.0)
+        r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        clip = "0.14" if v3 else "0.16"
+        gamma = "0.999" if v3 else ("0.9985" if stake >= 3 else "0.9975")
+        win_r = f"{win_base:.1f}"
+        prefer_train_cur = not polish_stuck
+    else:
+        mode_tag = "explore"
+        lr, lr_min = ("6.5e-5", "1.2e-5") if v3 else ("1.1e-4", "2.5e-5")
+        ent_s, ent_e, ent_cap = ("0.0020", "0.0005", "0.50") if v3 else ("0.0058", "0.0018", "0.64")
+        pe_targets = "0.095,0.44,0.36,0.33"
+        pe_end_scale = 0.90
+        r_rare_eps = float(base_rare_eps)
+        r_rare_decay = 0.70
+        nc_mult = base_new_col_mult
+        r_ema_decay = 0.0
+        clip = "0.16" if v3 else "0.18"
+        gamma = "0.999" if v3 else ("0.9985" if stake >= 3 else "0.997")
+        win_r = f"{win_base:.1f}"
+        prefer_train_cur = True
+
+    # Safe dynamic auxiliary focus (never modifies reward/gamma!)
+    if late_loss_share >= 0.76:
+        r_sil_late_boost = max(float(base_sil_late_boost), 2.4)
+    elif late_loss_share >= 0.70:
+        r_sil_late_boost = max(float(base_sil_late_boost), 2.2)
+    elif early_loss_share >= 0.40:
+        r_sil_late_boost = min(float(base_sil_late_boost), 1.3)
+    else:
+        r_sil_late_boost = float(base_sil_late_boost)
+
+    if base_hard_seed_frac > 0.0 and v3:
+        if mode_tag == "polish":
+            r_hard_frac = min(0.1875, base_hard_seed_frac) if late_loss_share >= 0.72 else min(0.125, base_hard_seed_frac)
+        else:
+            r_hard_frac = min(0.25, max(base_hard_seed_frac, 0.25 if late_loss_share >= 0.70 else 0.1875))
+    else:
+        r_hard_frac = 0.0
+    r_hard_min_ante = 4 if early_loss_share >= 0.38 else 5
+
+    return {
+        "mode_tag": mode_tag,
+        "lr": lr,
+        "lr_min": lr_min,
+        "ent_s": ent_s,
+        "ent_e": ent_e,
+        "ent_cap": ent_cap,
+        "pe_targets": pe_targets,
+        "pe_end_scale": pe_end_scale,
+        "r_rare_eps": r_rare_eps,
+        "r_rare_decay": r_rare_decay,
+        "nc_mult": nc_mult,
+        "r_ema_decay": r_ema_decay,
+        "clip": clip,
+        "gamma": gamma,
+        "win_r": win_r,
+        "prefer_train_cur": prefer_train_cur,
+        "sil_late_boost": round(r_sil_late_boost, 2),
+        "hard_seed_frac": round(r_hard_frac, 4),
+        "hard_seed_min_ante": r_hard_min_ante,
+    }
+
+
+def compute_aligned_round_budget(
+    obs_sps: float,
+    rem_round_mins: float,
+    max_round_steps: int = 34_000_000,
+    min_round_steps: int = 2_000_000,
+) -> tuple[int, float]:
+    """Align PPO `total_steps` and `max_minutes` to empirically measured `obs_sps`.
+
+    Ensures 100% clean cosine annealing on both fast (G4 ~10.8k sps) and slow (L4 ~1.95k sps)
+    GPUs without truncating at 70% on A100 or running giant 113M-step / tiny 4M-step rounds on G4.
+    """
+    sps_safe = max(300.0, float(obs_sps))
+    raw_steps = int(round(sps_safe * rem_round_mins * 60.0 / 500_000.0) * 500_000)
+    r_steps = max(min_round_steps, min(int(max_round_steps), raw_steps))
+    if raw_steps > max_round_steps:
+        # On very fast GPUs (G4/H100), cap wall-clock tightly around target steps (+15% cushion)
+        est_mins = (r_steps / sps_safe) / 60.0
+        eff_mins = min(rem_round_mins, max(12.0, round(est_mins * 1.15, 1)))
+    else:
+        eff_mins = rem_round_mins
+    return r_steps, eff_mins
+
+
 def save_summary(path: Path, summary: dict) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(summary, indent=2))
@@ -282,7 +521,11 @@ def main() -> None:
     ap.add_argument("--compile", action="store_true", default=True, help="v4.3: enable torch.compile on CUDA")
     ap.add_argument("--no-compile", dest="compile", action="store_false")
     ap.add_argument("--amp", type=str, default="auto")
-    ap.add_argument("--est-sps", type=int, default=2200, help="Used to size cosine LR/ent total-steps per round")
+    ap.add_argument("--est-sps", type=int, default=2200, help="Initial sps estimate; auto-calibrated from observed round avg_sps in v4.4")
+    ap.add_argument("--max-round-steps", type=int, default=34_000_000, help="v4.4: cap steps per round so fast GPUs (G4/H100) checkpoint/soup every ~50m")
+    ap.add_argument("--audit-seeds", type=int, default=256, help="v4.4: per-round diagnostic trajectory audit seeds (0 disables)")
+    ap.add_argument("--audit-seed-offset", type=int, default=850_000, help="v4.4: disjoint diagnostic audit split (separate from 800k dev, 820k val, 900k test)")
+    ap.add_argument("--hard-seed-frac", type=float, default=0.20, help="v4.4: base fraction of env groups replaying hard Ante 5-8 training seeds (0 disables)")
     args = ap.parse_args()
 
     out_dir = args.out_dir.resolve()
@@ -381,6 +624,7 @@ def main() -> None:
     def rem_minutes() -> float:
         return args.total_minutes - (time.perf_counter() - t_global) / 60.0
 
+    obs_sps = float(args.est_sps)
     try:
         for stake in range(args.start_stake, args.max_stake + 1):
             sname = STAKE_NAMES[stake]
@@ -424,6 +668,24 @@ def main() -> None:
             top_best_ckpt = out_dir / f"stake{stake}_{sname.lower()}_best.pt"
             atomic_copy(cur_ckpt, best_val_ckpt)
             atomic_copy(cur_ckpt, train_ckpt)
+
+            # v4.4: Per-stake Multi-Round Greedy Soup pool + hard-seed bank + initial diagnostic audit
+            soup_dir = s_dir / "soup_pool"
+            soup_dir.mkdir(parents=True, exist_ok=True)
+            init_pool_ck = soup_dir / "init_w.pt"
+            save_weights_only_copy(best_val_ckpt, init_pool_ck)
+            soup_pool: list[tuple[float, float, str, Path]] = [
+                (best_val_wr, float(ev_init["mean_ante"]), "init", init_pool_ck)
+            ]
+            best_val_src_snap: Path | None = init_pool_ck
+            hard_pool_path = s_dir / "hard_seeds.json"
+            last_audit: dict | None = None
+            if args.v3 and args.audit_seeds > 0 and best_val_wr < args.target_wr and rem_minutes() >= 8.0:
+                last_audit = audit_ckpt(
+                    best_val_ckpt, device, stake, args.deck, args.audit_seeds, args.audit_seed_offset, args.threads, True
+                )
+                s_rec["init_audit"] = last_audit
+                print(format_audit_lines(f"S{stake} INIT", last_audit), flush=True)
             save_summary(summary_path, summary)
 
             rnd = 0
@@ -443,116 +705,63 @@ def main() -> None:
             while best_val_wr < args.target_wr and rem_minutes() >= 6.0:
                 rnd += 1
                 # Leave ~4m at the very end for final snapshot test eval + Drive sync
-                r_mins = min(args.round_minutes, max(5.0, rem_minutes() - 4.0))
+                rem_round_mins = min(args.round_minutes, max(5.0, rem_minutes() - 4.0))
                 r_dir = s_dir / f"round{rnd}"
                 r_dir.mkdir(parents=True, exist_ok=True)
 
-                gap = args.target_wr - best_val_wr
-                # In v3/v4, keep gamma & win_reward STRICTLY CONSTANT across explore/adapt/polish
-                # so the Critic never gets re-shocked on mode transitions!
-                win_base = args.win_reward_s3 if args.v3 else (25.0 if stake <= 2 else (args.win_reward_s3 if stake <= 5 else max(args.win_reward_s3 + 6.0, 46.0)))
-                # v4.2: run 1 gentle warm_adapt round when immature tail columns exist (norm < 0.20),
-                # then hand off DIRECTLY from warm_adapt's train_cur into progressive multi-stage polish (no re-heating!).
-                run_warm_adapt = bool(args.v3 and rnd == 1 and need_warm_adapt and gap <= 0.11)
-                # After 3 consecutive non-improving polish rounds, do 1 adapt bounce to escape local basin
-                polish_stuck = (polish_streak >= 3 and no_improve_streak >= 3)
-                trigger_polish = (not run_warm_adapt) and (not polish_stuck) and (
-                    (gap <= 0.075)
-                    or (
-                        no_improve_streak >= 2
-                        and last_mode != "polish"
-                        and (cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05)
-                    )
+                probe_ck = train_ckpt if (last_mode == "warm_adapt" and train_ckpt.exists()) else best_val_ckpt
+                has_imm = bool(args.v3 and has_immature_tail_cols(probe_ck, 0.20))
+                sched = select_v44_round_schedule(
+                    v3=bool(args.v3),
+                    rnd=rnd,
+                    stake=stake,
+                    best_val_wr=best_val_wr,
+                    target_wr=args.target_wr,
+                    win_reward_s3=args.win_reward_s3,
+                    has_imm=has_imm,
+                    need_warm_adapt=need_warm_adapt,
+                    no_improve_streak=no_improve_streak,
+                    polish_streak=polish_streak,
+                    last_mode=last_mode,
+                    cur_scale_lvl=cur_scale_lvl,
+                    vanilla_scale=vanilla_scale,
+                    base_rare_eps=float(args.rare_macro_eps),
+                    base_new_col_mult=float(args.new_col_lr_mult),
+                    base_sil_late_boost=float(args.sil_late_boost),
+                    base_hard_seed_frac=float(args.hard_seed_frac),
+                    base_ema_decay=float(args.ema_decay),
+                    audit=last_audit,
                 )
-                if trigger_polish:
-                    mode_tag = "polish"
-                    # Progressive cooling across consecutive polish rounds (eliminates 10x LR & +35% entropy re-heat shock!)
-                    if not args.v3:
-                        lr, lr_min = ("4.5e-5", "4.0e-6")
-                        ent_s, ent_e, ent_cap = ("0.0014", "0.00015", "0.34")
-                        pe_targets = "0.035,0.32,0.22,0.20"
-                        pe_end_scale = 0.72
-                    elif polish_streak == 0:
-                        lr, lr_min = ("2.6e-5", "3.0e-6")
-                        ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.32")
-                        pe_targets = "0.035,0.30,0.21,0.19"
-                        pe_end_scale = 0.72
-                    elif polish_streak == 1:
-                        lr, lr_min = ("1.6e-5", "2.0e-6")
-                        ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.26")
-                        pe_targets = "0.026,0.23,0.16,0.145"
-                        pe_end_scale = 0.80
-                    else:
-                        lr, lr_min = ("1.0e-5", "1.5e-6")
-                        ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.22")
-                        pe_targets = "0.022,0.19,0.135,0.125"
-                        pe_end_scale = 0.85
-                    has_imm = bool(args.v3 and has_immature_tail_cols(train_ckpt if last_mode == "warm_adapt" else best_val_ckpt, 0.20))
-                    # v4.3: gentle decaying rare-macro exploration in first 25% of polish if Boss/Seal cols are still <0.20, then 0.0 for final 75%!
-                    r_rare_eps = 0.025 if has_imm else 0.0
-                    r_rare_decay = 0.25 if has_imm else 1.0
-                    # If tail cols are still immature, allow gentle 2.5x boost ONLY on immature (<0.20) Actor & Critic cols
-                    nc_mult = 2.5 if has_imm else 1.0
-                    r_ema_decay = float(args.ema_decay) if args.v3 else 0.0
-                    clip = "0.12" if (args.v3 and polish_streak >= 1) else ("0.13" if args.v3 else "0.14")
-                    gamma = "0.999" if args.v3 else ("0.9988" if stake >= 3 else "0.998")
-                    win_r = f"{win_base:.1f}" if args.v3 else f"{win_base + 4.0:.1f}"
-                    # CRITICAL v4.2 fix: if coming right out of warm_adapt, carry forward its trained v4.1 tail cols instead of reverting to 0-init best_val!
-                    if last_mode == "warm_adapt" and train_ckpt.exists():
-                        resume_src = train_ckpt
-                        resume_src_tag = "train_cur"
-                    else:
-                        resume_src = best_val_ckpt
-                        resume_src_tag = "best_val"
-                elif run_warm_adapt:
-                    mode_tag = "warm_adapt"
-                    lr, lr_min = ("3.5e-5", "8.0e-6")
-                    ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.40")
-                    pe_targets = "0.060,0.36,0.28,0.25"
-                    pe_end_scale = 0.85
-                    r_rare_eps = min(0.06, float(args.rare_macro_eps))
-                    r_rare_decay = 1.0
-                    nc_mult = args.new_col_lr_mult
-                    r_ema_decay = 0.0
-                    clip = "0.14"
-                    gamma = "0.999"
-                    win_r = f"{win_base:.1f}"
-                    resume_src = train_ckpt
-                    resume_src_tag = "train_cur"
-                elif gap <= 0.11 or polish_stuck:
-                    mode_tag = "adapt"
-                    lr, lr_min = ("5.5e-5", "1.0e-5") if args.v3 else ("8.0e-5", "1.8e-5")
-                    ent_s, ent_e, ent_cap = ("0.0018", "0.0004", "0.46") if args.v3 else ("0.0038", "0.0010", "0.52")
-                    pe_targets = "0.075,0.42,0.34,0.30"
-                    pe_end_scale = 0.90
-                    r_rare_eps = float(args.rare_macro_eps)
-                    r_rare_decay = 1.0
-                    nc_mult = args.new_col_lr_mult if (rnd == 1 and need_warm_adapt) else max(1.0, args.new_col_lr_mult * 0.625)
-                    r_ema_decay = 0.0
-                    clip = "0.15" if args.v3 else "0.16"
-                    gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.9975")
-                    win_r = f"{win_base:.1f}"
+                mode_tag = sched["mode_tag"]
+                lr, lr_min = sched["lr"], sched["lr_min"]
+                ent_s, ent_e, ent_cap = sched["ent_s"], sched["ent_e"], sched["ent_cap"]
+                pe_targets = sched["pe_targets"]
+                pe_end_scale = sched["pe_end_scale"]
+                r_rare_eps = sched["r_rare_eps"]
+                r_rare_decay = sched["r_rare_decay"]
+                nc_mult = sched["nc_mult"]
+                r_ema_decay = sched["r_ema_decay"]
+                clip = sched["clip"]
+                gamma = sched["gamma"]
+                win_r = sched["win_r"]
+                r_sil_late_boost = sched["sil_late_boost"]
+                r_hard_frac = sched["hard_seed_frac"]
+                r_hard_min_ante = sched["hard_seed_min_ante"]
+                if sched["prefer_train_cur"] and train_ckpt.exists():
                     resume_src = train_ckpt
                     resume_src_tag = "train_cur"
                 else:
-                    mode_tag = "explore"
-                    lr, lr_min = ("7.0e-5", "1.5e-5") if args.v3 else ("1.1e-4", "2.5e-5")
-                    ent_s, ent_e, ent_cap = ("0.0025", "0.0007", "0.54") if args.v3 else ("0.0058", "0.0018", "0.64")
-                    pe_targets = "0.11,0.46,0.40,0.36"
-                    pe_end_scale = 1.0
-                    r_rare_eps = float(args.rare_macro_eps)
-                    r_rare_decay = 1.0
-                    nc_mult = args.new_col_lr_mult
-                    r_ema_decay = 0.0
-                    clip = "0.16" if args.v3 else "0.18"
-                    gamma = "0.999" if args.v3 else ("0.9985" if stake >= 3 else "0.997")
-                    win_r = f"{win_base:.1f}"
-                    resume_src = train_ckpt
-                    resume_src_tag = "train_cur"
+                    resume_src = best_val_ckpt
+                    resume_src_tag = "best_val"
 
                 # Strictly disjoint training seed ranges per (seed_epoch, stake, round)
                 seed_base = args.seed_epoch * 200_000_000 + stake * 20_000_000 + rnd * 2_000_000
-                r_steps = max(2_000_000, int(round(args.est_sps * r_mins * 60 / 500_000) * 500_000))
+                r_steps, r_mins = compute_aligned_round_budget(
+                    obs_sps=obs_sps,
+                    rem_round_mins=rem_round_mins,
+                    max_round_steps=args.max_round_steps,
+                    min_round_steps=2_000_000,
+                )
                 r_len = args.rollout_len if args.v3 else 64
                 ev_every = max(8, int(round(args.eval_every * 64 / r_len)))
                 sv_every = max(8, int(round(args.save_every * 64 / r_len)))
@@ -571,9 +780,9 @@ def main() -> None:
                 print(
                     f"\n--- [Stake {stake} {sname} Round {rnd} ({mode_tag}, v3={args.v3}, from={resume_src_tag}, streak={no_improve_streak})] "
                     f"cur_val={best_val_wr:.4f} target={args.target_wr:.4f} dev_stop={r_dev_stop:.4f}(@{r_min_es_frac:.2f}) "
-                    f"gamma={gamma} win_r={win_r} T={r_len} mb={args.minibatch_size} "
+                    f"gamma={gamma} win_r={win_r} lr={lr}->{lr_min} sil_lb={r_sil_late_boost:.1f} hs={r_hard_frac:.3f}(A{r_hard_min_ante}+) "
                     f"scale={r_scale_start:.2f}->{r_scale_target:.2f} keep_opt={keep_opt} ema={r_ema_decay} "
-                    f"cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
+                    f"obs_sps={obs_sps:,.0f} cap={r_mins:.1f}m steps={r_steps:,} seeds={seed_base:,}+ ---",
                     flush=True,
                 )
                 cmd = [
@@ -642,7 +851,7 @@ def main() -> None:
                         "--sil-coef", f"{r_sil:.4f}",
                         "--sil-cap", str(args.sil_cap),
                         "--sil-mb", str(r_sil_mb),
-                        "--sil-late-boost", f"{args.sil_late_boost:.2f}",
+                        "--sil-late-boost", f"{r_sil_late_boost:.2f}",
                         "--aux-buf-every", str(max(1, int(args.aux_buf_every))),
                         "--ema-decay", f"{r_ema_decay:.4f}",
                         "--scale-start", f"{r_scale_start:.3f}",
@@ -655,6 +864,14 @@ def main() -> None:
                         "--rare-macro-eps", f"{r_rare_eps:.4f}",
                         "--rare-macro-decay-frac", f"{r_rare_decay:.3f}",
                     ])
+                    if r_hard_frac > 0.0:
+                        cmd.extend([
+                            "--hard-seed-frac", f"{r_hard_frac:.4f}",
+                            "--hard-seed-min-ante", str(r_hard_min_ante),
+                            "--hard-seed-pool-out", str(hard_pool_path),
+                        ])
+                        if hard_pool_path.exists():
+                            cmd.extend(["--hard-seed-pool-in", str(hard_pool_path)])
                     if args.phase_ent:
                         cmd.extend([
                             "--phase-ent",
@@ -716,15 +933,27 @@ def main() -> None:
                     f"ante={ev_r['mean_ante']:.2f}",
                     flush=True,
                 )
-                # v4.3: Multi-Alpha Greedy Checkpoint Soup (sweep alpha in {0.20, 0.35, 0.50, 0.65}) on disjoint val-1024!
+                # v4.4: calibrate observed sps EMA from actual PPO round metadata
+                round_meta = ckpt_meta(latest_ck) if latest_ck.exists() else {}
+                round_sps = float(round_meta.get("avg_sps") or 0.0)
+                if round_sps > 100.0:
+                    obs_sps = round_sps if rnd == 1 else (0.7 * round_sps + 0.3 * obs_sps)
+
+                # v4.4: Multi-Round Greedy Model Soup (2-point multi-alpha + iterative pool extension) on disjoint val-1024!
                 soup_ck = r_dir / "soup.pt"
-                if (
-                    mode_tag == "polish"
+                raw_ev_r = ev_r
+                round_snap_ck = soup_dir / f"r{rnd}_{picked}_w.pt"
+                if float(raw_ev_r["win_rate"]) >= best_val_wr - 0.045:
+                    save_weights_only_copy(cand_ck, round_snap_ck)
+
+                allow_soup = (
+                    (mode_tag == "polish" or (mode_tag == "adapt" and best_val_wr >= 0.46))
                     and best_val_ckpt.exists()
                     and cand_ck.exists()
                     and rem_minutes() >= 4.0
                     and float(ev_r["win_rate"]) >= best_val_wr - 0.045
-                ):
+                )
+                if allow_soup:
                     alphas = (0.20, 0.35, 0.50, 0.65) if rem_minutes() >= 9.0 else (0.35, 0.50)
                     best_soup_ev = None
                     best_soup_alpha = None
@@ -762,6 +991,70 @@ def main() -> None:
                         except Exception:
                             pass
 
+                    # Stage 2: Greedily blend additional top historical same-stake checkpoints from soup_pool
+                    min_greedy_rem = 7.0 if obs_sps >= 4000.0 else 10.0
+                    max_extra_members = 3 if obs_sps >= 4000.0 else 2
+                    if rem_minutes() >= min_greedy_rem and len(soup_pool) >= 2:
+                        # Start from whichever is stronger: current cand_ck/soup or best_val_ckpt
+                        cur_base_wr = float(ev_r["win_rate"])
+                        cur_base_ante = float(ev_r["mean_ante"])
+                        cur_base_ck = cand_ck
+                        if (best_val_wr, float(s_rec.get("best_val_ante", -1.0))) > (cur_base_wr, cur_base_ante):
+                            cur_base_wr = best_val_wr
+                            cur_base_ante = float(s_rec.get("best_val_ante", -1.0))
+                            cur_base_ck = best_val_ckpt
+                        # Skip checkpoints already represented in best_val_ckpt or just blended from this round
+                        extra_members = [
+                            m for m in soup_pool
+                            if m[3].exists() and m[3] != round_snap_ck and m[3] != best_val_src_snap
+                        ][:max_extra_members]
+                        gs_tmp = r_dir / "soup_greedy.pt"
+                        gs_base = r_dir / "soup_greedy_base.pt"
+                        atomic_copy(cur_base_ck, gs_base)
+                        for m_wr, _m_ante, m_tag, m_path in extra_members:
+                            if rem_minutes() < 4.5 or m_wr < best_val_wr - 0.04:
+                                break
+                            for keep_a in (0.78, 0.88):
+                                if rem_minutes() < 4.0:
+                                    break
+                                if not build_weight_soup(gs_base, m_path, gs_tmp, alpha=keep_a):
+                                    continue
+                                g_ev = eval_ckpt(
+                                    gs_tmp, device, stake, args.deck, args.val_seeds, args.val_seed_offset, args.threads, True, True
+                                )
+                                if (g_ev["win_rate"], g_ev["mean_ante"]) > (cur_base_wr, cur_base_ante):
+                                    cur_base_wr = float(g_ev["win_rate"])
+                                    cur_base_ante = float(g_ev["mean_ante"])
+                                    atomic_copy(gs_tmp, gs_base)
+                                    atomic_copy(gs_tmp, soup_ck)
+                                    ev_r = g_ev
+                                    cand_ck = soup_ck
+                                    picked = f"gsoup({picked}+{m_tag}@{1.0-keep_a:.2f})"
+                                    print(
+                                        f"  >>> [GREEDY-SOUP +{m_tag} w={1.0-keep_a:.2f}] NEW PEAK val-{args.val_seeds}: "
+                                        f"wr={g_ev['win_rate']:.4f} ({g_ev['wins']}/{args.val_seeds}) ante={g_ev['mean_ante']:.2f}",
+                                        flush=True,
+                                    )
+                                    break
+                        for tp in (gs_tmp, gs_base):
+                            if tp.exists():
+                                try:
+                                    tp.unlink()
+                                except Exception:
+                                    pass
+
+                # Update top-5 same-stake soup_pool with this round's raw (unblended) snapshot for diversity
+                if round_snap_ck.exists():
+                    soup_pool.append((float(raw_ev_r["win_rate"]), float(raw_ev_r["mean_ante"]), f"r{rnd}", round_snap_ck))
+                    soup_pool.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                    while len(soup_pool) > 5:
+                        _, _, _, dropped_p = soup_pool.pop()
+                        if dropped_p.exists() and dropped_p != init_pool_ck:
+                            try:
+                                dropped_p.unlink()
+                            except Exception:
+                                pass
+
                 improved = float(ev_r["win_rate"]) > best_val_wr or (
                     float(ev_r["win_rate"]) == best_val_wr
                     and float(ev_r["mean_ante"]) > float(s_rec.get("best_val_ante", -1.0))
@@ -769,6 +1062,7 @@ def main() -> None:
                 if improved:
                     best_val_wr = float(ev_r["win_rate"])
                     s_rec["best_val_ante"] = float(ev_r["mean_ante"])
+                    best_val_src_snap = None if picked.startswith(("soup(", "gsoup(")) else (round_snap_ck if round_snap_ck.exists() else None)
                     atomic_copy(cand_ck, best_val_ckpt)
                     atomic_copy(cand_ck, top_best_ckpt)
                     save_weights_only_copy(cand_ck, out_dir / f"stake{stake}_{sname.lower()}_best_w.pt")
@@ -814,6 +1108,16 @@ def main() -> None:
                     end_sc = float(ckpt_meta(latest_ck).get("cur_scale", r_scale_start))
                     cur_scale_lvl = 0.0 if end_sc >= vanilla_scale - 1e-4 else max(cur_scale_lvl, end_sc)
 
+                # v4.4: Automated per-round behavioral trajectory audit on disjoint 850k+ split
+                round_audit = None
+                if args.v3 and args.audit_seeds > 0 and best_val_wr < args.target_wr and rem_minutes() >= 5.0:
+                    audit_src = best_val_ckpt if improved else train_ckpt
+                    round_audit = audit_ckpt(
+                        audit_src, device, stake, args.deck, args.audit_seeds, args.audit_seed_offset, args.threads, True
+                    )
+                    last_audit = round_audit
+                    print(format_audit_lines(f"S{stake} R{rnd}", round_audit), flush=True)
+
                 s_rec["rounds"].append(
                     {
                         "round": rnd,
@@ -826,11 +1130,16 @@ def main() -> None:
                         "picked": picked,
                         "gamma": float(gamma),
                         "win_reward": float(win_r),
+                        "sil_late_boost": r_sil_late_boost,
+                        "hard_seed_frac": r_hard_frac,
+                        "obs_sps": round(obs_sps, 1),
                         "minutes": round(dt_r, 2),
                         "seed_base": seed_base,
                         "val": ev_r,
                         "val_best": ev_best,
                         "val_latest": ev_latest,
+                        "val_ema": ev_ema,
+                        "audit": round_audit,
                         "improved": improved,
                     }
                 )

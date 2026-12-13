@@ -34,11 +34,11 @@ STAKE_NAMES = {
 
 REM_ROOT = "/content/hack-balatro/results/rl_runs/stake_gauntlet"
 REPROVISION_CANDIDATES = [
-    ("H100", False, "balatro-h100-v4",   5200),
-    ("G4",   False, "balatro-g4-v4",     3800),
-    ("A100", False, "balatro-a100-v4",   3600),
-    ("A100", True,  "balatro-a100hm-v4", 3600),
-    ("L4",   False, "balatro-l4-v4",     2100),
+    ("H100", False, "balatro-h100-v4",   11000),
+    ("G4",   False, "balatro-g4-v4",     10500),
+    ("A100", False, "balatro-a100-v4",    3050),
+    ("A100", True,  "balatro-a100hm-v4",  3050),
+    ("L4",   False, "balatro-l4-v4",      1950),
 ]
 GPU_TIER_RANK = {
     "H100": 0,
@@ -273,7 +273,8 @@ def _launch_on_assigned_session(
         "--interest-scale 0.0 --hoard-death-penalty 0.20 "
         "--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
         "--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
-        "--aux-buf-every 2 --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 --compile \\\\\n"
+        "--aux-buf-every 2 --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 "
+        "--hard-seed-frac 0.20 --audit-seeds 256 --max-round-steps 34000000 --compile \\\\\n"
         if args.v3
         else ""
     )
@@ -366,6 +367,9 @@ print("RELAUNCHED pid=", p.pid)
 def reprovision_and_launch(
     work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
 ) -> str | None:
+    _, uout_pre, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
+    _, pre_rate = parse_usage_cu(uout_pre)
+    base_other_rate = float(pre_rate or 0.0)
     for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
         cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
         if hm:
@@ -377,15 +381,16 @@ def reprovision_and_launch(
             log(f"  {label} unavailable (rc={rc}): {(err or out_p)[-140:]}")
             continue
         _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
-        bal, rate = parse_usage_cu(uout)
+        bal, total_rate = parse_usage_cu(uout)
+        marginal_rate = max(0.0, (total_rate or 0.0) - base_other_rate) if total_rate is not None else None
         if bal is not None:
             state.setdefault("start_balance_cu", bal)
             state["last_balance_cu"] = bal
-        if rate is not None and rate > args.max_rate:
-            log(f"  {label} rate {rate:.2f}/hr > {args.max_rate:.2f} cap; stopping.")
+        if marginal_rate is not None and marginal_rate > args.max_rate:
+            log(f"  {label} marginal_rate={marginal_rate:.2f}/hr (total={total_rate:.2f}) > {args.max_rate:.2f} cap; stopping.")
             stop_session(sess)
             continue
-        if _launch_on_assigned_session(sess, label, est_sps, rate, bal, work_dir, state, rem_min, args):
+        if _launch_on_assigned_session(sess, label, est_sps, marginal_rate, bal, work_dir, state, rem_min, args):
             return sess
         stop_session(sess)
         return None
@@ -405,9 +410,9 @@ def try_upgrade_gpu(
     if not faster:
         return None
 
-    old_rate = float(state.get("gpu_rate_cu_hr") or 0.0)
+    old_total_rate = float(state.get("total_account_rate_cu_hr") or state.get("gpu_rate_cu_hr") or 0.0)
     state["last_upgrade_probe_epoch"] = time.time()
-    log(f"[GPU-UPGRADE] Probing faster GPUs than {cur_label or old_sess} (rank={cur_rank}, old_rate={old_rate:.2f}/hr)...")
+    log(f"[GPU-UPGRADE] Probing faster GPUs than {cur_label or old_sess} (rank={cur_rank}, acct_rate={old_total_rate:.2f}/hr)...")
 
     for gpu, hm, new_sess, est_sps in faster:
         cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", new_sess]
@@ -421,7 +426,7 @@ def try_upgrade_gpu(
 
         _, uout, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
         bal, total_rate = parse_usage_cu(uout)
-        est_new_rate = max(0.0, (total_rate or 0.0) - old_rate) if total_rate is not None else None
+        est_new_rate = max(0.0, (total_rate or 0.0) - old_total_rate) if total_rate is not None else None
         if est_new_rate is not None and est_new_rate > args.max_rate:
             log(f"  [GPU-UPGRADE] {label} est_rate={est_new_rate:.2f}/hr > {args.max_rate:.2f} cap; stopping {new_sess}.")
             stop_session(new_sess)
@@ -500,7 +505,8 @@ def sync_all(
         if args.max_cu_spend > 0 and spent >= args.max_cu_spend:
             cu_cap_hit = True
     if rate is not None:
-        state["gpu_rate_cu_hr"] = rate
+        state["total_account_rate_cu_hr"] = rate
+        state.setdefault("gpu_rate_cu_hr", rate)
     for ln in clean_lines(uout):
         if any(k in ln.lower() for k in ("balance", "rate", "active")):
             log("USAGE: " + ln)
