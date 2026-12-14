@@ -515,8 +515,9 @@ def main() -> int:
     ap.add_argument("--macro-mc-lr-scale", type=float, default=0.25, help="v5.1: gentle LR multiplier for eager Macro-MC step")
     ap.add_argument("--macro-mc-min-batch", type=int, default=512, help="v5.1: minimum ready macro transitions before firing a Macro-MC update")
     ap.add_argument("--macro-mc-max-batch", type=int, default=2048, help="v5.1: minibatch size per eager Macro-MC step")
-    ap.add_argument("--macro-mc-max-steps", type=int, default=2, help="v5.1: max eager Macro-MC steps per PPO update")
+    ap.add_argument("--macro-mc-max-steps", type=int, default=1, help="v5.2: max eager Macro-MC steps per fired update")
     ap.add_argument("--macro-mc-max-wait", type=int, default=4, help="v5.1: max PPO updates to wait for all G same-seed siblings before flushing group")
+    ap.add_argument("--macro-mc-every", type=int, default=1, help="v5.2: fire eager Macro-MC step every K PPO updates (2 keeps KL gentle & groups crisp)")
 
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
@@ -907,7 +908,7 @@ def main() -> int:
         min(0.004, pe_targets_base[2] * 0.012),
         min(0.004, pe_targets_base[3] * 0.012),
     ]
-    pe_lo = [-0.005, -0.008, -0.006, -0.006]
+    pe_lo = [-0.006, -0.012, -0.010, -0.010]
     pe_hi = [0.022, 0.012, 0.032, 0.032]
     last_pe = [0.0, 0.0, 0.0, 0.0]
 
@@ -2003,9 +2004,10 @@ def main() -> int:
             pe_sum = pe_sum_t.cpu().tolist()
             pe_cnt = pe_cnt_t.cpu().tolist()
 
-            # v5.1: Full-Episode Same-Seed Group-Relative Macro-MC GRPO step (strict 1-use on-policy!)
+            # v5.1/v5.2: Full-Episode Same-Seed Group-Relative Macro-MC GRPO step (strict 1-use on-policy!)
             mc_stat = None
-            if macro_mc is not None and not in_critic_warmup:
+            mc_every = max(1, int(args.macro_mc_every))
+            if macro_mc is not None and (not in_critic_warmup) and (upd % mc_every == 0):
                 mc_stat = macro_mc.step_update(
                     model,
                     actor_opt,

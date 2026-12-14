@@ -277,13 +277,15 @@ def _launch_on_assigned_session(
     r_len = 256 if is_fast_big_gpu else 128
     mb_sz = 8192 if is_fast_big_gpu else 4096
     aud_seeds = 512 if is_fast_big_gpu else 256
-    # v5.1: Macro-MC GRPO owns full-episode macro counterfactual credit; keep mild inline grpo=0.08 for Blind hands
+    # v5.2: Macro-MC GRPO owns full-episode macro credit (debiased uniform at >=25% WR, lr_scale=0.10, every=2);
+    #       sil_coef=0.007 @ aux_buf_every=1 restores golden Shop entropy (0.13-0.16); kl_target=0.0065 w/ lr_min=3e-6!
     grpo_c = 0.08 if is_fast_big_gpu else 0.15
-    sil_c = 0.016 if is_fast_big_gpu else 0.014
+    sil_c = 0.007 if is_fast_big_gpu else 0.014
     sil_cap = 49152 if is_fast_big_gpu else 36864
     cont_flags = (
-        "--continuous --confirm-steps 24000000 --kl-target 0.0085 "
-        "--macro-mc --macro-mc-grpo-weight 0.65 --macro-mc-lr-scale 0.25 --dual-clip 2.0 "
+        "--continuous --confirm-steps 24000000 --kl-target 0.0065 "
+        "--macro-mc --macro-mc-grpo-weight 0.65 --macro-mc-lr-scale 0.10 "
+        "--macro-mc-max-steps 1 --macro-mc-every 2 --dual-clip 2.0 "
         if is_fast_big_gpu
         else ""
     )

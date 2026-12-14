@@ -18,11 +18,11 @@ from typing import Dict, List, Optional, Tuple
 
 @dataclass
 class ContinuousCtrlState:
-    lr: float = 3.2e-5
-    lr_min: float = 1.2e-5
-    lr_max: float = 6.0e-5
-    kl_target: float = 0.0085
-    kl_ema: float = 0.0085
+    lr: float = 1.6e-5
+    lr_min: float = 3.0e-6
+    lr_max: float = 3.5e-5
+    kl_target: float = 0.0065
+    kl_ema: float = 0.0065
     best_val_wr: float = -1.0
     best_val_ante: float = -1.0
     best_audit_wr: float = -1.0
@@ -49,12 +49,12 @@ def step_kl_adaptive_lr(
         scale = 0.25 + 0.75 * (upd / float(max(1, warmup_updates)))
         return state.lr * scale
 
-    if state.kl_ema > 2.2 * state.kl_target:
-        state.lr = max(state.lr_min, state.lr * 0.90)
-    elif state.kl_ema > 1.45 * state.kl_target:
-        state.lr = max(state.lr_min, state.lr * 0.965)
+    if state.kl_ema > 2.0 * state.kl_target:
+        state.lr = max(state.lr_min, state.lr * 0.88)
+    elif state.kl_ema > 1.35 * state.kl_target:
+        state.lr = max(state.lr_min, state.lr * 0.96)
     elif state.kl_ema < 0.65 * state.kl_target:
-        state.lr = min(state.lr_max, state.lr * 1.025)
+        state.lr = min(state.lr_max, state.lr * 1.02)
     return state.lr
 
 
@@ -81,36 +81,37 @@ def compute_online_knobs(
     dc_rate = aud.get("dc_take_rate")
 
     # Smooth strength-based phase entropy targets (PreBlind ALWAYS >= 0.052 so RerollBoss never collapses!)
+    # v5.2: calibrated to empirical Wave 9 winning zone (Blind ~0.18, Shop ~0.145, Pack ~0.125 at >=52% WR)
     if comb < 0.44:
-        pe_targets = [0.080, 0.40, 0.32, 0.29]
+        pe_targets = [0.080, 0.36, 0.28, 0.25]
         clip_coef = 0.16
     elif comb < 0.52:
-        pe_targets = [0.062, 0.31, 0.23, 0.21]
+        pe_targets = [0.058, 0.24, 0.19, 0.16]
         clip_coef = 0.14
     else:
-        pe_targets = [0.054, 0.24, 0.18, 0.16]
+        pe_targets = [0.052, 0.18, 0.145, 0.125]
         clip_coef = 0.13
 
     # If a large unharvested greedy dividend is present at >=48%, tighten slightly to harvest it
     if comb >= 0.48 and greedy_gap >= 0.035 and state.pulse_remaining <= 0:
-        pe_targets = [max(0.052, pe_targets[0] * 0.94), pe_targets[1] * 0.88, pe_targets[2] * 0.88, pe_targets[3] * 0.88]
+        pe_targets = [max(0.052, pe_targets[0] * 0.96), max(0.15, pe_targets[1] * 0.90), max(0.125, pe_targets[2] * 0.90), max(0.11, pe_targets[3] * 0.90)]
 
     # Anti-plateau micro-pulse (1 window of gentle +22% entropy to escape local basin without process restart!)
     if state.pulse_remaining > 0:
-        pe_targets = [min(0.095, pe_targets[0] * 1.22), min(0.42, pe_targets[1] * 1.22), min(0.34, pe_targets[2] * 1.22), min(0.30, pe_targets[3] * 1.22)]
-        clip_coef = min(0.16, clip_coef + 0.015)
+        pe_targets = [min(0.090, pe_targets[0] * 1.22), min(0.36, pe_targets[1] * 1.22), min(0.28, pe_targets[2] * 1.22), min(0.24, pe_targets[3] * 1.22)]
+        clip_coef = min(0.15, clip_coef + 0.015)
 
-    # Audit-triggered RerollBoss / Director's Cut protection
+    # Audit-triggered RerollBoss / Director's Cut protection (dc_rate is per shop-step; <8% signals true forgetting)
     macro_forgetting = bool(
         (br_opps >= 5 and br_rate is not None and float(br_rate) < 0.45)
-        or (dc_opps >= 20 and dc_rate is not None and float(dc_rate) < 0.22)
+        or (dc_opps >= 20 and dc_rate is not None and float(dc_rate) < 0.08)
     )
     if has_immature_cols:
-        rare_eps = 0.045
+        rare_eps = 0.035
     elif macro_forgetting or state.pulse_remaining > 0:
-        rare_eps = 0.032
+        rare_eps = 0.020
     elif comb < 0.46:
-        rare_eps = 0.040
+        rare_eps = 0.030
     else:
         rare_eps = 0.0
 
@@ -146,8 +147,8 @@ def evaluate_confirmation_gate(
     *,
     is_soup: bool = False,
     target_wr: float = 0.60,
-    collapse_val_tol: float = 0.060,
-    collapse_aud_tol: float = 0.050,
+    collapse_val_tol: float = 0.045,
+    collapse_aud_tol: float = 0.035,
     plateau_trigger: int = 3,
 ) -> Dict[str, object]:
     """Unified dual-split confirmation, anti-overfit Soup guard, plateau pulse, and collapse circuit breaker."""
@@ -204,7 +205,7 @@ def evaluate_confirmation_gate(
             if state.no_improve_windows >= plateau_trigger:
                 state.pulse_remaining = 1
                 state.no_improve_windows = 0
-                state.lr = min(state.lr_max, max(state.lr * 1.35, 3.6e-5))
+                state.lr = min(state.lr_max, max(state.lr * 1.35, 1.8e-5))
                 pulse_triggered = True
 
     # 4. Catastrophic Collapse Circuit Breaker (ONLY fires when BOTH disjoint splits drop severely!)

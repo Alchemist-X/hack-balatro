@@ -562,10 +562,12 @@ def main() -> None:
     ap.add_argument("--hard-seed-frac", type=float, default=0.20, help="v4.4: base fraction of env groups replaying hard Ante 5-8 training seeds (0 disables)")
     ap.add_argument("--continuous", action="store_true", help="v5.0: run single continuous self-regulating PPO session per Stake (zero restarts, zero buffer wipes, KL-adaptive LR, in-loop val+audit+Soup)")
     ap.add_argument("--confirm-steps", type=int, default=24_000_000, help="v5.0: env steps between in-loop dual-split val+audit confirmations in --continuous mode")
-    ap.add_argument("--kl-target", type=float, default=0.0085, help="v5.0: target approx KL for continuous adaptive LR controller")
+    ap.add_argument("--kl-target", type=float, default=0.0065, help="v5.2: target approx KL for continuous adaptive LR controller")
     ap.add_argument("--macro-mc", action="store_true", help="v5.1: enable full-episode same-seed Macro-MC GRPO credit assignment")
     ap.add_argument("--macro-mc-grpo-weight", type=float, default=0.65, help="v5.1: blend weight on within-seed group counterfactual advantage in Macro-MC")
-    ap.add_argument("--macro-mc-lr-scale", type=float, default=0.25, help="v5.1: LR scale for eager Macro-MC updates")
+    ap.add_argument("--macro-mc-lr-scale", type=float, default=0.10, help="v5.2: gentle LR scale for eager Macro-MC updates")
+    ap.add_argument("--macro-mc-max-steps", type=int, default=1, help="v5.2: max eager Macro-MC steps per fired update")
+    ap.add_argument("--macro-mc-every", type=int, default=2, help="v5.2: fire Macro-MC every K PPO updates")
     ap.add_argument("--dual-clip", type=float, default=2.0, help="v5.1: Dual-Clip PPO lower bound on negative advantages")
     args = ap.parse_args()
 
@@ -726,9 +728,9 @@ def main() -> None:
                     "--max-minutes", f"{r_mins:.1f}",
                     "--target-win-rate", f"{max(args.dev_stop_wr, args.target_wr + 0.035):.4f}",
                     "--auto-hand-order", "1",
-                    "--lr", "3.2e-5",
-                    "--lr-min", "1.2e-5",
-                    "--lr-max", "6.0e-5",
+                    "--lr", "1.6e-5",
+                    "--lr-min", "3.0e-6",
+                    "--lr-max", "3.5e-5",
                     "--kl-target", f"{args.kl_target:.5f}",
                     "--gamma", "0.999",
                     "--gae-lambda", "0.982" if r_len >= 256 else "0.975",
@@ -798,6 +800,8 @@ def main() -> None:
                         "--macro-mc",
                         "--macro-mc-grpo-weight", f"{args.macro_mc_grpo_weight:.2f}",
                         "--macro-mc-lr-scale", f"{args.macro_mc_lr_scale:.2f}",
+                        "--macro-mc-max-steps", str(args.macro_mc_max_steps),
+                        "--macro-mc-every", str(args.macro_mc_every),
                     ])
                 if hard_pool_path.exists():
                     cmd_c.extend(["--hard-seed-pool-in", str(hard_pool_path)])

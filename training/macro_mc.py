@@ -342,24 +342,39 @@ class BalatroMacroMCTracker:
         adv_mean = float(all_adv.mean())
         adv_std = max(float(all_adv.std()), 1e-6)
 
-        # Win-preserving dynamic stratified sampling (exact importance weights computed on cal_ok subset!)
+        # v5.2: Zero-bias subsampling! Only preserve rare wins (up to 25%) when p_win_pop < 0.25
+        # (e.g. Purple early zero-shot). At >=25% WR, pure uniform sampling eliminates the +10%
+        # win-oversampling advantage bias (v5.1 mmc_pg=-0.14 / mmc_kl=0.015)!
         cap = min(len(items), int(max_batch) * max(1, int(max_steps)))
         win_idxs = [idx for idx, r in enumerate(items) if r.won > 0.5]
         loss_idxs = [idx for idx, r in enumerate(items) if r.won <= 0.5]
         p_win_pop = len(win_idxs) / max(1.0, float(len(items)))
-        win_frac_cap = max(0.25, min(0.60, p_win_pop + 0.10))
-        win_cap = max(1, int(round(cap * win_frac_cap)))
-        if len(win_idxs) > win_cap:
-            win_sel = [win_idxs[int(i)] for i in rng.permutation(len(win_idxs))[:win_cap]]
+        stratified = p_win_pop < 0.25 and len(win_idxs) > 0 and len(loss_idxs) > 0
+        if stratified:
+            win_cap = max(1, int(round(cap * 0.25)))
+            if len(win_idxs) > win_cap:
+                win_sel = [win_idxs[int(i)] for i in rng.permutation(len(win_idxs))[:win_cap]]
+            else:
+                win_sel = list(win_idxs)
+            rem_cap = max(0, cap - len(win_sel))
+            if len(loss_idxs) > rem_cap:
+                loss_sel = [loss_idxs[int(i)] for i in rng.permutation(len(loss_idxs))[:rem_cap]]
+            else:
+                loss_sel = list(loss_idxs)
+            comb = win_sel + loss_sel
+            rng.shuffle(comb)
+            n_all = float(len(items))
+            n_sel = float(len(comb))
+            w_pg_win = (len(win_idxs) / n_all) / max(1e-6, len(win_sel) / n_sel) if win_sel else 1.0
+            w_pg_loss = (len(loss_idxs) / n_all) / max(1e-6, len(loss_sel) / n_sel) if loss_sel else 1.0
         else:
-            win_sel = list(win_idxs)
-        rem_cap = max(0, cap - len(win_sel))
-        if len(loss_idxs) > rem_cap:
-            loss_sel = [loss_idxs[int(i)] for i in rng.permutation(len(loss_idxs))[:rem_cap]]
-        else:
-            loss_sel = list(loss_idxs)
-        comb = win_sel + loss_sel
-        rng.shuffle(comb)
+            if len(items) > cap:
+                comb = [int(i) for i in rng.permutation(len(items))[:cap]]
+            else:
+                comb = list(range(len(items)))
+                rng.shuffle(comb)
+            w_pg_win = 1.0
+            w_pg_loss = 1.0
 
         # Exact importance weights on cal_ok (uniform fresh non-hard) transitions keep V(s) & win_logit 100% unbiased!
         cal_pop_w = sum(1 for r in items if r.cal_ok and r.won > 0.5)
@@ -380,7 +395,7 @@ class BalatroMacroMCTracker:
         if not chunks:
             return None
 
-        mc_clip = min(float(clip), 0.14)
+        mc_clip = min(float(clip), 0.10)
         orig_a_lrs = [pg["lr"] for pg in actor_opt.param_groups]
         orig_c_lrs = [pg["lr"] for pg in critic_opt.param_groups]
         decouple_v = bool(getattr(model, "decouple_value", False))
@@ -411,7 +426,13 @@ class BalatroMacroMCTracker:
                 won = torch.tensor([r.won for r in batch], dtype=torch.float32, device=device)
                 cal_m = torch.tensor([1.0 if r.cal_ok else 0.0 for r in batch], dtype=torch.float32, device=device)
 
-                adv = ((adv_raw - adv_mean) / adv_std).clamp(-4.0, 4.0)
+                # v5.2: Exact zero-mean batch standardization (+ importance weight when stratified at <25% WR)
+                # guarantees E[adv] == 0.0 so Macro-MC NEVER injects net positive logit drift!
+                w_pg = torch.where(won > 0.5, torch.full_like(won, w_pg_win), torch.full_like(won, w_pg_loss))
+                w_pg_sum = w_pg.sum().clamp_min(1.0)
+                b_mean = (w_pg * adv_raw).sum() / w_pg_sum
+                b_std = (((w_pg * ((adv_raw - b_mean) ** 2)).sum() / w_pg_sum).sqrt()).clamp_min(1e-5)
+                adv = ((adv_raw - b_mean) / b_std).clamp(-3.5, 3.5)
 
                 actor_opt.zero_grad(set_to_none=True)
                 critic_opt.zero_grad(set_to_none=True)
@@ -422,22 +443,22 @@ class BalatroMacroMCTracker:
                 win_logit = out.get("win_logit")
 
                 log_p = F.log_softmax(logits, dim=-1)
-                probs = log_p.exp()
                 new_lp = log_p.gather(-1, act.unsqueeze(-1)).squeeze(-1)
-                valid = cm_t.bool()
-                safe_lp = torch.where(valid, log_p, torch.zeros_like(log_p))
-                ent = -(probs * safe_lp).sum(dim=-1).mean()
 
                 logr = (new_lp - old_logp).clamp(-20.0, 20.0)
                 ratio = logr.exp()
+                with torch.no_grad():
+                    kl_pre = float(((ratio - 1.0) - logr).mean().item())
                 s1 = ratio * adv
                 s2 = ratio.clamp(1.0 - mc_clip, 1.0 + mc_clip) * adv
                 surr = torch.minimum(s1, s2)
                 if dual_clip > 1.0:
                     surr = torch.where(adv < 0.0, torch.maximum(surr, float(dual_clip) * adv), surr)
-                pg_loss = -surr.mean()
-                # Gentle 0.25x entropy weight avoids inflating policy entropy on high-branching Shop menus
-                actor_loss = pg_loss - (0.25 * float(ent_coef)) * ent
+                # Stale-batch KL guard: if delayed group trajectories drifted too far (>0.035 KL), skip actor step
+                do_actor = kl_pre <= 0.035
+                pg_loss = -((w_pg * surr).sum() / w_pg_sum) if do_actor else torch.zeros((), dtype=torch.float32, device=device)
+                # Zero entropy bonus inside Macro-MC so high-branching Shop menus NEVER get entropy-inflated!
+                actor_loss = pg_loss
 
                 # Unbiased Critic anchoring strictly on cal_ok (uniform fresh non-hard) transitions!
                 w_cal = torch.where(won > 0.5, torch.full_like(won, w_win_val), torch.full_like(won, w_loss_val)) * cal_m
@@ -458,7 +479,9 @@ class BalatroMacroMCTracker:
                     critic_loss = vl
                     wb_val = 0.0
 
-                total_loss = actor_loss + (critic_loss if decouple_v else float(vf_coef) * critic_loss)
+                if (not do_actor) and (not has_cal):
+                    continue
+                total_loss = (actor_loss if do_actor else 0.0) + (critic_loss if decouple_v else float(vf_coef) * critic_loss)
                 if not torch.isfinite(total_loss):
                     actor_opt.zero_grad(set_to_none=True)
                     critic_opt.zero_grad(set_to_none=True)
@@ -466,9 +489,10 @@ class BalatroMacroMCTracker:
 
                 if ppo_scaler is not None:
                     ppo_scaler.scale(total_loss).backward()
-                    ppo_scaler.unscale_(actor_opt)
-                    nn.utils.clip_grad_norm_(actor_params, float(max_grad_norm))
-                    ppo_scaler.step(actor_opt)
+                    if do_actor:
+                        ppo_scaler.unscale_(actor_opt)
+                        nn.utils.clip_grad_norm_(actor_params, float(max_grad_norm))
+                        ppo_scaler.step(actor_opt)
                     if has_cal:
                         ppo_scaler.unscale_(critic_opt)
                         nn.utils.clip_grad_norm_(critic_params, float(critic_max_grad_norm))
@@ -476,14 +500,14 @@ class BalatroMacroMCTracker:
                     ppo_scaler.update()
                 else:
                     total_loss.backward()
-                    nn.utils.clip_grad_norm_(actor_params, float(max_grad_norm))
-                    actor_opt.step()
+                    if do_actor:
+                        nn.utils.clip_grad_norm_(actor_params, float(max_grad_norm))
+                        actor_opt.step()
                     if has_cal:
                         nn.utils.clip_grad_norm_(critic_params, float(critic_max_grad_norm))
                         critic_opt.step()
 
-                with torch.no_grad():
-                    kl = float(((ratio - 1.0) - logr).mean().item())
+                kl = kl_pre
                 n_tot += len(batch)
                 n_done += 1
                 pg_sum += float(pg_loss.detach().item())

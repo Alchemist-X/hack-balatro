@@ -278,23 +278,23 @@ def test_v50_kl_adaptive_lr() -> None:
     lr4 = step_kl_adaptive_lr(st, 0.0085, upd=4, warmup_updates=4)
     assert abs(lr4 - 3.2e-5) < 1e-12
 
-    # Spike KL (> 2.2x target) decays LR sharply by 0.90 and clamps at lr_min
+    # Spike KL (> 2.0x target) decays LR sharply by 0.88 and clamps at lr_min
     st.kl_ema = 0.025
     lr_drop = step_kl_adaptive_lr(st, 0.025, upd=5, warmup_updates=4)
-    assert abs(lr_drop - 3.2e-5 * 0.90) < 1e-12
+    assert abs(lr_drop - 3.2e-5 * 0.88) < 1e-12
     for u in range(6, 50):
         step_kl_adaptive_lr(st, 0.030, upd=u, warmup_updates=4)
     assert st.lr == st.lr_min
 
     # Very low KL (< 0.65x target) raises LR smoothly up to lr_max
     st.kl_ema = 0.002
-    for u in range(50, 140):
+    for u in range(50, 200):
         step_kl_adaptive_lr(st, 0.002, upd=u, warmup_updates=4)
     assert st.lr == st.lr_max
 
 
 def test_v50_online_knobs() -> None:
-    # High strength (>=52%) + large greedy gap + macro forgetting -> PreBlind floor >=0.052 & rare_eps=0.032
+    # High strength (>=52%) + large greedy gap + macro forgetting -> PreBlind floor >=0.052 & rare_eps=0.020
     st = ContinuousCtrlState(best_val_wr=0.56, best_combined_wr=0.54)
     kn = compute_online_knobs(
         st,
@@ -308,16 +308,31 @@ def test_v50_online_knobs() -> None:
     )
     assert kn["pe_targets"][0] >= 0.052  # type: ignore[index]
     assert kn["macro_forgetting"] is True
-    assert kn["rare_macro_eps"] == 0.032
+    assert kn["rare_macro_eps"] == 0.020
     assert kn["sil_late_boost"] == 2.4
     assert kn["hard_min_ante"] == 5
+
+    # Healthy DC=17% + bossReroll=100% -> NOT macro_forgetting, rare_eps turns off cleanly!
+    kn_ok = compute_online_knobs(
+        st,
+        {
+            "late_loss_share": 0.75,
+            "early_loss_share": 0.25,
+            "dc_opps": 700,
+            "dc_take_rate": 0.17,
+            "boss_reroll_scary_opps": 160,
+            "boss_reroll_scary_take_rate": 1.0,
+        },
+    )
+    assert kn_ok["macro_forgetting"] is False
+    assert kn_ok["rare_macro_eps"] == 0.0
 
     # Anti-plateau pulse lifts entropy targets +22% and enables rare_eps
     st.pulse_remaining = 1
     kn_p = compute_online_knobs(st, {"late_loss_share": 0.72, "early_loss_share": 0.28})
     assert kn_p["in_pulse"] is True
     assert kn_p["pe_targets"][1] > kn["pe_targets"][1]  # type: ignore[index]
-    assert kn_p["rare_macro_eps"] == 0.032
+    assert kn_p["rare_macro_eps"] == 0.020
 
     # Low strength (<44%) with high early loss -> hard_min_ante=4, higher exploration
     st_lo = ContinuousCtrlState(best_val_wr=0.35, best_combined_wr=0.34)
@@ -329,7 +344,7 @@ def test_v50_online_knobs() -> None:
 
 def test_v50_confirmation_gate_soup_plateau_collapse() -> None:
     st = ContinuousCtrlState(
-        lr=3.0e-5,
+        lr=1.5e-5,
         best_val_wr=0.56,
         best_val_ante=6.9,
         best_audit_wr=0.54,
@@ -364,7 +379,7 @@ def test_v50_confirmation_gate_soup_plateau_collapse() -> None:
         assert g["collapsed"] is False
         assert g["pulse_triggered"] is (idx == 2)
     assert st.pulse_remaining == 1
-    assert st.lr >= 3.6e-5
+    assert st.lr >= 1.8e-5
 
     # 4. Single-split drop (val drops -7%, audit stays strong 0.55) -> NOT a collapse!
     g_one = evaluate_confirmation_gate(
