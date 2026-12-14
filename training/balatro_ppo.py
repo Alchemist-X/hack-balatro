@@ -39,7 +39,14 @@ import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from training.balatro_net import BalatroActorCritic, expand_checkpoint_to_v3
-from training.eval_policy import evaluate_policy
+from training.continuous_ctrl import (
+    ContinuousCtrlState,
+    blend_state_dicts,
+    compute_online_knobs,
+    evaluate_confirmation_gate,
+    step_kl_adaptive_lr,
+)
+from training.eval_policy import audit_policy_behavior, evaluate_policy
 from training.vec_ctypes import BalatroVecEnv
 
 
@@ -487,6 +494,19 @@ def main() -> int:
     ap.add_argument("--hard-seed-pool-in", type=Path, default=None, help="Optional JSON file of prior-round training hard seeds (>= 1e9) to warm-start")
     ap.add_argument("--hard-seed-pool-out", type=Path, default=None, help="Optional JSON output path to persist unsolved training hard seeds for next round")
 
+    # v5.0: Continuous Single-Session Adaptive RL (eliminates multi-round restarts, buffer wipes, and Groundhog-Day rollbacks!)
+    ap.add_argument("--continuous-confirm-steps", type=int, default=0, help="v5.0: if >0 (e.g. 24000000), run single continuous session with in-loop val+audit confirmation, Window-Tail SWA, and online Greedy Soup every K steps")
+    ap.add_argument("--kl-target", type=float, default=0.0, help="v5.0: if >0 (e.g. 0.0085), use KL-target adaptive LR instead of fixed cosine sawtooth")
+    ap.add_argument("--lr-max", type=float, default=6.0e-5, help="v5.0: upper LR clamp for KL-target adaptive controller")
+    ap.add_argument("--val-seeds", type=int, default=1024, help="v5.0: disjoint val confirmation seeds inside continuous loop")
+    ap.add_argument("--val-seed-offset", type=int, default=820_000, help="v5.0: disjoint val confirmation seed offset")
+    ap.add_argument("--audit-seeds", type=int, default=512, help="v5.0: disjoint diagnostic audit seeds (850k+) inside continuous loop")
+    ap.add_argument("--audit-seed-offset", type=int, default=850_000, help="v5.0: disjoint diagnostic audit seed offset")
+    ap.add_argument("--confirm-target-wr", type=float, default=0.60, help="v5.0: val confirmation gate to promote to next Stake")
+    ap.add_argument("--summary-json", type=Path, default=None, help="v5.0: optional gauntlet_summary.json path updated live at each confirmation")
+    ap.add_argument("--top-best-prefix", type=Path, default=None, help="v5.0: optional prefix (e.g. out/stake4_black) to mirror *_best.pt and *_best_w.pt live")
+    ap.add_argument("--best-val-out", type=Path, default=None, help="v5.0: optional path to save best confirmed val checkpoint (e.g. s_dir/best_val.pt)")
+
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
     ap.add_argument("--dev-seeds", type=int, default=256)
@@ -780,9 +800,10 @@ def main() -> int:
             env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
         )
     if model.use_dual_critic and args.win_bce_coef > 0.0:
-        # v4.0/v4.3: Complete-episode (step 0..done) uniform buffer eliminates T=128 right-censoring & O(N) CDF overhead!
+        # v4.0/v4.3/v5.0: Complete-episode (step 0..done) uniform buffer (32k in continuous mode)
+        out_cap = 32768 if int(args.continuous_confirm_steps) > 0 else 24576
         outcome_buf = PivotalSILBuffer(
-            24576, env.state_dim, env.state_ids_dim,
+            out_cap, env.state_dim, env.state_ids_dim,
             env.max_cands, env.cand_dim, env.max_hand_tokens, env.hand_feat_dim,
             uniform_weights=True,
         )
@@ -814,7 +835,7 @@ def main() -> int:
             # All-win trivial god-seed: strongly downweight to avoid sloppy imitation
             wt, kp, piv = 0.15, 0.10, False
         for frames in eps_list:
-            sil_buf.push_episode(frames, wt, kp, rng, is_pivotal=piv, late_boost=args.sil_late_boost)
+            sil_buf.push_episode(frames, wt, kp, rng, is_pivotal=piv, late_boost=sil_late_boost_now)
 
     is_hard_env, hard_lo_grp, hard_hi_grp = build_hard_seed_mask(
         args.num_envs, is_replay_env, args.hard_seed_frac, args.seed_group_size
@@ -920,15 +941,363 @@ def main() -> int:
             flush=True,
         )
 
-    # v4.3/v4.5: optional in-round Polyak EMA or Cosine-Tail SWA shadow weights (saved to ema.pt)
+    # v4.3/v4.5/v5.0: optional in-round Polyak EMA, Cosine-Tail SWA, or v5.0 Rolling Window-Tail SWA
+    continuous_mode = int(args.continuous_confirm_steps) > 0
+    clip_now = float(args.clip_coef)
+    sil_late_boost_now = float(args.sil_late_boost)
+    hard_min_ante_now = int(args.hard_seed_min_ante)
+    last_kl = 0.0
     ema_sd: Optional[Dict[str, torch.Tensor]] = None
     ema_updates = 0
-    use_tail_swa = float(args.ema_decay) > 0.0 and float(args.ema_start_frac) > 0.0
+    use_tail_swa = (float(args.ema_decay) > 0.0 and float(args.ema_start_frac) > 0.0) or continuous_mode
     if float(args.ema_decay) > 0.0 and not use_tail_swa:
         ema_sd = {k: v.detach().float().clone() for k, v in model.state_dict().items()}
 
     # v4.5: Top killer Boss indices (The Needle/Water/Wall/Flint/Eye/Mouth, Violet Vessel, Amber Acorn, Crimson Heart)
     priority_boss_idxs = frozenset({7, 8, 9, 10, 11, 12, 24, 26, 28})
+
+    # v5.0 Continuous Single-Session state (zero process restarts, zero buffer wipes, in-memory Top-K Soup!)
+    ctrl: Optional[ContinuousCtrlState] = None
+    eval_model: Optional[BalatroActorCritic] = None
+    best_val_sd: Optional[Dict[str, torch.Tensor]] = None
+    best_comb_sd: Optional[Dict[str, torch.Tensor]] = None
+    snap_pool: List[Tuple[float, float, str, Dict[str, torch.Tensor]]] = []
+    rare_eps_cont = float(args.rare_macro_eps)
+    last_confirm_step = start_step
+    win_step_start = start_step
+    win_t_start = time.perf_counter()
+
+    def save_weights_only(sd_cpu: Dict[str, torch.Tensor], dst: Path, meta_d: dict) -> None:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_suffix(dst.suffix + ".tmp")
+        torch.save({"model": sd_cpu, "model_cfg": model_cfg, "meta": meta_d}, tmp)
+        os.replace(tmp, dst)
+
+    def eval_sd_val(sd_cpu: Dict[str, torch.Tensor], n_seeds: int, s_off: int) -> dict:
+        assert eval_model is not None
+        eval_model.load_state_dict(sd_cpu)
+        eval_model.eval()
+        return evaluate_policy(
+            eval_model,
+            device,
+            num_seeds=n_seeds,
+            seed_offset=s_off,
+            batch_size=min(256, n_seeds),
+            num_threads=args.threads,
+            deck=args.deck,
+            stake=args.stake,
+            greedy=True,
+            use_bf16=use_bf16,
+            auto_hand_order=bool(args.auto_hand_order),
+        )
+
+    def audit_sd(sd_cpu: Dict[str, torch.Tensor]) -> dict:
+        assert eval_model is not None
+        eval_model.load_state_dict(sd_cpu)
+        eval_model.eval()
+        return audit_policy_behavior(
+            eval_model,
+            device,
+            stake=args.stake,
+            deck=args.deck,
+            num_seeds=args.audit_seeds,
+            seed_offset=args.audit_seed_offset,
+            num_threads=args.threads,
+            use_bf16=use_bf16,
+            auto_hand_order=bool(args.auto_hand_order),
+        )
+
+    def update_summary_file(entry: Optional[dict], init_val_ev: Optional[dict] = None, init_aud: Optional[dict] = None) -> None:
+        if args.summary_json is None or ctrl is None:
+            return
+        try:
+            sm = json.loads(args.summary_json.read_text()) if args.summary_json.exists() else {"stakes": {}}
+            skey = str(args.stake)
+            sr = sm.setdefault("stakes", {}).setdefault(
+                skey, {"stake": args.stake, "name": f"Stake{args.stake}", "cleared": False, "rounds": []}
+            )
+            if init_val_ev is not None:
+                sr["zero_shot_val"] = init_val_ev
+            if init_aud is not None:
+                sr["init_audit"] = init_aud
+            if entry is not None:
+                sr.setdefault("rounds", []).append(entry)
+            sr["best_val_wr"] = round(ctrl.best_val_wr, 4)
+            sr["best_val_ante"] = round(ctrl.best_val_ante, 3)
+            sr["best_audit_wr"] = round(ctrl.best_audit_wr, 4)
+            sr["best_combined_wr"] = round(ctrl.best_combined_wr, 4)
+            tmp_s = args.summary_json.with_suffix(".json.tmp")
+            tmp_s.write_text(json.dumps(sm, indent=2))
+            os.replace(tmp_s, args.summary_json)
+        except Exception as ex:
+            print(f"[v5.0-summary] warn updating {args.summary_json}: {ex}", flush=True)
+
+    def format_audit_short(tag: str, aud: dict) -> str:
+        br = aud.get("boss_reroll_scary_take_rate")
+        br_s = f"{br:.0%}({aud.get('boss_reroll_scary_opps', 0)})" if br is not None else "-"
+        dc = aud.get("dc_take_rate")
+        dc_s = f"{dc:.0%}({aud.get('dc_opps', 0)})" if dc is not None else "-"
+        al = ",".join(aud.get("structural_alerts") or []) or "none"
+        return (
+            f"  [AUDIT-{aud.get('num_seeds', 0)} {tag} @{aud.get('seed_offset', 850000)}] "
+            f"greedy={aud.get('greedy_wr', 0.0):.2%} sampled={aud.get('sampled_wr', 0.0):.2%} "
+            f"gap={aud.get('greedy_gap', 0.0):+.2%} A{aud.get('mean_ante', 0.0):.2f} | "
+            f"A5-8_loss={aud.get('late_loss_share', 0.0):.1%} hoard20={aud.get('hoard_death_20_rate', 0.0):.1%} "
+            f"emptyJ={aud.get('empty_joker_loss_rate', 0.0):.1%} et(L/W)={aud.get('mean_loss_eternals', 0.0):.2f}/{aud.get('mean_win_eternals', 0.0):.2f} | "
+            f"DC={dc_s} bossReroll={br_s} alerts=[{al}]"
+        )
+
+    def apply_online_knobs(aud: Optional[dict]) -> dict:
+        nonlocal pe_targets, clip_now, rare_eps_cont, sil_late_boost_now, hard_min_ante_now
+        assert ctrl is not None
+        has_imm_now = False
+        with torch.no_grad():
+            if model.cand_in.weight.shape[1] > 96:
+                has_imm_now = bool((model.cand_in.weight[:, 96:].float().norm(dim=0) < 0.20).any().item())
+        knobs = compute_online_knobs(
+            ctrl,
+            aud,
+            has_immature_cols=has_imm_now,
+            base_hard_seed_frac=float(args.hard_seed_frac),
+            base_sil_late_boost=float(args.sil_late_boost),
+        )
+        pe_targets = list(knobs["pe_targets"])  # type: ignore[arg-type]
+        clip_now = float(knobs["clip_coef"])  # type: ignore[arg-type]
+        rare_eps_cont = float(knobs["rare_macro_eps"])  # type: ignore[arg-type]
+        sil_late_boost_now = float(knobs["sil_late_boost"])  # type: ignore[arg-type]
+        hard_min_ante_now = int(knobs["hard_min_ante"])  # type: ignore[arg-type]
+        return knobs
+
+    def run_continuous_confirm(step_now: int, upd_now: int, is_final: bool = False) -> bool:
+        nonlocal best_val_sd, best_comb_sd, ema_sd, ema_updates, win_step_start, win_t_start, last_confirm_step
+        assert ctrl is not None and eval_model is not None and best_val_sd is not None
+        win_mins = (time.perf_counter() - win_t_start) / 60.0
+        c_idx = ctrl.confirm_count + 1
+        live_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        ev_live = eval_sd_val(live_sd, args.val_seeds, args.val_seed_offset)
+        swa_sd_cpu = {k: v.detach().cpu().clone() for k, v in ema_sd.items()} if (ema_sd is not None and ema_updates >= 2) else None
+        ev_swa = eval_sd_val(swa_sd_cpu, args.val_seeds, args.val_seed_offset) if swa_sd_cpu is not None else None
+
+        if ev_swa is not None and (ev_swa["win_rate"], ev_swa["mean_ante"]) > (ev_live["win_rate"], ev_live["mean_ante"]):
+            raw_tag, raw_sd, raw_ev = "swa", swa_sd_cpu, ev_swa
+        else:
+            raw_tag, raw_sd, raw_ev = "live", live_sd, ev_live
+
+        cand_tag, cand_sd, cand_ev = raw_tag, raw_sd, raw_ev
+        # In-memory Multi-Window Greedy Model Soup (ZERO disk I/O!)
+        if float(raw_ev["win_rate"]) >= ctrl.best_val_wr - 0.045:
+            best_s_ev = cand_ev
+            best_s_sd = cand_sd
+            best_s_tag = cand_tag
+            for a_val in (0.25, 0.45, 0.65):
+                bl_sd = blend_state_dicts(best_val_sd, raw_sd, alpha=a_val)
+                s_ev = eval_sd_val(bl_sd, args.val_seeds, args.val_seed_offset)
+                if (s_ev["win_rate"], s_ev["mean_ante"]) > (best_s_ev["win_rate"], best_s_ev["mean_ante"]):
+                    best_s_ev, best_s_sd, best_s_tag = s_ev, bl_sd, f"soup({raw_tag},a={a_val:.2f})"
+            if len(snap_pool) >= 2:
+                base_sd = best_s_sd if (best_s_ev["win_rate"], best_s_ev["mean_ante"]) >= (ctrl.best_val_wr, ctrl.best_val_ante) else best_val_sd
+                base_wr = max(float(best_s_ev["win_rate"]), ctrl.best_val_wr)
+                base_an = float(best_s_ev["mean_ante"]) if float(best_s_ev["win_rate"]) >= ctrl.best_val_wr else ctrl.best_val_ante
+                for m_wr, _m_an, m_tag, m_sd in snap_pool[:3]:
+                    if m_wr < ctrl.best_val_wr - 0.040:
+                        break
+                    for keep_a in (0.80, 0.90):
+                        g_sd = blend_state_dicts(base_sd, m_sd, alpha=keep_a)
+                        g_ev = eval_sd_val(g_sd, args.val_seeds, args.val_seed_offset)
+                        if (g_ev["win_rate"], g_ev["mean_ante"]) > (base_wr, base_an):
+                            base_sd, base_wr, base_an = g_sd, float(g_ev["win_rate"]), float(g_ev["mean_ante"])
+                            best_s_ev, best_s_sd, best_s_tag = g_ev, g_sd, f"gsoup({best_s_tag}+{m_tag}@{1.0-keep_a:.2f})"
+                            break
+            cand_tag, cand_sd, cand_ev = best_s_tag, best_s_sd, best_s_ev
+
+        is_soup = cand_tag.startswith(("soup(", "gsoup("))
+        aud = audit_sd(cand_sd) if args.audit_seeds > 0 else {}
+        aud_wr = float(aud.get("greedy_wr", cand_ev["win_rate"]))
+        gate = evaluate_confirmation_gate(
+            ctrl,
+            val_wr=float(cand_ev["win_rate"]),
+            val_ante=float(cand_ev["mean_ante"]),
+            audit_wr=aud_wr,
+            val_seeds=args.val_seeds,
+            audit_seeds=args.audit_seeds,
+            is_soup=is_soup,
+            target_wr=args.confirm_target_wr,
+        )
+        if gate["soup_rejected"]:
+            print(
+                f"  >>> [SOUP-REJECTED C{c_idx}] {cand_tag} val={cand_ev['win_rate']:.4f} audit={aud_wr:.4f} overfit to val; reverting to {raw_tag}={raw_ev['win_rate']:.4f}",
+                flush=True,
+            )
+            cand_tag, cand_sd, cand_ev = raw_tag, raw_sd, raw_ev
+            aud = audit_sd(cand_sd) if args.audit_seeds > 0 else {}
+            aud_wr = float(aud.get("greedy_wr", cand_ev["win_rate"]))
+            gate = evaluate_confirmation_gate(
+                ctrl,
+                val_wr=float(cand_ev["win_rate"]),
+                val_ante=float(cand_ev["mean_ante"]),
+                audit_wr=aud_wr,
+                val_seeds=args.val_seeds,
+                audit_seeds=args.audit_seeds,
+                is_soup=False,
+                target_wr=args.confirm_target_wr,
+            )
+
+        swa_s = f"{ev_swa['win_rate']:.4f}(A{ev_swa['mean_ante']:.2f})" if ev_swa is not None else "-"
+        print(
+            f"\n[CONTINUOUS C{c_idx} @ {step_now:,} in {win_mins:.1f}m] "
+            f"val-{args.val_seeds}: live={ev_live['win_rate']:.4f}(A{ev_live['mean_ante']:.2f}) swa={swa_s} "
+            f"-> picked={cand_tag} wr={cand_ev['win_rate']:.4f} (CI={cand_ev['ci95']}) | "
+            f"audit-{args.audit_seeds}={aud_wr:.4f} combined={gate['combined_wr']:.4f} "
+            f"(best_val={ctrl.best_val_wr:.4f}, best_comb={ctrl.best_combined_wr:.4f}) "
+            f"imp={gate['improved_val']} pulse={gate['pulse_triggered']} collapse={gate['collapsed']}",
+            flush=True,
+        )
+        if aud:
+            print(format_audit_short(f"S{args.stake} C{c_idx}", aud), flush=True)
+
+        meta_now = {
+            "global_step": step_now,
+            "upd": upd_now,
+            "best_dev_wr": best_dev_wr,
+            "best_val_wr": round(ctrl.best_val_wr, 4),
+            "best_audit_wr": round(ctrl.best_audit_wr, 4),
+            "best_combined_wr": round(ctrl.best_combined_wr, 4),
+            "reward_scale": args.reward_scale,
+            "cur_scale": round(cur_scale, 3),
+            "avg_sps": round(sps_sum / max(1, sps_cnt), 1),
+            "hard_pool_size": len(hard_seed_list),
+            "continuous_confirm": c_idx,
+            "picked": cand_tag,
+        }
+        if gate["improved_comb"]:
+            best_comb_sd = {k: v.clone() for k, v in cand_sd.items()}
+            save_weights_only(best_comb_sd, args.out_dir / "best_combined.pt", meta_now)
+        if gate["improved_val"]:
+            best_val_sd = {k: v.clone() for k, v in cand_sd.items()}
+            if args.best_val_out is not None:
+                save_weights_only(best_val_sd, args.best_val_out, meta_now)
+            if args.top_best_prefix is not None:
+                save_weights_only(best_val_sd, Path(f"{args.top_best_prefix}_best.pt"), meta_now)
+                save_weights_only(best_val_sd, Path(f"{args.top_best_prefix}_best_w.pt"), meta_now)
+            print(f"  >>> [NEW RECORD] Saved best_val={ctrl.best_val_wr:.4f} combined={ctrl.best_combined_wr:.4f} from={cand_tag}", flush=True)
+
+        # Keep diverse raw snapshots in top-6 CPU snap_pool
+        if float(raw_ev["win_rate"]) >= ctrl.best_val_wr - 0.045 or gate["improved_comb"]:
+            snap_pool.append((float(raw_ev["win_rate"]), float(raw_ev["mean_ante"]), f"c{c_idx}", raw_sd))
+            snap_pool.sort(key=lambda x: (x[0], x[1]), reverse=True)
+            if len(snap_pool) > 6:
+                snap_pool.pop()
+
+        # Catastrophic collapse circuit breaker (ONLY when BOTH disjoint splits drop >5-6%!)
+        if gate["collapsed"]:
+            restore_sd = best_comb_sd if best_comb_sd is not None else best_val_sd
+            print(
+                f"  *** [COLLAPSE BREAKER] Restoring best checkpoint (val={ctrl.best_val_wr:.4f}, comb={ctrl.best_combined_wr:.4f}) & reducing lr->{ctrl.lr:.2e}! ***",
+                flush=True,
+            )
+            model.load_state_dict(restore_sd)
+            actor_opt.state.clear()
+            critic_opt.state.clear()
+
+        knobs = apply_online_knobs(aud)
+        print(
+            f"  [ONLINE-CTRL] lr={ctrl.lr:.2e} kl_ema={ctrl.kl_ema:.4f} pe={knobs['pe_targets']} "
+            f"clip={knobs['clip_coef']} rare_eps={knobs['rare_macro_eps']} sil_lb={knobs['sil_late_boost']} "
+            f"hs_minA={knobs['hard_min_ante']} pulse={knobs['in_pulse']}",
+            flush=True,
+        )
+
+        # Save latest.pt + ema.pt and update gauntlet_summary.json live for raven_keeper.py
+        save_ckpt(args.out_dir / "latest.pt", model, actor_opt, model_cfg, meta_now, critic_opt=critic_opt)
+        if swa_sd_cpu is not None:
+            save_weights_only(swa_sd_cpu, args.out_dir / "ema.pt", {**meta_now, "is_ema": True, "ema_mode": "window_tail_swa", "ema_updates": ema_updates})
+        entry = {
+            "round": c_idx,
+            "mode": "continuous_pulse" if knobs["in_pulse"] else "continuous",
+            "v3": True,
+            "continuous_v5": True,
+            "picked": cand_tag,
+            "gamma": float(args.gamma),
+            "win_reward": float(args.win_reward),
+            "lr_end": round(ctrl.lr, 7),
+            "sil_late_boost": sil_late_boost_now,
+            "hard_seed_frac": float(args.hard_seed_frac),
+            "obs_sps": round(sps_sum / max(1, sps_cnt), 1),
+            "minutes": round(win_mins, 2),
+            "global_step": step_now,
+            "val": cand_ev,
+            "val_live": ev_live,
+            "val_swa": ev_swa,
+            "audit": aud if aud else None,
+            "combined_wr": gate["combined_wr"],
+            "improved": bool(gate["improved_val"]),
+            "collapsed": bool(gate["collapsed"]),
+        }
+        update_summary_file(entry)
+        log_f.write(json.dumps({"phase": "continuous_confirm", **entry}) + "\n")
+        log_f.flush()
+
+        # Reset fresh Window-Tail SWA accumulator for next 24M-step window (ZERO stale weights!)
+        ema_sd = None
+        ema_updates = 0
+        win_step_start = step_now
+        win_t_start = time.perf_counter()
+        last_confirm_step = step_now
+        return bool(gate["cleared"])
+
+    if continuous_mode:
+        eval_model = BalatroActorCritic(**model_cfg).to(device).eval()
+        ctrl = ContinuousCtrlState(
+            lr=float(args.lr),
+            lr_min=float(args.lr_min),
+            lr_max=max(float(args.lr), float(args.lr_max)),
+            kl_target=float(args.kl_target) if float(args.kl_target) > 0.0 else 0.0085,
+        )
+        init_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        init_val_ev = eval_sd_val(init_sd, args.val_seeds, args.val_seed_offset)
+        init_aud = audit_sd(init_sd) if args.audit_seeds > 0 else {}
+        init_aud_wr = float(init_aud.get("greedy_wr", init_val_ev["win_rate"]))
+        ctrl.best_val_wr = float(init_val_ev["win_rate"])
+        ctrl.best_val_ante = float(init_val_ev["mean_ante"])
+        ctrl.best_audit_wr = init_aud_wr
+        tot_init = max(1, args.val_seeds + args.audit_seeds)
+        ctrl.best_combined_wr = (
+            (ctrl.best_val_wr * args.val_seeds + init_aud_wr * args.audit_seeds) / float(tot_init)
+            if args.audit_seeds > 0
+            else ctrl.best_val_wr
+        )
+        best_val_sd = init_sd
+        best_comb_sd = init_sd
+        snap_pool.append((ctrl.best_val_wr, ctrl.best_val_ante, "init", init_sd))
+        init_meta = {"global_step": start_step, "best_val_wr": ctrl.best_val_wr, "best_audit_wr": init_aud_wr, "best_combined_wr": round(ctrl.best_combined_wr, 4), "reward_scale": args.reward_scale}
+        if args.best_val_out is not None:
+            save_weights_only(best_val_sd, args.best_val_out, init_meta)
+        if args.top_best_prefix is not None:
+            save_weights_only(best_val_sd, Path(f"{args.top_best_prefix}_best.pt"), init_meta)
+            save_weights_only(best_val_sd, Path(f"{args.top_best_prefix}_best_w.pt"), init_meta)
+        if args.stake >= 6 and cur_scale == 0.0 and ctrl.best_val_wr < 0.22:
+            cur_scale = 2.15
+            scale_target = 3.0
+            env_stakes, env_scales, is_replay_env = build_curriculum_arrays(
+                args.num_envs, args.stake, cur_scale, args.replay_frac, args.seed_group_size
+            )
+            env.set_env_configs(env_stakes, env_scales)
+            print(f"[CONTINUOUS CURRICULUM] Low zero-shot Purple WR ({ctrl.best_val_wr:.2%} < 22%); enabling smooth scale 2.15 -> 3.0", flush=True)
+        knobs0 = apply_online_knobs(init_aud)
+        update_summary_file(None, init_val_ev=init_val_ev, init_aud=init_aud if init_aud else None)
+        print(
+            f"[CONTINUOUS INIT S{args.stake}] val-{args.val_seeds}={ctrl.best_val_wr:.4f} (A{ctrl.best_val_ante:.2f}) "
+            f"audit-{args.audit_seeds}={init_aud_wr:.4f} combined={ctrl.best_combined_wr:.4f} | "
+            f"ctrl: lr={ctrl.lr:.2e} kl_tgt={ctrl.kl_target:.4f} pe={knobs0['pe_targets']} rare_eps={knobs0['rare_macro_eps']} sil_lb={knobs0['sil_late_boost']}",
+            flush=True,
+        )
+        if init_aud:
+            print(format_audit_short(f"S{args.stake} INIT", init_aud), flush=True)
+        if ctrl.best_val_wr >= args.confirm_target_wr and (args.audit_seeds <= 0 or init_aud_wr >= args.confirm_target_wr - 0.065):
+            print(f"*** [ZERO-SHOT CLEARED] Stake {args.stake} already >= {args.confirm_target_wr:.2%}! ***", flush=True)
+            log_f.close()
+            env.close()
+            return 0
 
     def save_ema_ckpt(step_now: int, upd_now: int) -> None:
         if ema_sd is None or ema_updates < (2 if use_tail_swa else 5):
@@ -946,7 +1315,7 @@ def main() -> int:
                     "reward_scale": args.reward_scale,
                     "cur_scale": round(cur_scale, 3),
                     "is_ema": True,
-                    "ema_mode": "cosine_tail_swa" if use_tail_swa else "polyak_ema",
+                    "ema_mode": "window_tail_swa" if continuous_mode else ("cosine_tail_swa" if use_tail_swa else "polyak_ema"),
                     "ema_start_frac": float(args.ema_start_frac),
                     "ema_decay": float(args.ema_decay),
                     "ema_updates": ema_updates,
@@ -966,13 +1335,19 @@ def main() -> int:
             elapsed_now_m = (time.perf_counter() - t_start) / 60.0
             time_frac = (elapsed_now_m / max(1e-3, args.max_minutes)) if args.max_minutes > 0.0 else 0.0
             frac = min(1.0, max(step_frac, time_frac))
-            if args.phase_ent and args.phase_ent_end_scale != 1.0:
+            if (not continuous_mode) and args.phase_ent and args.phase_ent_end_scale != 1.0:
                 pe_prog = max(0.0, (frac - 0.30) / 0.70)
                 pe_sc = 1.0 + (args.phase_ent_end_scale - 1.0) * pe_prog
                 pe_targets = [t * pe_sc for t in pe_targets_base]
-            lr_now = args.lr_min + 0.5 * (args.lr - args.lr_min) * (1.0 + math.cos(math.pi * frac))
-            if args.keep_optim and args.keep_optim_warmup > 0 and upd <= args.keep_optim_warmup:
-                lr_now *= 0.2 + 0.8 * (upd / float(args.keep_optim_warmup))
+            if ctrl is not None and float(args.kl_target) > 0.0:
+                kl_for_ctrl = last_kl if upd > args.critic_warmup_updates + 1 else ctrl.kl_target
+                lr_now = step_kl_adaptive_lr(
+                    ctrl, kl_for_ctrl, upd, warmup_updates=max(8, int(args.critic_warmup_updates) + 4)
+                )
+            else:
+                lr_now = args.lr_min + 0.5 * (args.lr - args.lr_min) * (1.0 + math.cos(math.pi * frac))
+                if args.keep_optim and args.keep_optim_warmup > 0 and upd <= args.keep_optim_warmup:
+                    lr_now *= 0.2 + 0.8 * (upd / float(args.keep_optim_warmup))
             for pg in actor_opt.param_groups:
                 pg["lr"] = lr_now
             for pg in critic_opt.param_groups:
@@ -990,8 +1365,10 @@ def main() -> int:
             )
             in_critic_warmup = upd <= args.critic_warmup_updates
 
-            # v4.3: optional linear decay of rare-macro exploration floor (e.g., first 25% of polish, 0% thereafter)
-            if args.rare_macro_eps > 0.0:
+            # v4.3/v5.0: online audit-driven rare-macro protection (continuous) or linear decay (single-round)
+            if continuous_mode:
+                rare_eps_now = rare_eps_cont
+            elif args.rare_macro_eps > 0.0:
                 if args.rare_macro_decay_frac < 1.0:
                     rm_scale = max(0.0, 1.0 - frac / max(1e-4, float(args.rare_macro_decay_frac)))
                     rare_eps_now = float(args.rare_macro_eps) * rm_scale
@@ -1091,7 +1468,7 @@ def main() -> int:
                                 if (
                                     hard_hi_grp > hard_lo_grp
                                     and won_f < 0.5
-                                    and ante_end >= args.hard_seed_min_ante
+                                    and ante_end >= hard_min_ante_now
                                     and sid >= 1_000_000_000
                                     and sid not in hard_seed_set
                                 ):
@@ -1401,11 +1778,11 @@ def main() -> int:
                     ratio = log_ratio.exp()
                     with torch.no_grad():
                         approx_kl = ((ratio - 1.0) - log_ratio).mean()
-                        c_frac = ((ratio - 1.0).abs() > args.clip_coef).float().mean()
+                        c_frac = ((ratio - 1.0).abs() > clip_now).float().mean()
 
                     mb_adv = f_adv[idx]
                     s1 = mb_adv * ratio
-                    s2 = mb_adv * torch.clamp(ratio, 1.0 - args.clip_coef, 1.0 + args.clip_coef)
+                    s2 = mb_adv * torch.clamp(ratio, 1.0 - clip_now, 1.0 + clip_now)
                     policy_loss = -torch.min(s1, s2).mean()
 
                     # Value loss: Huber (P0-1) or MSE, with adaptive/disabled clipping
@@ -1585,10 +1962,16 @@ def main() -> int:
             pe_sum = pe_sum_t.cpu().tolist()
             pe_cnt = pe_cnt_t.cpu().tolist()
 
-            # v4.3/v4.5: Cosine-Tail SWA (when ema_start_frac > 0) or Polyak EMA weight update (<0.5ms/upd)
-            if float(args.ema_decay) > 0.0 and not in_critic_warmup:
+            # v4.3/v4.5/v5.0: Rolling Window-Tail SWA (continuous) or Cosine-Tail SWA / Polyak EMA
+            last_kl = kl_l / max(1, n_mb)
+            if (continuous_mode or float(args.ema_decay) > 0.0) and not in_critic_warmup:
                 if use_tail_swa:
-                    if frac >= float(args.ema_start_frac):
+                    in_swa_tail = (
+                        (global_step - win_step_start) >= int(0.50 * args.continuous_confirm_steps)
+                        if continuous_mode
+                        else (frac >= float(args.ema_start_frac))
+                    )
+                    if in_swa_tail:
                         with torch.no_grad():
                             if ema_sd is None:
                                 ema_sd = {k: v.detach().float().clone() for k, v in model.state_dict().items()}
@@ -1686,6 +2069,7 @@ def main() -> int:
                 log_f.write(json.dumps(rec) + "\n")
                 log_f.flush()
 
+            dev_trigger_confirm = False
             if args.dev_seeds > 0 and (upd % args.eval_every == 0 or upd == num_updates):
                 ev = evaluate_policy(
                     model,
@@ -1732,7 +2116,10 @@ def main() -> int:
                         critic_opt=critic_opt,
                     )
                     print(f"  >>> Saved new best.pt (dev wr={best_dev_wr:.4f}, ante={best_dev_ante:.2f})", flush=True)
-                if ev["win_rate"] >= args.target_win_rate and ev["ci95"][0] > 0.55 and frac >= float(args.min_early_stop_frac):
+                if continuous_mode:
+                    if ev["win_rate"] >= args.confirm_target_wr + 0.020 and (global_step - last_confirm_step) >= max(4_000_000, args.continuous_confirm_steps // 3):
+                        dev_trigger_confirm = True
+                elif ev["win_rate"] >= args.target_win_rate and ev["ci95"][0] > 0.55 and frac >= float(args.min_early_stop_frac):
                     print(f"Reached target dev win rate {ev['win_rate']:.4f} >= {args.target_win_rate:.4f} (frac={frac:.2f}); stopping early!", flush=True)
                     save_ckpt(
                         args.out_dir / "latest.pt",
@@ -1745,29 +2132,45 @@ def main() -> int:
                     save_ema_ckpt(global_step, upd)
                     break
 
-            if upd % args.save_every == 0 or upd == num_updates:
-                save_ckpt(
-                    args.out_dir / "latest.pt",
-                    model,
-                    actor_opt,
-                    model_cfg,
-                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
-                    critic_opt=critic_opt,
+            if continuous_mode:
+                due_confirm = (
+                    (global_step - last_confirm_step) >= args.continuous_confirm_steps
+                    or dev_trigger_confirm
+                    or upd == num_updates
+                    or elapsed_m >= args.max_minutes
                 )
-                save_ema_ckpt(global_step, upd)
+                if due_confirm:
+                    cleared_now = run_continuous_confirm(global_step, upd, is_final=(upd == num_updates or elapsed_m >= args.max_minutes))
+                    if cleared_now:
+                        print(f"*** [STAKE {args.stake} CLEARED @ {global_step:,}] confirmed val={ctrl.best_val_wr:.4f} >= {args.confirm_target_wr:.4f}! ***", flush=True)
+                        break
+                    if elapsed_m >= args.max_minutes:
+                        print(f"Hit time budget {elapsed_m:.1f}m >= {args.max_minutes:.1f}m in continuous mode; finishing cleanly.", flush=True)
+                        break
+            else:
+                if upd % args.save_every == 0 or upd == num_updates:
+                    save_ckpt(
+                        args.out_dir / "latest.pt",
+                        model,
+                        actor_opt,
+                        model_cfg,
+                        {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
+                        critic_opt=critic_opt,
+                    )
+                    save_ema_ckpt(global_step, upd)
 
-            if elapsed_m >= args.max_minutes:
-                print(f"Hit time budget {elapsed_m:.1f}m >= {args.max_minutes:.1f}m; saving & finishing.", flush=True)
-                save_ckpt(
-                    args.out_dir / "latest.pt",
-                    model,
-                    actor_opt,
-                    model_cfg,
-                    {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
-                    critic_opt=critic_opt,
-                )
-                save_ema_ckpt(global_step, upd)
-                break
+                if elapsed_m >= args.max_minutes:
+                    print(f"Hit time budget {elapsed_m:.1f}m >= {args.max_minutes:.1f}m; saving & finishing.", flush=True)
+                    save_ckpt(
+                        args.out_dir / "latest.pt",
+                        model,
+                        actor_opt,
+                        model_cfg,
+                        {"global_step": global_step, "upd": upd, "best_dev_wr": best_dev_wr, "reward_scale": args.reward_scale, "cur_scale": round(cur_scale, 3), "avg_sps": round(avg_sps, 1), "hard_pool_size": len(hard_seed_list)},
+                        critic_opt=critic_opt,
+                    )
+                    save_ema_ckpt(global_step, upd)
+                    break
     finally:
         if args.hard_seed_pool_out and hard_seed_list:
             try:

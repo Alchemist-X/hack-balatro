@@ -19,6 +19,13 @@ from scripts.colab.run_stake_gauntlet import (  # noqa: E402
 )
 from training.balatro_net import BalatroActorCritic  # noqa: E402
 from training.balatro_ppo import build_curriculum_arrays, build_hard_seed_mask  # noqa: E402
+from training.continuous_ctrl import (  # noqa: E402
+    ContinuousCtrlState,
+    blend_state_dicts,
+    compute_online_knobs,
+    evaluate_confirmation_gate,
+    step_kl_adaptive_lr,
+)
 from training.eval_policy import audit_policy_behavior  # noqa: E402
 from training.vec_ctypes import BalatroVecEnv  # noqa: E402
 
@@ -259,3 +266,129 @@ def test_keeper_gpu_whitelist_g4_only() -> None:
     assert len(g4) == 1
     assert g4[0][0] == "G4" and g4[0][2] == "balatro-g4-v4"
     assert len(filter_candidates("")) >= 5
+
+
+def test_v50_kl_adaptive_lr() -> None:
+    st = ContinuousCtrlState(lr=3.2e-5, lr_min=1.2e-5, lr_max=6.0e-5, kl_target=0.0085)
+    # Warmup scales smoothly without mutating base lr
+    lr1 = step_kl_adaptive_lr(st, 0.0085, upd=1, warmup_updates=4)
+    assert lr1 < st.lr
+    assert st.lr == 3.2e-5
+    lr4 = step_kl_adaptive_lr(st, 0.0085, upd=4, warmup_updates=4)
+    assert abs(lr4 - 3.2e-5) < 1e-12
+
+    # Spike KL (> 2.2x target) decays LR sharply by 0.90 and clamps at lr_min
+    st.kl_ema = 0.025
+    lr_drop = step_kl_adaptive_lr(st, 0.025, upd=5, warmup_updates=4)
+    assert abs(lr_drop - 3.2e-5 * 0.90) < 1e-12
+    for u in range(6, 50):
+        step_kl_adaptive_lr(st, 0.030, upd=u, warmup_updates=4)
+    assert st.lr == st.lr_min
+
+    # Very low KL (< 0.65x target) raises LR smoothly up to lr_max
+    st.kl_ema = 0.002
+    for u in range(50, 140):
+        step_kl_adaptive_lr(st, 0.002, upd=u, warmup_updates=4)
+    assert st.lr == st.lr_max
+
+
+def test_v50_online_knobs() -> None:
+    # High strength (>=52%) + large greedy gap + macro forgetting -> PreBlind floor >=0.052 & rare_eps=0.032
+    st = ContinuousCtrlState(best_val_wr=0.56, best_combined_wr=0.54)
+    kn = compute_online_knobs(
+        st,
+        {
+            "late_loss_share": 0.78,
+            "early_loss_share": 0.22,
+            "greedy_gap": 0.04,
+            "boss_reroll_scary_opps": 12,
+            "boss_reroll_scary_take_rate": 0.25,
+        },
+    )
+    assert kn["pe_targets"][0] >= 0.052  # type: ignore[index]
+    assert kn["macro_forgetting"] is True
+    assert kn["rare_macro_eps"] == 0.032
+    assert kn["sil_late_boost"] == 2.4
+    assert kn["hard_min_ante"] == 5
+
+    # Anti-plateau pulse lifts entropy targets +22% and enables rare_eps
+    st.pulse_remaining = 1
+    kn_p = compute_online_knobs(st, {"late_loss_share": 0.72, "early_loss_share": 0.28})
+    assert kn_p["in_pulse"] is True
+    assert kn_p["pe_targets"][1] > kn["pe_targets"][1]  # type: ignore[index]
+    assert kn_p["rare_macro_eps"] == 0.032
+
+    # Low strength (<44%) with high early loss -> hard_min_ante=4, higher exploration
+    st_lo = ContinuousCtrlState(best_val_wr=0.35, best_combined_wr=0.34)
+    kn_lo = compute_online_knobs(st_lo, {"late_loss_share": 0.55, "early_loss_share": 0.45})
+    assert kn_lo["hard_min_ante"] == 4
+    assert kn_lo["sil_late_boost"] == 1.3
+    assert kn_lo["pe_targets"][0] == 0.080  # type: ignore[index]
+
+
+def test_v50_confirmation_gate_soup_plateau_collapse() -> None:
+    st = ContinuousCtrlState(
+        lr=3.0e-5,
+        best_val_wr=0.56,
+        best_val_ante=6.9,
+        best_audit_wr=0.54,
+        best_combined_wr=(0.56 * 1024 + 0.54 * 512) / 1536,
+    )
+
+    # 1. Overfit Soup (higher val=0.575, dropped audit=0.51) -> rejected with ZERO side effects on state!
+    g_rej = evaluate_confirmation_gate(
+        st, val_wr=0.575, val_ante=7.1, audit_wr=0.51, val_seeds=1024, audit_seeds=512, is_soup=True
+    )
+    assert g_rej["soup_rejected"] is True
+    assert g_rej["improved_val"] is False
+    assert st.confirm_count == 0
+    assert st.no_improve_windows == 0
+    assert st.best_val_wr == 0.56
+
+    # 2. Genuine dual-split improvement -> updates best_val & best_combined
+    g_imp = evaluate_confirmation_gate(
+        st, val_wr=0.575, val_ante=7.0, audit_wr=0.555, val_seeds=1024, audit_seeds=512, is_soup=True
+    )
+    assert g_imp["soup_rejected"] is False
+    assert g_imp["improved_val"] is True
+    assert g_imp["improved_comb"] is True
+    assert st.best_val_wr == 0.575
+    assert st.confirm_count == 1
+
+    # 3. 3 non-improving normal-noise windows -> NEVER collapses, triggers 1-window micro-pulse on 3rd!
+    for idx in range(3):
+        g = evaluate_confirmation_gate(
+            st, val_wr=0.555, val_ante=6.8, audit_wr=0.545, val_seeds=1024, audit_seeds=512
+        )
+        assert g["collapsed"] is False
+        assert g["pulse_triggered"] is (idx == 2)
+    assert st.pulse_remaining == 1
+    assert st.lr >= 3.6e-5
+
+    # 4. Single-split drop (val drops -7%, audit stays strong 0.55) -> NOT a collapse!
+    g_one = evaluate_confirmation_gate(
+        st, val_wr=0.500, val_ante=6.5, audit_wr=0.550, val_seeds=1024, audit_seeds=512
+    )
+    assert g_one["collapsed"] is False
+
+    # 5. Dual-split catastrophic collapse (BOTH val -8% AND audit -7%) -> fires circuit breaker & cuts LR!
+    lr_before = st.lr
+    g_col = evaluate_confirmation_gate(
+        st, val_wr=0.490, val_ante=6.2, audit_wr=0.480, val_seeds=1024, audit_seeds=512
+    )
+    assert g_col["collapsed"] is True
+    assert st.lr < lr_before
+
+    # 6. Clean Stake promotion (>=60% val AND confirmed audit >=53.5%)
+    g_clr = evaluate_confirmation_gate(
+        st, val_wr=0.605, val_ante=7.2, audit_wr=0.585, val_seeds=1024, audit_seeds=512, target_wr=0.60
+    )
+    assert g_clr["cleared"] is True
+
+
+def test_v50_blend_state_dicts() -> None:
+    a = {"w": torch.full((2, 2), 2.0), "idx": torch.tensor([1, 2])}
+    b = {"w": torch.full((2, 2), 6.0), "idx": torch.tensor([9, 9])}
+    bl = blend_state_dicts(a, b, alpha=0.75)
+    assert torch.allclose(bl["w"], torch.full((2, 2), 3.0))
+    assert torch.equal(bl["idx"], a["idx"])

@@ -268,7 +268,8 @@ def _launch_on_assigned_session(
     seed_epoch_eff = args.seed_epoch + launch_idx
     dev_stop_wr = max(0.635, args.target_wr + 0.035) if args.v3 else (max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025))
 
-    # v4.5/v4.6: Fast large-VRAM GPUs (G4 96GB / H100 80GB >= 8k sps):
+    # v4.5/v4.6/v5.0: Fast large-VRAM GPUs (G4 96GB / H100 80GB >= 8k sps):
+    #   - --continuous: single uninterrupted PPO session per Stake (zero restarts, zero buffer/compile wipes!)
     #   - T=256 rollout covers full 205-step Balatro episodes -> GRPO credits reach Ante 1-4 shop decisions!
     #   - minibatch=8192 halves gradient variance & saturates Blackwell Tensor Cores
     #   - aux-buf-every=1 doubles Pivotal-SIL & Win-BCE updates; audit-seeds=512 kills val-1024 Winner's Curse!
@@ -279,10 +280,12 @@ def _launch_on_assigned_session(
     aud_seeds = 512 if is_fast_big_gpu else 256
     grpo_c = 0.22 if is_fast_big_gpu else 0.15
     sil_c = 0.016 if is_fast_big_gpu else 0.014
+    sil_cap = 49152 if is_fast_big_gpu else 36864
+    cont_flags = "--continuous --confirm-steps 24000000 --kl-target 0.0085 " if is_fast_big_gpu else ""
     v3_flags = (
-        f"  --v3 --rollout-len {r_len} --reward-scale 0.025 --early-loss-scale 1.25 "
+        f"  --v3 {cont_flags}--rollout-len {r_len} --reward-scale 0.025 --early-loss-scale 1.25 "
         f"--interest-scale 0.0 --hoard-death-penalty 0.20 "
-        f"--seed-group-size 8 --grpo-coef {grpo_c} --sil-coef {sil_c} --sil-cap 36864 --replay-frac 0.08 "
+        f"--seed-group-size 8 --grpo-coef {grpo_c} --sil-coef {sil_c} --sil-cap {sil_cap} --replay-frac 0.08 "
         f"--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
         f"--aux-buf-every {aux_every} --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 "
         f"--hard-seed-frac 0.20 --audit-seeds {aud_seeds} --max-round-steps 34000000 --compile \\\\\n"
@@ -590,13 +593,15 @@ def sync_all(
                 "test_certificate": tc if tc else prev_h.get("test_certificate", {}),
             }
 
-            # Pull every round's raw metrics.jsonl
+            # Pull raw metrics.jsonl (v5.0 continuous mode writes all metrics into round1/)
+            is_cont_v5 = bool(sr.get("rounds") and sr["rounds"][-1].get("continuous_v5"))
             max_r = n_done_r + (1 if st_i == cur_st and not sr.get("cleared") else 0)
-            for ri in range(1, max_r + 1):
+            r_indices = [1] if is_cont_v5 else list(range(1, max_r + 1))
+            for ri in r_indices:
                 m_rem = f"{REM_ROOT}/stake{st_i}_{sn_low}/round{ri}/metrics.jsonl"
                 m_loc = work_dir / "metrics" / f"{tag}_stake{st_i}_{sn_low}_round{ri}_metrics.jsonl"
                 ok_m, _ = dl(session, m_rem, m_loc, 35)
-                if ok_m and (force_final or (st_i == cur_st and ri == max_r)):
+                if ok_m and (force_final or (st_i == cur_st and (is_cont_v5 or ri == max_r))):
                     best_r_wr = -1.0
                     for line in m_loc.read_text(errors="replace").splitlines():
                         if not line.strip():
