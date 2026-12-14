@@ -27,6 +27,7 @@ from training.continuous_ctrl import (  # noqa: E402
     step_kl_adaptive_lr,
 )
 from training.eval_policy import audit_policy_behavior  # noqa: E402
+from training.macro_mc import BalatroMacroMCTracker  # noqa: E402
 from training.vec_ctypes import BalatroVecEnv  # noqa: E402
 
 
@@ -392,3 +393,118 @@ def test_v50_blend_state_dicts() -> None:
     bl = blend_state_dicts(a, b, alpha=0.75)
     assert torch.allclose(bl["w"], torch.full((2, 2), 3.0))
     assert torch.equal(bl["idx"], a["idx"])
+
+
+def test_v51_macro_mc_exact_gamma_and_counterfactual_groups() -> None:
+    # 8 envs, G=4 -> group 0 = uniform fresh (envs 0..3), group 1 = hard-seed (envs 4..7)
+    n, sd, sid_d, mc, cd, mht, hfd = 8, 8, 2, 4, 4, 2, 4
+    tr = BalatroMacroMCTracker(n, gamma=0.99, group_size=4, grpo_weight=0.65, max_group_wait=3)
+    is_rep = np.zeros(n, dtype=bool)
+    is_hard = np.array([False, False, False, False, True, True, True, True], dtype=bool)
+
+    def make_obs(phase_id: int, n_valid: int) -> tuple:
+        sf = np.zeros((n, sd), dtype=np.float32)
+        sf[:, phase_id] = 1.0
+        si = np.zeros((n, sid_d), dtype=np.int32)
+        cf = np.zeros((n, mc, cd), dtype=np.float32)
+        ci = np.zeros((n, mc), dtype=np.int32)
+        cm = np.zeros((n, mc), dtype=np.uint8)
+        cm[:, :n_valid] = 1
+        hf = np.zeros((n, mht, hfd), dtype=np.float32)
+        hm = np.zeros((n, mht), dtype=np.uint8)
+        return sf, si, cf, ci, cm, hf, hm
+
+    act = np.zeros(n, dtype=np.int32)
+    lp = np.full(n, -0.5, dtype=np.float32)
+    val = np.full(n, 0.5, dtype=np.float32)
+    zeros_d = np.zeros(n, dtype=np.uint8)
+    zeros_i = np.zeros((n, 10), dtype=np.float32)
+    seeds = np.array([1001, 1001, 1001, 1001, 2002, 2002, 2002, 2002], dtype=np.uint64)
+
+    # Step 0: Shop (phase=2) with 3 choices -> RECORDED as macro step!
+    sf, si, cf, ci, cm, hf, hm = make_obs(2, 3)
+    tr.record_step_batch(sf, si, cf, ci, cm, hf, hm, act, lp, val, np.full(n, 0.1, dtype=np.float32), zeros_d, zeros_i, seeds, is_rep, is_hard)
+    # Step 1: Blind (phase=1) with 4 choices -> NOT recorded as macro, but reward counts in exact G_t!
+    sf, si, cf, ci, cm, hf, hm = make_obs(1, 4)
+    tr.record_step_batch(sf, si, cf, ci, cm, hf, hm, act, lp, val, np.full(n, 0.2, dtype=np.float32), zeros_d, zeros_i, seeds, is_rep, is_hard)
+    # Step 2: Shop (phase=2) with only 1 choice -> NOT branching, NOT recorded!
+    sf, si, cf, ci, cm, hf, hm = make_obs(2, 1)
+    tr.record_step_batch(sf, si, cf, ci, cm, hf, hm, act, lp, val, np.full(n, 0.0, dtype=np.float32), zeros_d, zeros_i, seeds, is_rep, is_hard)
+
+    # Step 3: Pack (phase=3) with 2 choices, terminal: envs 0,1,4 win (+1.0), envs 2,3,5,6,7 lose (0.0)
+    sf, si, cf, ci, cm, hf, hm = make_obs(3, 2)
+    rew3 = np.array([1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    dones = np.ones(n, dtype=np.uint8)
+    infos = np.zeros((n, 10), dtype=np.float32)
+    infos[[0, 1, 4], 4] = 1.0  # won flag
+    tr.record_step_batch(sf, si, cf, ci, cm, hf, hm, act, lp, val, rew3, dones, infos, seeds, is_rep, is_hard)
+
+    # Both G=4 groups completed -> immediately flushed (2 macro steps per env * 8 envs = 16 ready items!)
+    assert len(tr.ready) == 16
+    assert tr._grpo_groups_win == 2
+    assert tr._grpo_mixed_win == 2
+    assert tr._hard_groups_win == 1
+
+    # Check exact gamma=0.99 discounted G_t at step 0 for winning env 0: 0.1 + 0.99*0.2 + 0.99^2*0.0 + 0.99^3*1.0
+    exp_g0_win = 0.1 + 0.99 * 0.2 + (0.99 ** 3) * 1.0
+    exp_g0_loss = 0.1 + 0.99 * 0.2
+    items = list(tr.ready)
+    cal_items = [x for x in items if x.cal_ok]
+    hard_items = [x for x in items if not x.cal_ok]
+    assert len(cal_items) == 8 and len(hard_items) == 8
+    assert abs(cal_items[0].g_true - exp_g0_win) < 1e-5
+    assert abs(cal_items[4].g_true - exp_g0_loss) < 1e-5
+    # Winners strictly outrank losers in counterfactual adv_mc in BOTH uniform & hard groups!
+    assert cal_items[0].adv_mc > 0.0 and cal_items[4].adv_mc < 0.0
+    # Hard group: pure adv_grpo = R_i - mean(R_group), zero Critic bias (cal_ok=False)
+    r_bar_hard = (exp_g0_win + 3.0 * exp_g0_loss) / 4.0
+    assert abs(hard_items[0].adv_mc - (exp_g0_win - r_bar_hard)) < 1e-5
+    assert abs(hard_items[2].adv_mc - (exp_g0_loss - r_bar_hard)) < 1e-5
+
+
+def test_v51_macro_mc_step_update_restores_lr_and_excludes_hard_from_critic() -> None:
+    env = BalatroVecEnv(num_envs=4, num_threads=1, base_seed=1_000_000_100, deck="Red", stake=4, auto_reset=True)
+    try:
+        env.set_seed_group_size(1_000_000_100, 4)
+        env.reset()
+        model = BalatroActorCritic(
+            state_dim=env.state_dim,
+            cand_dim=env.cand_dim,
+            hand_dim=env.hand_feat_dim,
+            d_model=64,
+            num_attn_layers=1,
+            num_heads=2,
+            use_joker_self_attn=True,
+            use_hand_attn=True,
+            decouple_value=True,
+            use_dual_critic=True,
+            use_aux_heads=True,
+        )
+        a_params = [p for n, p in model.named_parameters() if not n.startswith(("v_", "value_", "win_"))]
+        c_params = [p for n, p in model.named_parameters() if n.startswith(("v_", "value_", "win_"))]
+        a_opt = torch.optim.AdamW(a_params, lr=1e-4)
+        c_opt = torch.optim.AdamW(c_params, lr=1.5e-4)
+        tr = BalatroMacroMCTracker(4, gamma=0.999, group_size=4, grpo_weight=0.65, max_group_wait=2)
+        is_rep = np.zeros(4, dtype=bool)
+        is_hard = np.zeros(4, dtype=bool)
+        for _ in range(80):
+            sf, si, cf, ci, cm = env.state_f.copy(), env.state_ids.copy(), env.cand_f.copy(), env.cand_ids.copy(), env.cand_mask.copy()
+            hf, hm = env.hand_f.copy(), env.hand_mask.copy()
+            act = np.array([int(np.flatnonzero(cm[i])[0]) for i in range(4)], dtype=np.int32)
+            env.step(act)
+            tr.record_step_batch(
+                sf, si, cf, ci, cm, hf, hm, act,
+                np.full(4, -0.7, dtype=np.float32), np.zeros(4, dtype=np.float32),
+                env.rewards * 0.025, env.dones, env.infos, env.done_seeds, is_rep, is_hard,
+            )
+        from contextlib import nullcontext
+        st = tr.step_update(
+            model, a_opt, c_opt, a_params, c_params, torch.device("cpu"),
+            amp_ctx=nullcontext(), ppo_scaler=None,
+            lr_scale=0.25, min_batch=4, max_batch=64, max_steps=2,
+        )
+        assert st is not None and st["n"] >= 4
+        assert abs(a_opt.param_groups[0]["lr"] - 1e-4) < 1e-12
+        assert abs(c_opt.param_groups[0]["lr"] - 1.5e-4) < 1e-12
+    finally:
+        env.close()

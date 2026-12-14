@@ -46,6 +46,7 @@ from training.continuous_ctrl import (
     evaluate_confirmation_gate,
     step_kl_adaptive_lr,
 )
+from training.macro_mc import BalatroMacroMCTracker
 from training.eval_policy import audit_policy_behavior, evaluate_policy
 from training.vec_ctypes import BalatroVecEnv
 
@@ -433,6 +434,7 @@ def main() -> int:
     ap.add_argument("--gamma", type=float, default=0.995)
     ap.add_argument("--gae-lambda", type=float, default=0.95)
     ap.add_argument("--clip-coef", type=float, default=0.2)
+    ap.add_argument("--dual-clip", type=float, default=0.0, help="v5.1: Dual-Clip PPO lower bound on negative advantages (e.g. 2.0; 0 disables)")
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--vf-loss", type=str, default="mse", choices=["mse", "huber"])
     ap.add_argument("--huber-delta", type=float, default=1.0)
@@ -506,6 +508,15 @@ def main() -> int:
     ap.add_argument("--summary-json", type=Path, default=None, help="v5.0: optional gauntlet_summary.json path updated live at each confirmation")
     ap.add_argument("--top-best-prefix", type=Path, default=None, help="v5.0: optional prefix (e.g. out/stake4_black) to mirror *_best.pt and *_best_w.pt live")
     ap.add_argument("--best-val-out", type=Path, default=None, help="v5.0: optional path to save best confirmed val checkpoint (e.g. s_dir/best_val.pt)")
+
+    # v5.1: Full-Episode Same-Seed Group-Relative Macro-MC GRPO (ported & adapted from STS2 v6.5-v6.9)
+    ap.add_argument("--macro-mc", action="store_true", help="v5.1: enable full-episode non-combat Macro-MC + waited G-group counterfactual GRPO updates")
+    ap.add_argument("--macro-mc-grpo-weight", type=float, default=0.65, help="v5.1: blend weight on within-seed group counterfactual advantage in Macro-MC")
+    ap.add_argument("--macro-mc-lr-scale", type=float, default=0.25, help="v5.1: gentle LR multiplier for eager Macro-MC step")
+    ap.add_argument("--macro-mc-min-batch", type=int, default=512, help="v5.1: minimum ready macro transitions before firing a Macro-MC update")
+    ap.add_argument("--macro-mc-max-batch", type=int, default=2048, help="v5.1: minibatch size per eager Macro-MC step")
+    ap.add_argument("--macro-mc-max-steps", type=int, default=2, help="v5.1: max eager Macro-MC steps per PPO update")
+    ap.add_argument("--macro-mc-max-wait", type=int, default=4, help="v5.1: max PPO updates to wait for all G same-seed siblings before flushing group")
 
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
@@ -956,6 +967,24 @@ def main() -> int:
     # v4.5: Top killer Boss indices (The Needle/Water/Wall/Flint/Eye/Mouth, Violet Vessel, Amber Acorn, Crimson Heart)
     priority_boss_idxs = frozenset({7, 8, 9, 10, 11, 12, 24, 26, 28})
 
+    # v5.1: Full-Episode Same-Seed Group-Relative Macro-MC GRPO tracker
+    macro_mc: Optional[BalatroMacroMCTracker] = None
+    last_mc_stat: Optional[dict] = None
+    if args.macro_mc:
+        macro_mc = BalatroMacroMCTracker(
+            args.num_envs,
+            gamma=float(args.gamma),
+            group_size=max(1, int(args.seed_group_size)),
+            grpo_weight=float(args.macro_mc_grpo_weight),
+            max_group_wait=int(args.macro_mc_max_wait),
+        )
+        print(
+            f"[v5.1 Macro-MC GRPO] enabled G={args.seed_group_size} grpo_w={args.macro_mc_grpo_weight:.2f} "
+            f"lr_scale={args.macro_mc_lr_scale:.2f} dual_clip={args.dual_clip:.2f} "
+            f"batch=[{args.macro_mc_min_batch},{args.macro_mc_max_batch}]x{args.macro_mc_max_steps} wait={args.macro_mc_max_wait}",
+            flush=True,
+        )
+
     # v5.0 Continuous Single-Session state (zero process restarts, zero buffer wipes, in-memory Top-K Soup!)
     ctrl: Optional[ContinuousCtrlState] = None
     eval_model: Optional[BalatroActorCritic] = None
@@ -1198,6 +1227,8 @@ def main() -> int:
             model.load_state_dict(restore_sd)
             actor_opt.state.clear()
             critic_opt.state.clear()
+            if macro_mc is not None:
+                macro_mc.reset_all()
 
         knobs = apply_online_knobs(aud)
         print(
@@ -1431,6 +1462,13 @@ def main() -> int:
 
                     env.step(act_np)
                     sc_rew = env.rewards * args.reward_scale
+                    if macro_mc is not None:
+                        macro_mc.record_step_batch(
+                            buf_sf[t], buf_si[t], buf_cf[t], buf_ci[t], buf_cm[t],
+                            buf_hf[t], buf_hm[t], act_np, buf_logp[t], buf_val[t],
+                            sc_rew, env.dones, env.infos, env.done_seeds,
+                            is_replay_env, is_hard_env,
+                        )
                     buf_rew[t] = sc_rew
                     d_f = env.dones.astype(np.float32)
                     buf_done[t] = d_f
@@ -1783,7 +1821,10 @@ def main() -> int:
                     mb_adv = f_adv[idx]
                     s1 = mb_adv * ratio
                     s2 = mb_adv * torch.clamp(ratio, 1.0 - clip_now, 1.0 + clip_now)
-                    policy_loss = -torch.min(s1, s2).mean()
+                    surr = torch.min(s1, s2)
+                    if args.dual_clip > 1.0:
+                        surr = torch.where(mb_adv < 0.0, torch.maximum(surr, float(args.dual_clip) * mb_adv), surr)
+                    policy_loss = -surr.mean()
 
                     # Value loss: Huber (P0-1) or MSE, with adaptive/disabled clipping
                     ret_mb = f_ret[idx]
@@ -1962,6 +2003,35 @@ def main() -> int:
             pe_sum = pe_sum_t.cpu().tolist()
             pe_cnt = pe_cnt_t.cpu().tolist()
 
+            # v5.1: Full-Episode Same-Seed Group-Relative Macro-MC GRPO step (strict 1-use on-policy!)
+            mc_stat = None
+            if macro_mc is not None and not in_critic_warmup:
+                mc_stat = macro_mc.step_update(
+                    model,
+                    actor_opt,
+                    critic_opt,
+                    actor_params,
+                    critic_params,
+                    device,
+                    amp_ctx=amp_ctx,
+                    ppo_scaler=ppo_scaler,
+                    clip=clip_now,
+                    dual_clip=float(args.dual_clip) if float(args.dual_clip) > 1.0 else 2.0,
+                    vf_coef=float(args.vf_coef),
+                    huber_delta=float(args.huber_delta),
+                    win_bce_coef=float(args.win_bce_coef),
+                    ent_coef=max(0.0, float(ent_coef)),
+                    max_grad_norm=float(args.max_grad_norm),
+                    critic_max_grad_norm=float(args.critic_max_grad_norm),
+                    lr_scale=float(args.macro_mc_lr_scale),
+                    min_batch=int(args.macro_mc_min_batch),
+                    max_batch=int(args.macro_mc_max_batch),
+                    max_steps=int(args.macro_mc_max_steps),
+                    rng=rng,
+                )
+                if mc_stat is not None:
+                    last_mc_stat = mc_stat
+
             # v4.3/v4.5/v5.0: Rolling Window-Tail SWA (continuous) or Cosine-Tail SWA / Polyak EMA
             last_kl = kl_l / max(1, n_mb)
             if (continuous_mode or float(args.ema_decay) > 0.0) and not in_critic_warmup:
@@ -2049,6 +2119,7 @@ def main() -> int:
                     "avg_sps": round(avg_sps, 1),
                     "hard_pool": len(hard_seed_list),
                     "hard_wr": round(float(np.mean(hard_wins)), 4) if hard_wins else None,
+                    "macro_mc": {k: round(v, 4) for k, v in last_mc_stat.items()} if last_mc_stat is not None else None,
                     "roll_s": round(roll_s, 2),
                     "opt_s": round(opt_s, 2),
                     "elapsed_m": round(elapsed_m, 2),
@@ -2056,9 +2127,14 @@ def main() -> int:
                 w_tag = "[WU]" if in_critic_warmup else ""
                 sc_tag = f" sc={cur_scale:.2f}" if cur_scale > 0.0 else ""
                 hs_tag = f" hs={len(hard_seed_list)}({float(np.mean(hard_wins)):.2f})" if (hard_hi_grp > hard_lo_grp and hard_wins) else (f" hs={len(hard_seed_list)}" if hard_hi_grp > hard_lo_grp else "")
+                mc_tag = (
+                    f" mmc={int(last_mc_stat['groups'])}g/{int(last_mc_stat['mixed'])}m(kl={last_mc_stat['kl']:.4f})"
+                    if last_mc_stat is not None
+                    else ""
+                )
                 print(
                     f"[PPO{w_tag} {upd:4d}/{num_updates}] step={global_step:>10,} | "
-                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag}{hs_tag} | "
+                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag}{hs_tag}{mc_tag} | "
                     f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.4f} wb={rec['win_bce']:.3f} "
                     f"ev={rec['explained_var']:.3f} agn={agn_avg:.2f} cgn={cgn_avg:.2f} "
                     f"aux={rec['aux_loss']:.3f} sil={rec['sil_loss']:.3f}({rec['sil_piv_eps']}) "

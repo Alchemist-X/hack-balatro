@@ -268,20 +268,25 @@ def _launch_on_assigned_session(
     seed_epoch_eff = args.seed_epoch + launch_idx
     dev_stop_wr = max(0.635, args.target_wr + 0.035) if args.v3 else (max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025))
 
-    # v4.5/v4.6/v5.0: Fast large-VRAM GPUs (G4 96GB / H100 80GB >= 8k sps):
+    # v4.5/v4.6/v5.0/v5.1: Fast large-VRAM GPUs (G4 96GB / H100 80GB >= 8k sps):
     #   - --continuous: single uninterrupted PPO session per Stake (zero restarts, zero buffer/compile wipes!)
-    #   - T=256 rollout covers full 205-step Balatro episodes -> GRPO credits reach Ante 1-4 shop decisions!
-    #   - minibatch=8192 halves gradient variance & saturates Blackwell Tensor Cores
-    #   - aux-buf-every=1 doubles Pivotal-SIL & Win-BCE updates; audit-seeds=512 kills val-1024 Winner's Curse!
+    #   - --macro-mc (v5.1): full-episode waited G=8 same-seed counterfactual GRPO on PreBlind/Shop/Pack + Dual-Clip 2.0
+    #   - T=256 rollout + minibatch=8192 + aux-buf-every=1 + audit-seeds=512
     is_fast_big_gpu = est_sps >= 8000
     aux_every = 1 if is_fast_big_gpu else 2
     r_len = 256 if is_fast_big_gpu else 128
     mb_sz = 8192 if is_fast_big_gpu else 4096
     aud_seeds = 512 if is_fast_big_gpu else 256
-    grpo_c = 0.22 if is_fast_big_gpu else 0.15
+    # v5.1: Macro-MC GRPO owns full-episode macro counterfactual credit; keep mild inline grpo=0.08 for Blind hands
+    grpo_c = 0.08 if is_fast_big_gpu else 0.15
     sil_c = 0.016 if is_fast_big_gpu else 0.014
     sil_cap = 49152 if is_fast_big_gpu else 36864
-    cont_flags = "--continuous --confirm-steps 24000000 --kl-target 0.0085 " if is_fast_big_gpu else ""
+    cont_flags = (
+        "--continuous --confirm-steps 24000000 --kl-target 0.0085 "
+        "--macro-mc --macro-mc-grpo-weight 0.65 --macro-mc-lr-scale 0.25 --dual-clip 2.0 "
+        if is_fast_big_gpu
+        else ""
+    )
     v3_flags = (
         f"  --v3 {cont_flags}--rollout-len {r_len} --reward-scale 0.025 --early-loss-scale 1.25 "
         f"--interest-scale 0.0 --hoard-death-penalty 0.20 "
