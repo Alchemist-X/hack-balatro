@@ -309,6 +309,15 @@ def select_v44_round_schedule(
     greedy_gap = float(aud.get("greedy_gap", 0.0))
     late_loss_share = float(aud.get("late_loss_share", 0.68))
     early_loss_share = float(aud.get("early_loss_share", 0.32))
+    br_opps = int(aud.get("boss_reroll_scary_opps") or 0)
+    br_rate = aud.get("boss_reroll_scary_take_rate")
+    dc_opps = int(aud.get("dc_opps") or 0)
+    dc_rate = aud.get("dc_take_rate")
+    # v4.5: detect polish-induced RerollBoss / Director's Cut forgetting from live audit
+    macro_forgetting = bool(
+        (br_opps >= 5 and br_rate is not None and float(br_rate) < 0.45)
+        or (dc_opps >= 20 and dc_rate is not None and float(dc_rate) < 0.22)
+    )
 
     win_base = (
         win_reward_s3
@@ -318,9 +327,10 @@ def select_v44_round_schedule(
     scale_ready = cur_scale_lvl == 0.0 or cur_scale_lvl >= vanilla_scale - 0.05
 
     run_warm_adapt = bool(v3 and rnd == 1 and need_warm_adapt and gap <= 0.14)
-    # Escape stalled ultra-cold polish if 3 rounds stalled, OR 2 rounds stalled with tiny greedy_gap (<1.5%)
+    # v4.5: escape stalled ultra-cold polish after 2 consecutive non-improving polish rounds
+    # (prevents spinning in stage 2-3 low-entropy drift regardless of 256-seed greedy_gap noise!)
     polish_stuck = (polish_streak >= 3 and no_improve_streak >= 3) or (
-        v3 and polish_streak >= 2 and no_improve_streak >= 2 and greedy_gap < 0.015
+        v3 and polish_streak >= 2 and no_improve_streak >= 2
     )
     trigger_polish = (not run_warm_adapt) and (not polish_stuck) and scale_ready and (
         (gap <= 0.095)
@@ -334,27 +344,38 @@ def select_v44_round_schedule(
         if not v3:
             lr, lr_min = ("4.5e-5", "4.0e-6")
             ent_s, ent_e, ent_cap = ("0.0014", "0.00015", "0.34")
-            pe_targets = "0.035,0.32,0.22,0.20"
-            pe_end_scale = 0.72
+            pe_targets = "0.050,0.32,0.22,0.20"
+            pe_end_scale = 0.75
+            step_cap_mult = 1.0
         elif polish_streak == 0:
             lr, lr_min = ("2.6e-5", "3.0e-6")
             ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.32")
-            pe_targets = "0.035,0.30,0.21,0.19"
-            pe_end_scale = 0.72
+            # v4.5: raise PreBlind floor (0.035 -> 0.055) so RerollBoss never collapses in polish!
+            pe_targets = "0.055,0.30,0.21,0.19"
+            pe_end_scale = 0.76
+            step_cap_mult = 1.0
         elif polish_streak == 1:
             lr, lr_min = ("1.6e-5", "2.0e-6")
-            ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.26")
-            pe_targets = "0.026,0.23,0.16,0.145"
-            pe_end_scale = 0.80
+            ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.27")
+            pe_targets = "0.048,0.24,0.17,0.155"
+            pe_end_scale = 0.82
+            step_cap_mult = 0.72  # ~24M steps (38m on G4): avoids late-round over-sharpening drift!
         else:
-            lr, lr_min = ("1.0e-5", "1.5e-6")
-            ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.22")
-            pe_targets = "0.022,0.19,0.135,0.125"
+            lr, lr_min = ("1.1e-5", "1.5e-6")
+            ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.24")
+            pe_targets = "0.045,0.21,0.15,0.14"
             pe_end_scale = 0.85
-        r_rare_eps = 0.025 if has_imm else 0.0
-        r_rare_decay = 0.25 if has_imm else 1.0
+            step_cap_mult = 0.60  # ~20M steps (32m on G4)
+        # v4.5: audit-triggered RerollBoss/DC protection during first 30% of polish, 0.0 for final 70% cooling!
+        if has_imm:
+            r_rare_eps, r_rare_decay = 0.025, 0.25
+        elif v3 and macro_forgetting:
+            r_rare_eps, r_rare_decay = 0.035, 0.30
+        else:
+            r_rare_eps, r_rare_decay = 0.0, 1.0
         nc_mult = 2.5 if has_imm else 1.0
         r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        r_ema_start_frac = 0.50 if (v3 and r_ema_decay > 0.0) else 0.0
         clip = "0.11" if (v3 and polish_streak >= 2) else ("0.12" if (v3 and polish_streak >= 1) else ("0.13" if v3 else "0.14"))
         gamma = "0.999" if v3 else ("0.9988" if stake >= 3 else "0.998")
         win_r = f"{win_base:.1f}" if v3 else f"{win_base + 4.0:.1f}"
@@ -363,27 +384,31 @@ def select_v44_round_schedule(
         mode_tag = "warm_adapt"
         lr, lr_min = ("3.5e-5", "8.0e-6")
         ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.40")
-        pe_targets = "0.060,0.36,0.28,0.25"
+        pe_targets = "0.065,0.36,0.28,0.25"
         pe_end_scale = 0.85
         r_rare_eps = min(0.06, float(base_rare_eps))
         r_rare_decay = 0.60
         nc_mult = base_new_col_mult
         r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        r_ema_start_frac = 0.50 if (v3 and r_ema_decay > 0.0) else 0.0
+        step_cap_mult = 1.0
         clip = "0.14"
         gamma = "0.999"
         win_r = f"{win_base:.1f}"
         prefer_train_cur = True
     elif polish_stuck or (v3 and (best_val_wr >= 0.42 or gap <= 0.18 or (not has_imm and best_val_wr >= 0.38))) or (not v3 and gap <= 0.11):
         mode_tag = "adapt"
-        # v4.4: calmer controlled adapt prevents Wave 8's 6h over-heated explore trap!
+        # v4.4/v4.5: calmer controlled adapt prevents Wave 8's 6h over-heated explore trap!
         lr, lr_min = ("4.5e-5", "8.0e-6") if v3 else ("8.0e-5", "1.8e-5")
         ent_s, ent_e, ent_cap = ("0.0012", "0.0003", "0.42") if v3 else ("0.0038", "0.0010", "0.52")
-        pe_targets = "0.065,0.38,0.30,0.27"
+        pe_targets = "0.070,0.38,0.30,0.27"
         pe_end_scale = 0.82
-        r_rare_eps = min(0.05, float(base_rare_eps)) if (has_imm or best_val_wr < 0.48) else 0.025
+        r_rare_eps = min(0.055, float(base_rare_eps)) if (has_imm or macro_forgetting or best_val_wr < 0.48) else 0.030
         r_rare_decay = 0.50
         nc_mult = base_new_col_mult if (rnd == 1 and need_warm_adapt) else (max(1.0, base_new_col_mult * 0.625) if has_imm else 1.0)
         r_ema_decay = float(base_ema_decay) if v3 else 0.0
+        r_ema_start_frac = 0.55 if (v3 and r_ema_decay > 0.0) else 0.0
+        step_cap_mult = 1.0
         clip = "0.14" if v3 else "0.16"
         gamma = "0.999" if v3 else ("0.9985" if stake >= 3 else "0.9975")
         win_r = f"{win_base:.1f}"
@@ -398,6 +423,8 @@ def select_v44_round_schedule(
         r_rare_decay = 0.70
         nc_mult = base_new_col_mult
         r_ema_decay = 0.0
+        r_ema_start_frac = 0.0
+        step_cap_mult = 1.0
         clip = "0.16" if v3 else "0.18"
         gamma = "0.999" if v3 else ("0.9985" if stake >= 3 else "0.997")
         win_r = f"{win_base:.1f}"
@@ -415,9 +442,10 @@ def select_v44_round_schedule(
 
     if base_hard_seed_frac > 0.0 and v3:
         if mode_tag == "polish":
-            r_hard_frac = min(0.1875, base_hard_seed_frac) if late_loss_share >= 0.72 else min(0.125, base_hard_seed_frac)
+            # v4.5: bump polish hard-seed floor to 18.75% when A5-8 losses dominate (>=68%)
+            r_hard_frac = min(0.1875, base_hard_seed_frac) if late_loss_share >= 0.68 else min(0.125, base_hard_seed_frac)
         else:
-            r_hard_frac = min(0.25, max(base_hard_seed_frac, 0.25 if late_loss_share >= 0.70 else 0.1875))
+            r_hard_frac = min(0.25, max(base_hard_seed_frac, 0.25 if late_loss_share >= 0.68 else 0.1875))
     else:
         r_hard_frac = 0.0
     r_hard_min_ante = 4 if early_loss_share >= 0.38 else 5
@@ -435,6 +463,8 @@ def select_v44_round_schedule(
         "r_rare_decay": r_rare_decay,
         "nc_mult": nc_mult,
         "r_ema_decay": r_ema_decay,
+        "r_ema_start_frac": r_ema_start_frac,
+        "step_cap_mult": step_cap_mult,
         "clip": clip,
         "gamma": gamma,
         "win_r": win_r,
@@ -442,6 +472,7 @@ def select_v44_round_schedule(
         "sil_late_boost": round(r_sil_late_boost, 2),
         "hard_seed_frac": round(r_hard_frac, 4),
         "hard_seed_min_ante": r_hard_min_ante,
+        "macro_forgetting": macro_forgetting,
     }
 
 
@@ -741,6 +772,8 @@ def main() -> None:
                 r_rare_decay = sched["r_rare_decay"]
                 nc_mult = sched["nc_mult"]
                 r_ema_decay = sched["r_ema_decay"]
+                r_ema_start_frac = sched["r_ema_start_frac"]
+                step_cap_mult = float(sched.get("step_cap_mult", 1.0))
                 clip = sched["clip"]
                 gamma = sched["gamma"]
                 win_r = sched["win_r"]
@@ -756,10 +789,11 @@ def main() -> None:
 
                 # Strictly disjoint training seed ranges per (seed_epoch, stake, round)
                 seed_base = args.seed_epoch * 200_000_000 + stake * 20_000_000 + rnd * 2_000_000
+                eff_max_steps = max(8_000_000, int(round(args.max_round_steps * step_cap_mult / 500_000) * 500_000))
                 r_steps, r_mins = compute_aligned_round_budget(
                     obs_sps=obs_sps,
                     rem_round_mins=rem_round_mins,
-                    max_round_steps=args.max_round_steps,
+                    max_round_steps=eff_max_steps,
                     min_round_steps=2_000_000,
                 )
                 r_len = args.rollout_len if args.v3 else 64
@@ -854,6 +888,7 @@ def main() -> None:
                         "--sil-late-boost", f"{r_sil_late_boost:.2f}",
                         "--aux-buf-every", str(max(1, int(args.aux_buf_every))),
                         "--ema-decay", f"{r_ema_decay:.4f}",
+                        "--ema-start-frac", f"{r_ema_start_frac:.3f}",
                         "--scale-start", f"{r_scale_start:.3f}",
                         "--scale-target", f"{r_scale_target:.3f}",
                         "--scale-step", "0.17",

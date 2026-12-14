@@ -316,6 +316,11 @@ fn log_norm(x: f64) -> f32 {
 }
 
 #[inline]
+fn is_final_ante8_boss_prep(eng: &Engine) -> bool {
+    eng.ante() >= 8 && eng.blind_slot_idx() >= 2
+}
+
+#[inline]
 fn interest_for_money(money: i32, cap: i32, no_interest: bool, to_the_moon_cnt: i32) -> i32 {
     if no_interest || money < 5 {
         return 0;
@@ -374,7 +379,8 @@ pub fn encode_state(
     let rem = (req - score).max(0.0);
     let money = eng.money();
     let cap = eng.interest_cap();
-    let no_int = eng.no_interest();
+    let is_final_a8 = is_final_ante8_boss_prep(eng);
+    let no_int = eng.no_interest() || is_final_a8;
     let ttm = jokers.iter().filter(|j| !j.debuffed && j.joker_id == "j_to_the_moon").count() as i32;
     let cur_int = interest_for_money(money, cap, no_int, ttm);
     let j_lim = eng.joker_slot_limit_eff();
@@ -628,7 +634,8 @@ pub fn encode_state(
     let has_dc = if eng.has_voucher("v_directors_cut") { 1.0_f32 } else { 0.0 };
     let has_ret = if eng.has_voucher("v_retcon") { 1.0_f32 } else { 0.0 };
     let cash_scale = if dm[7] > 0.5 { 0.25_f32 } else { 1.0_f32 };
-    let unspent_danger = dm[2].max(dm[3]) * (money.clamp(0, 80) as f32 / 40.0) * cash_scale;
+    let eff_danger = if is_final_a8 { dm[2].max(dm[3]).max(0.85) } else { dm[2].max(dm[3]) };
+    let unspent_danger = eff_danger * (money.clamp(0, 80) as f32 / 40.0) * cash_scale;
     let empty_afford = if jokers.len() < j_lim && money >= 6 { 1.0_f32 } else { 0.0 };
     let can_aff_br = if (has_dc > 0.5 || has_ret > 0.5) && eng.can_reroll_boss() && money >= 10 {
         1.0_f32
@@ -704,14 +711,16 @@ pub fn encode_candidates(
         .count();
     let j_lim_cur = eng.joker_slot_limit_eff();
     let empty_afford = if eng.jokers().len() < j_lim_cur && eng.money() >= 6 { 1.0_f32 } else { 0.0 };
+    let is_final_a8 = is_final_ante8_boss_prep(eng);
     let cash_scale = if dm[7] > 0.5 { 0.25_f32 } else { 1.0_f32 };
-    let unspent_danger = dm[2].max(dm[3]) * (eng.money().clamp(0, 80) as f32 / 40.0) * cash_scale;
+    let eff_danger = if is_final_a8 { dm[2].max(dm[3]).max(0.85) } else { dm[2].max(dm[3]) };
+    let unspent_danger = eff_danger * (eng.money().clamp(0, 80) as f32 / 40.0) * cash_scale;
     let ante_cur = eng.ante();
 
     let rem_score = (eng.required_score_f64() - eng.score_f64()).max(1.0);
     let money = eng.money();
     let cap = eng.interest_cap();
-    let no_int = eng.no_interest();
+    let no_int = eng.no_interest() || is_final_a8;
     let ttm = eng
         .jokers()
         .iter()
@@ -1221,13 +1230,19 @@ pub fn encode_candidates(
                 x[2] = unspent_danger;
                 x[3] = empty_afford;
                 x[4] = dm[4];
-                x[5] = if eng.shop_reroll_count() == 0 && money >= 25 { 1.0 } else { 0.0 };
+                x[5] = if eng.shop_reroll_count() == 0
+                    && (money >= 25 || (is_final_a8 && money >= eng.shop_current_reroll_cost()))
+                {
+                    1.0
+                } else {
+                    0.0
+                };
             }
             MacroAction::RerollShop => {
                 x[0] = dm[3];
                 x[1] = unspent_danger;
                 x[2] = empty_afford;
-                x[3] = if money - cand.cost >= 25 { 1.0 } else { 0.0 };
+                x[3] = if is_final_a8 || money - cand.cost >= 25 { 1.0 } else { 0.0 };
                 x[4] = if ante_cur >= 4 && owned_xm_cnt < 2 { 1.0 } else { 0.0 };
             }
             MacroAction::ReplaceJoker { sell_slot, buy_slot, .. } => {

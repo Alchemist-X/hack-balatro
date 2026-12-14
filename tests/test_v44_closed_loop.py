@@ -123,6 +123,34 @@ def test_v44_closed_loop_scheduler() -> None:
     assert s1["sil_late_boost"] == 2.4
     assert s1["hard_seed_frac"] == 0.1875
     assert s1["hard_seed_min_ante"] == 5
+    assert float(s1["pe_targets"].split(",")[0]) >= 0.045
+    assert s1["r_ema_start_frac"] == 0.50
+
+    # 1b. v4.5 audit-triggered RerollBoss forgetting protection + shorter stage-1 polish (step_cap_mult=0.72)
+    s1b = select_v44_round_schedule(
+        rnd=2,
+        best_val_wr=0.5576,
+        has_imm=False,
+        no_improve_streak=0,
+        polish_streak=1,
+        last_mode="polish",
+        audit={
+            "greedy_gap": 0.005,
+            "late_loss_share": 0.707,
+            "early_loss_share": 0.293,
+            "boss_reroll_scary_opps": 12,
+            "boss_reroll_scary_take_rate": 0.28,
+            "dc_opps": 100,
+            "dc_take_rate": 0.14,
+        },
+        **base_kw,
+    )
+    assert s1b["mode_tag"] == "polish"
+    assert s1b["macro_forgetting"] is True
+    assert s1b["r_rare_eps"] == 0.035 and s1b["r_rare_decay"] == 0.30
+    assert s1b["step_cap_mult"] == 0.72
+    assert float(s1b["pe_targets"].split(",")[0]) >= 0.045
+    assert s1b["hard_seed_frac"] == 0.1875
 
     # 2. Wave 8 regression guard: strong 48.44% checkpoint with mature cols must NEVER regress into explore!
     s2 = select_v44_round_schedule(

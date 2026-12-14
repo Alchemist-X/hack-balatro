@@ -429,8 +429,16 @@ impl EnvSlot {
                 let has_cash_scaler = self.engine.has_active_joker_pub("j_bull")
                     || self.engine.has_active_joker_pub("j_bootstraps");
                 let mult = if has_cash_scaler { 0.25_f32 } else { 1.0_f32 };
+                // v4.5: Ante 8 Finisher Boss has ZERO next shop (2.0x hoard penalty); Ante 5-7 Bosses get 1.35x!
+                let ante_mult = if self.engine.ante() >= 8 {
+                    2.0_f32
+                } else if self.engine.ante() >= 5 && self.engine.blind_slot_idx() >= 2 {
+                    1.35_f32
+                } else {
+                    1.0_f32
+                };
                 let unspent = self.engine.money().clamp(0, 100) as f32;
-                rew -= rcfg.hoard_death_penalty_scale * mult * unspent;
+                rew -= rcfg.hoard_death_penalty_scale * mult * ante_mult * unspent;
                 // v4.0: explicit penalty when dying early (Ante 1-4) with affordable empty Joker slots
                 if self.engine.ante() <= 4 && self.engine.money() >= 6 {
                     let empty_j = self.engine.joker_slot_limit_eff().saturating_sub(self.engine.jokers().len()).min(3) as f32;

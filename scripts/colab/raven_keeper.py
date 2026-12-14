@@ -268,13 +268,15 @@ def _launch_on_assigned_session(
     seed_epoch_eff = args.seed_epoch + launch_idx
     dev_stop_wr = max(0.635, args.target_wr + 0.035) if args.v3 else (max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025))
 
+    # v4.5: Fast GPUs (G4/H100 >= 8k sps) have abundant GPU headroom -> double SIL & Win-BCE updates (--aux-buf-every 1)!
+    aux_every = 1 if est_sps >= 8000 else 2
     v3_flags = (
-        "  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
-        "--interest-scale 0.0 --hoard-death-penalty 0.20 "
-        "--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
-        "--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
-        "--aux-buf-every 2 --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 "
-        "--hard-seed-frac 0.20 --audit-seeds 256 --max-round-steps 34000000 --compile \\\\\n"
+        f"  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
+        f"--interest-scale 0.0 --hoard-death-penalty 0.20 "
+        f"--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
+        f"--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
+        f"--aux-buf-every {aux_every} --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 "
+        f"--hard-seed-frac 0.20 --audit-seeds 256 --max-round-steps 34000000 --compile \\\\\n"
         if args.v3
         else ""
     )

@@ -477,7 +477,8 @@ def main() -> int:
     ap.add_argument("--sil-late-boost", type=float, default=1.0, help="v4.3: sampling weight multiplier for Ante 5-8 frames inside Pivotal SIL buffer")
     ap.add_argument("--aux-buf-every", type=int, default=1, help="v4.3: run SIL/outcome auxiliary forward passes every K minibatches (cuts redundant GPU work)")
     ap.add_argument("--min-early-stop-frac", type=float, default=0.0, help="v4.3: minimum round frac before dev >= target_win_rate early-stop is allowed")
-    ap.add_argument("--ema-decay", type=float, default=0.0, help="v4.3: Polyak EMA decay (e.g. 0.992) to maintain smooth in-round ema.pt shadow weights (0 disables)")
+    ap.add_argument("--ema-decay", type=float, default=0.0, help="v4.3/v4.5: Polyak EMA decay or Cosine-Tail SWA (when --ema-start-frac > 0) saved to ema.pt (0 disables)")
+    ap.add_argument("--ema-start-frac", type=float, default=0.0, help="v4.5: if >0 (e.g. 0.50), accumulate exact equal-weight Cosine-Tail SWA starting at this round frac instead of step-0 EMA")
     ap.add_argument("--compile", action="store_true", help="v4.3: enable torch.compile on CUDA hot paths for ~1.5-2x GPU speedup")
 
     # v4.4: Training-only Ante 5-8 Hard-Seed Replay (G-aligned groups, strict seed >= 1e9 isolation)
@@ -919,14 +920,18 @@ def main() -> int:
             flush=True,
         )
 
-    # v4.3: optional in-round Polyak EMA shadow weights (saved to ema.pt at round end)
+    # v4.3/v4.5: optional in-round Polyak EMA or Cosine-Tail SWA shadow weights (saved to ema.pt)
     ema_sd: Optional[Dict[str, torch.Tensor]] = None
     ema_updates = 0
-    if float(args.ema_decay) > 0.0:
+    use_tail_swa = float(args.ema_decay) > 0.0 and float(args.ema_start_frac) > 0.0
+    if float(args.ema_decay) > 0.0 and not use_tail_swa:
         ema_sd = {k: v.detach().float().clone() for k, v in model.state_dict().items()}
 
+    # v4.5: Top killer Boss indices (The Needle/Water/Wall/Flint/Eye/Mouth, Violet Vessel, Amber Acorn, Crimson Heart)
+    priority_boss_idxs = frozenset({7, 8, 9, 10, 11, 12, 24, 26, 28})
+
     def save_ema_ckpt(step_now: int, upd_now: int) -> None:
-        if ema_sd is None or ema_updates < 5:
+        if ema_sd is None or ema_updates < (2 if use_tail_swa else 5):
             return
         ep = args.out_dir / "ema.pt"
         tmp = ep.with_suffix(".tmp")
@@ -941,6 +946,8 @@ def main() -> int:
                     "reward_scale": args.reward_scale,
                     "cur_scale": round(cur_scale, 3),
                     "is_ema": True,
+                    "ema_mode": "cosine_tail_swa" if use_tail_swa else "polyak_ema",
+                    "ema_start_frac": float(args.ema_start_frac),
                     "ema_decay": float(args.ema_decay),
                     "ema_updates": ema_updates,
                     "avg_sps": round(sps_sum / max(1, sps_cnt), 1),
@@ -1079,7 +1086,8 @@ def main() -> int:
                                     ep_sc = float(inf[10]) if env.info_dim >= 11 else cur_scale
                                     if abs(ep_sc - cur_scale) < 0.05:
                                         curr_tier_wins.append(won_f)
-                                # v4.4: Mine fresh training-only Ante >= min_ante failures into Hard-Seed Bank
+                                # v4.4/v4.5: Mine fresh training-only Ante >= min_ante failures into Hard-Seed Bank
+                                # Prioritize Ante 7-8 & killer Boss losses with 2x bank weight!
                                 if (
                                     hard_hi_grp > hard_lo_grp
                                     and won_f < 0.5
@@ -1090,6 +1098,9 @@ def main() -> int:
                                     hard_seed_set.add(sid)
                                     hard_seed_list.append(sid)
                                     new_hard_seeds.append(sid)
+                                    b_idx = int(round(float(inf[6])))
+                                    if ante_end >= 7 or (ante_end >= 5 and b_idx in priority_boss_idxs):
+                                        new_hard_seeds.append(sid)
                                     if len(hard_seed_list) > 4096:
                                         old_hs = hard_seed_list.pop(0)
                                         hard_seed_set.discard(old_hs)
@@ -1574,16 +1585,31 @@ def main() -> int:
             pe_sum = pe_sum_t.cpu().tolist()
             pe_cnt = pe_cnt_t.cpu().tolist()
 
-            # v4.3: Polyak EMA weight update (1x per PPO update, <0.5ms overhead)
-            if ema_sd is not None and not in_critic_warmup:
-                with torch.no_grad():
-                    d_ema = min(float(args.ema_decay), (ema_updates + 1.0) / (ema_updates + 10.0))
-                    for k, v in model.state_dict().items():
-                        if v.is_floating_point():
-                            ema_sd[k].mul_(d_ema).add_(v.detach().float(), alpha=1.0 - d_ema)
-                        else:
-                            ema_sd[k].copy_(v)
-                    ema_updates += 1
+            # v4.3/v4.5: Cosine-Tail SWA (when ema_start_frac > 0) or Polyak EMA weight update (<0.5ms/upd)
+            if float(args.ema_decay) > 0.0 and not in_critic_warmup:
+                if use_tail_swa:
+                    if frac >= float(args.ema_start_frac):
+                        with torch.no_grad():
+                            if ema_sd is None:
+                                ema_sd = {k: v.detach().float().clone() for k, v in model.state_dict().items()}
+                                ema_updates = 1
+                            else:
+                                ema_updates += 1
+                                a_swa = 1.0 / float(ema_updates)
+                                for k, v in model.state_dict().items():
+                                    if v.is_floating_point():
+                                        ema_sd[k].mul_(1.0 - a_swa).add_(v.detach().float(), alpha=a_swa)
+                                    else:
+                                        ema_sd[k].copy_(v)
+                elif ema_sd is not None:
+                    with torch.no_grad():
+                        d_ema = min(float(args.ema_decay), (ema_updates + 1.0) / (ema_updates + 10.0))
+                        for k, v in model.state_dict().items():
+                            if v.is_floating_point():
+                                ema_sd[k].mul_(d_ema).add_(v.detach().float(), alpha=1.0 - d_ema)
+                            else:
+                                ema_sd[k].copy_(v)
+                        ema_updates += 1
 
             opt_s = time.perf_counter() - t_opt
             last_entropy = ent_l / max(1, n_mb)
