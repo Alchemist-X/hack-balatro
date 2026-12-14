@@ -366,13 +366,27 @@ print("RELAUNCHED pid=", p.pid)
     return True
 
 
+def filter_candidates(gpu_whitelist: str) -> list[tuple[str, bool, str, int]]:
+    """Restrict reprovision/upgrade candidates to an explicit comma-separated GPU whitelist (e.g. 'G4')."""
+    if not gpu_whitelist or not gpu_whitelist.strip():
+        return list(REPROVISION_CANDIDATES)
+    allowed = {x.strip().upper() for x in gpu_whitelist.split(",") if x.strip()}
+    out = []
+    for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
+        lbl = f"{gpu}{'-HM' if hm else ''}".upper()
+        if gpu.upper() in allowed or lbl in allowed:
+            out.append((gpu, hm, sess, est_sps))
+    return out
+
+
 def reprovision_and_launch(
     work_dir: Path, state: dict, rem_min: float, args: argparse.Namespace
 ) -> str | None:
     _, uout_pre, _ = run(["colab", "--auth=adc", "usage"], timeout=30)
     _, pre_rate = parse_usage_cu(uout_pre)
     base_other_rate = float(pre_rate or 0.0)
-    for gpu, hm, sess, est_sps in REPROVISION_CANDIDATES:
+    candidates = filter_candidates(getattr(args, "gpu_whitelist", ""))
+    for gpu, hm, sess, est_sps in candidates:
         cmd = ["colab", "--auth=adc", "new", "--gpu", gpu, "-s", sess]
         if hm:
             cmd.append("--high-mem")
@@ -408,7 +422,8 @@ def try_upgrade_gpu(
     cur_rank = gpu_rank(cur_label)
     if cur_rank < int(args.upgrade_below_rank):
         return None
-    faster = [c for c in REPROVISION_CANDIDATES if gpu_rank(f"{c[0]}{'-hm' if c[1] else ''}") < cur_rank and c[2] != old_sess]
+    candidates = filter_candidates(getattr(args, "gpu_whitelist", ""))
+    faster = [c for c in candidates if gpu_rank(f"{c[0]}{'-hm' if c[1] else ''}") < cur_rank and c[2] != old_sess]
     if not faster:
         return None
 
@@ -663,6 +678,8 @@ def main() -> None:
     ap.add_argument("--no-upgrade-gpu", dest="upgrade_gpu", action="store_false")
     ap.add_argument("--upgrade-interval", type=int, default=3600, help="Seconds between off-peak faster-GPU upgrade probes (default 3600s)")
     ap.add_argument("--upgrade-below-rank", type=int, default=4, help="Probe upgrade when current GPU rank >= this (4=L4/T4)")
+    ap.add_argument("--gpu-whitelist", type=str, default="", help="Comma-separated allowed GPU types (e.g. 'G4' to strictly request ONLY G4 and never fall back to L4)")
+    ap.add_argument("--retry-interval", type=int, default=180, help="Seconds to wait before retrying GPU provision when unavailable (default 180s)")
     args = ap.parse_args()
 
     work_dir = args.work_dir.resolve()
@@ -778,8 +795,9 @@ def main() -> None:
             state_path.write_text(json.dumps(state, indent=2))
             ensure_shared_perms(work_dir)
             if new_sess is None:
-                log("All preferred GPUs unavailable (503). Retrying in 300s...")
-                time.sleep(300)
+                wait_s = max(30, int(getattr(args, "retry_interval", 180)))
+                log(f"All requested GPUs ({args.gpu_whitelist or 'all'}) unavailable (503). Retrying in {wait_s}s...")
+                time.sleep(wait_s)
                 continue
             time.sleep(90)
             continue

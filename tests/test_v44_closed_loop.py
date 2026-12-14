@@ -11,6 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "colab"))
 
+from scripts.colab.raven_keeper import filter_candidates  # noqa: E402
 from scripts.colab.run_stake_gauntlet import (  # noqa: E402
     build_weight_soup,
     compute_aligned_round_budget,
@@ -237,3 +238,10 @@ def test_weight_soup_blending(tmp_path: Path) -> None:
     assert build_weight_soup(pa, pb, pd, alpha=0.75)
     out = torch.load(pd, map_location="cpu", weights_only=False)
     assert torch.allclose(out["model"]["w"], torch.full((2, 2), 3.0))
+
+
+def test_keeper_gpu_whitelist_g4_only() -> None:
+    g4 = filter_candidates("G4")
+    assert len(g4) == 1
+    assert g4[0][0] == "G4" and g4[0][2] == "balatro-g4-v4"
+    assert len(filter_candidates("")) >= 5
