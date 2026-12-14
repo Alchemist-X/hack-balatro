@@ -348,20 +348,20 @@ def select_v44_round_schedule(
             pe_end_scale = 0.75
             step_cap_mult = 1.0
         elif polish_streak == 0:
-            lr, lr_min = ("2.6e-5", "3.0e-6")
+            lr, lr_min = ("3.0e-5", "4.5e-6")
             ent_s, ent_e, ent_cap = ("0.0005", "0.0001", "0.32")
-            # v4.5: raise PreBlind floor (0.035 -> 0.055) so RerollBoss never collapses in polish!
+            # v4.5/v4.6: raise PreBlind floor (0.035 -> 0.055) so RerollBoss never collapses in polish!
             pe_targets = "0.055,0.30,0.21,0.19"
             pe_end_scale = 0.76
             step_cap_mult = 1.0
         elif polish_streak == 1:
-            lr, lr_min = ("1.6e-5", "2.0e-6")
+            lr, lr_min = ("2.0e-5", "3.0e-6")
             ent_s, ent_e, ent_cap = ("0.0003", "0.00005", "0.27")
             pe_targets = "0.048,0.24,0.17,0.155"
             pe_end_scale = 0.82
             step_cap_mult = 0.72  # ~24M steps (38m on G4): avoids late-round over-sharpening drift!
         else:
-            lr, lr_min = ("1.1e-5", "1.5e-6")
+            lr, lr_min = ("1.5e-5", "2.5e-6")
             ent_s, ent_e, ent_cap = ("0.0002", "0.00005", "0.24")
             pe_targets = "0.045,0.21,0.15,0.14"
             pe_end_scale = 0.85
@@ -376,10 +376,12 @@ def select_v44_round_schedule(
         nc_mult = 2.5 if has_imm else 1.0
         r_ema_decay = float(base_ema_decay) if v3 else 0.0
         r_ema_start_frac = 0.50 if (v3 and r_ema_decay > 0.0) else 0.0
-        clip = "0.11" if (v3 and polish_streak >= 2) else ("0.12" if (v3 and polish_streak >= 1) else ("0.13" if v3 else "0.14"))
+        clip = "0.12" if (v3 and polish_streak >= 2) else ("0.13" if (v3 and polish_streak >= 1) else ("0.14" if v3 else "0.14"))
         gamma = "0.999" if v3 else ("0.9988" if stake >= 3 else "0.998")
         win_r = f"{win_base:.1f}" if v3 else f"{win_base + 4.0:.1f}"
-        prefer_train_cur = (last_mode == "warm_adapt")
+        # v4.6 CRITICAL FIX: NEVER throw away adapt/explore/polish weights by resetting to best_val!
+        # Always continue cumulatively from train_cur (with keep_optim=True) once rnd > 1!
+        prefer_train_cur = (last_mode in ("warm_adapt", "adapt", "explore", "polish"))
     elif run_warm_adapt:
         mode_tag = "warm_adapt"
         lr, lr_min = ("3.5e-5", "8.0e-6")
@@ -412,7 +414,8 @@ def select_v44_round_schedule(
         clip = "0.14" if v3 else "0.16"
         gamma = "0.999" if v3 else ("0.9985" if stake >= 3 else "0.9975")
         win_r = f"{win_base:.1f}"
-        prefer_train_cur = not polish_stuck
+        # v4.6: continue cumulatively from train_cur (only round 1 starts from best_val)
+        prefer_train_cur = (last_mode != "")
     else:
         mode_tag = "explore"
         lr, lr_min = ("6.5e-5", "1.2e-5") if v3 else ("1.1e-4", "2.5e-5")
@@ -711,12 +714,23 @@ def main() -> None:
             best_val_src_snap: Path | None = init_pool_ck
             hard_pool_path = s_dir / "hard_seeds.json"
             last_audit: dict | None = None
+            best_audit_wr = best_val_wr
+            best_combined_wr = best_val_wr
             if args.v3 and args.audit_seeds > 0 and best_val_wr < args.target_wr and rem_minutes() >= 8.0:
                 last_audit = audit_ckpt(
                     best_val_ckpt, device, stake, args.deck, args.audit_seeds, args.audit_seed_offset, args.threads, True
                 )
                 s_rec["init_audit"] = last_audit
+                best_audit_wr = float(last_audit["greedy_wr"])
+                best_combined_wr = (
+                    best_val_wr * args.val_seeds + best_audit_wr * args.audit_seeds
+                ) / float(args.val_seeds + args.audit_seeds)
                 print(format_audit_lines(f"S{stake} INIT", last_audit), flush=True)
+                print(
+                    f"  [TRUE-STRENGTH S{stake} INIT] val-{args.val_seeds}={best_val_wr:.4f} "
+                    f"audit-{args.audit_seeds}={best_audit_wr:.4f} combined-{args.val_seeds + args.audit_seeds}={best_combined_wr:.4f}",
+                    flush=True,
+                )
             save_summary(summary_path, summary)
 
             rnd = 0
@@ -840,7 +854,7 @@ def main() -> None:
                     "--lr", lr,
                     "--lr-min", lr_min,
                     "--gamma", gamma,
-                    "--gae-lambda", "0.975" if args.v3 else "0.95",
+                    "--gae-lambda", ("0.982" if r_len >= 256 else "0.975") if args.v3 else "0.95",
                     "--clip-coef", clip,
                     "--vf-coef", "0.15" if args.v3 else "0.5",
                     "--ent-start", ent_s,
@@ -976,7 +990,7 @@ def main() -> None:
 
                 # v4.4: Multi-Round Greedy Model Soup (2-point multi-alpha + iterative pool extension) on disjoint val-1024!
                 soup_ck = r_dir / "soup.pt"
-                raw_ev_r = ev_r
+                raw_picked, raw_cand_ck, raw_ev_r = picked, cand_ck, ev_r
                 round_snap_ck = soup_dir / f"r{rnd}_{picked}_w.pt"
                 if float(raw_ev_r["win_rate"]) >= best_val_wr - 0.045:
                     save_weights_only_copy(cand_ck, round_snap_ck)
@@ -1090,6 +1104,37 @@ def main() -> None:
                             except Exception:
                                 pass
 
+                # v4.6: Anti-Winner's-Curse confirmation guard for Soup on disjoint 850k+ audit split!
+                # Prevents multi-candidate soup selection from inflating best_val_wr on 820k+ noise and locking out future rounds.
+                soup_rejected = False
+                if (
+                    picked.startswith(("soup(", "gsoup("))
+                    and float(ev_r["win_rate"]) > best_val_wr
+                    and args.v3
+                    and args.audit_seeds > 0
+                    and rem_minutes() >= 4.0
+                ):
+                    s_conf = eval_ckpt(
+                        cand_ck, device, stake, args.deck, args.audit_seeds, args.audit_seed_offset, args.threads, True, True
+                    )
+                    s_aud_wr = float(s_conf["win_rate"])
+                    s_comb = (
+                        float(ev_r["win_rate"]) * args.val_seeds + s_aud_wr * args.audit_seeds
+                    ) / float(args.val_seeds + args.audit_seeds)
+                    print(
+                        f"  >>> [SOUP-CONFIRM @{args.audit_seed_offset}] audit-{args.audit_seeds}={s_aud_wr:.4f} "
+                        f"combined-{args.val_seeds + args.audit_seeds}={s_comb:.4f} "
+                        f"(vs prev audit={best_audit_wr:.4f}, comb={best_combined_wr:.4f})",
+                        flush=True,
+                    )
+                    if s_aud_wr < best_audit_wr - 0.015 or s_comb < best_combined_wr - 0.002:
+                        print(
+                            f"  >>> [SOUP-REJECTED] Overfit to val-{args.val_seeds} (audit dropped/flat); reverting to raw {raw_picked}={raw_ev_r['win_rate']:.4f}",
+                            flush=True,
+                        )
+                        picked, cand_ck, ev_r = raw_picked, raw_cand_ck, raw_ev_r
+                        soup_rejected = True
+
                 improved = float(ev_r["win_rate"]) > best_val_wr or (
                     float(ev_r["win_rate"]) == best_val_wr
                     and float(ev_r["mean_ante"]) > float(s_rec.get("best_val_ante", -1.0))
@@ -1110,28 +1155,50 @@ def main() -> None:
                 else:
                     no_improve_streak += 1
 
-                # Continuation cursor: keep latest.pt unless genuine >rollback_tol collapse, late-round drift >1.8%, or failed polish
+                # v4.6 CRITICAL FIX: Continuous cumulative training cursor!
+                # NEVER discard a healthy round (or adapt escape!) just because it didn't beat a noisy best_val ceiling.
+                # Preserves Actor+Critic AdamW momentum (keep_opt=True) across rounds; only roll back on true collapse!
+                tol_eff = max(args.rollback_tol, 0.065) if mode_tag in ("adapt", "explore") else args.rollback_tol
                 late_drift = (
                     ev_best is not None
                     and ev_latest is not None
-                    and float(ev_best["win_rate"]) - float(ev_latest["win_rate"]) > 0.018
+                    and float(ev_best["win_rate"]) - float(ev_latest["win_rate"]) > 0.030
                 )
-                if (
+                huge_ema_jump = (
+                    improved
+                    and picked != "latest"
+                    and ev_latest is not None
+                    and (float(ev_r["win_rate"]) - float(ev_latest["win_rate"])) >= 0.025
+                )
+                if huge_ema_jump:
+                    atomic_copy(best_val_ckpt, train_ckpt)
+                    continued_from = f"jump_{picked}"
+                elif (
                     ev_latest is not None
                     and latest_ck.exists()
-                    and not (mode_tag == "polish" and not improved)
                     and not late_drift
-                    and float(ev_latest["win_rate"]) >= best_val_wr - args.rollback_tol
+                    and float(ev_latest["win_rate"]) >= best_val_wr - tol_eff
                 ):
                     atomic_copy(latest_ck, train_ckpt)
                     continued_from = "latest"
-                elif mode_tag == "warm_adapt" and cand_ck.exists() and float(ev_r["win_rate"]) >= best_val_wr - args.rollback_tol:
+                elif (
+                    ev_best is not None
+                    and best_ck.exists()
+                    and float(ev_best["win_rate"]) >= best_val_wr - tol_eff
+                ):
+                    atomic_copy(best_ck, train_ckpt)
+                    continued_from = "round_best"
+                elif mode_tag == "warm_adapt" and cand_ck.exists() and float(ev_r["win_rate"]) >= best_val_wr - tol_eff:
                     atomic_copy(cand_ck, train_ckpt)
                     continued_from = f"warm_adapt_{picked}"
                 else:
                     atomic_copy(best_val_ckpt, train_ckpt)
                     continued_from = "rollback_best"
-                print(f"  >>> Next-round continuation cursor: {continued_from} (no_improve_streak={no_improve_streak}, polish_streak={polish_streak})", flush=True)
+                print(
+                    f"  >>> Next-round continuation cursor: {continued_from} "
+                    f"(tol={tol_eff:.3f}, no_improve_streak={no_improve_streak}, polish_streak={polish_streak}, soup_rej={soup_rejected})",
+                    flush=True,
+                )
                 if mode_tag == "polish":
                     polish_streak += 1
                 else:
@@ -1143,7 +1210,7 @@ def main() -> None:
                     end_sc = float(ckpt_meta(latest_ck).get("cur_scale", r_scale_start))
                     cur_scale_lvl = 0.0 if end_sc >= vanilla_scale - 1e-4 else max(cur_scale_lvl, end_sc)
 
-                # v4.4: Automated per-round behavioral trajectory audit on disjoint 850k+ split
+                # v4.4/v4.6: Automated per-round behavioral trajectory audit on disjoint 850k+ split
                 round_audit = None
                 if args.v3 and args.audit_seeds > 0 and best_val_wr < args.target_wr and rem_minutes() >= 5.0:
                     audit_src = best_val_ckpt if improved else train_ckpt
@@ -1151,7 +1218,21 @@ def main() -> None:
                         audit_src, device, stake, args.deck, args.audit_seeds, args.audit_seed_offset, args.threads, True
                     )
                     last_audit = round_audit
+                    cur_aud_wr = float(round_audit["greedy_wr"])
+                    cur_val_for_comb = float(ev_r["win_rate"]) if improved else float((ev_latest or ev_r)["win_rate"])
+                    cur_comb = (
+                        cur_val_for_comb * args.val_seeds + cur_aud_wr * args.audit_seeds
+                    ) / float(args.val_seeds + args.audit_seeds)
+                    if improved:
+                        best_audit_wr = cur_aud_wr
+                        best_combined_wr = max(best_combined_wr, cur_comb)
                     print(format_audit_lines(f"S{stake} R{rnd}", round_audit), flush=True)
+                    print(
+                        f"  [TRUE-STRENGTH S{stake} R{rnd}] val-{args.val_seeds}={cur_val_for_comb:.4f} "
+                        f"audit-{args.audit_seeds}={cur_aud_wr:.4f} combined-{args.val_seeds + args.audit_seeds}={cur_comb:.4f} "
+                        f"(best_comb={best_combined_wr:.4f})",
+                        flush=True,
+                    )
 
                 s_rec["rounds"].append(
                     {

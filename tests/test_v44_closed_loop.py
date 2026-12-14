@@ -181,7 +181,7 @@ def test_v44_closed_loop_scheduler() -> None:
     )
     assert s3["mode_tag"] == "polish"
 
-    # 4. Stalled polish with tiny greedy_gap -> bounce to 1 calm adapt round
+    # 4. Stalled polish with tiny greedy_gap -> bounce to 1 calm adapt round (v4.6: continues cumulatively from train_cur!)
     s4 = select_v44_round_schedule(
         rnd=4,
         best_val_wr=0.5600,
@@ -193,7 +193,21 @@ def test_v44_closed_loop_scheduler() -> None:
         **base_kw,
     )
     assert s4["mode_tag"] == "adapt"
-    assert s4["prefer_train_cur"] is False
+    assert s4["prefer_train_cur"] is True
+
+    # 4b. v4.6 CRITICAL regression guard: polish AFTER adapt MUST resume from train_cur (NEVER discard adapt to best_val!)
+    s4b = select_v44_round_schedule(
+        rnd=5,
+        best_val_wr=0.5600,
+        has_imm=False,
+        no_improve_streak=3,
+        polish_streak=0,
+        last_mode="adapt",
+        audit={"greedy_gap": 0.025, "late_loss_share": 0.75, "early_loss_share": 0.25},
+        **base_kw,
+    )
+    assert s4b["mode_tag"] == "polish"
+    assert s4b["prefer_train_cur"] is True
 
     # 5. Low zero-shot Stake 6 Purple (32%) -> explore with decaying rare_macro_eps & 25% hard seeds
     s5 = select_v44_round_schedule(

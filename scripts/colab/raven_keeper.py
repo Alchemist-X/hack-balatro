@@ -268,15 +268,24 @@ def _launch_on_assigned_session(
     seed_epoch_eff = args.seed_epoch + launch_idx
     dev_stop_wr = max(0.635, args.target_wr + 0.035) if args.v3 else (max(0.61, args.target_wr + 0.01) if args.dev_seeds >= 512 else max(0.625, args.target_wr + 0.025))
 
-    # v4.5: Fast GPUs (G4/H100 >= 8k sps) have abundant GPU headroom -> double SIL & Win-BCE updates (--aux-buf-every 1)!
-    aux_every = 1 if est_sps >= 8000 else 2
+    # v4.5/v4.6: Fast large-VRAM GPUs (G4 96GB / H100 80GB >= 8k sps):
+    #   - T=256 rollout covers full 205-step Balatro episodes -> GRPO credits reach Ante 1-4 shop decisions!
+    #   - minibatch=8192 halves gradient variance & saturates Blackwell Tensor Cores
+    #   - aux-buf-every=1 doubles Pivotal-SIL & Win-BCE updates; audit-seeds=512 kills val-1024 Winner's Curse!
+    is_fast_big_gpu = est_sps >= 8000
+    aux_every = 1 if is_fast_big_gpu else 2
+    r_len = 256 if is_fast_big_gpu else 128
+    mb_sz = 8192 if is_fast_big_gpu else 4096
+    aud_seeds = 512 if is_fast_big_gpu else 256
+    grpo_c = 0.22 if is_fast_big_gpu else 0.15
+    sil_c = 0.016 if is_fast_big_gpu else 0.014
     v3_flags = (
-        f"  --v3 --rollout-len 128 --reward-scale 0.025 --early-loss-scale 1.25 "
+        f"  --v3 --rollout-len {r_len} --reward-scale 0.025 --early-loss-scale 1.25 "
         f"--interest-scale 0.0 --hoard-death-penalty 0.20 "
-        f"--seed-group-size 8 --grpo-coef 0.15 --sil-coef 0.014 --sil-cap 36864 --replay-frac 0.08 "
+        f"--seed-group-size 8 --grpo-coef {grpo_c} --sil-coef {sil_c} --sil-cap 36864 --replay-frac 0.08 "
         f"--phase-ent --new-col-lr-mult 4.0 --rare-macro-eps 0.08 "
         f"--aux-buf-every {aux_every} --sil-late-boost 1.8 --ema-decay 0.992 --min-early-stop-frac 0.50 "
-        f"--hard-seed-frac 0.20 --audit-seeds 256 --max-round-steps 34000000 --compile \\\\\n"
+        f"--hard-seed-frac 0.20 --audit-seeds {aud_seeds} --max-round-steps 34000000 --compile \\\\\n"
         if args.v3
         else ""
     )
@@ -338,7 +347,7 @@ python3 scripts/colab/run_stake_gauntlet.py \\\\
   --val-seeds 1024 --val-seed-offset 820000 --test-seeds 1024 \\\\
   --total-minutes {max(15.0, eff_rem_min - 5.0):.1f} --round-minutes {args.round_minutes:.1f} \\\\
   --seed-epoch {seed_epoch_eff} --rollback-tol 0.045 --win-reward-s3 40.0 \\\\
-{v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size 4096 \\\\
+{v3_flags}  --threads {{ncpu}} --num-envs 256 --minibatch-size {mb_sz} \\\\
   --amp auto --est-sps {est_sps}
 touch /content/train_v2.done
 '''
