@@ -277,13 +277,15 @@ def _launch_on_assigned_session(
     r_len = 256 if is_fast_big_gpu else 128
     mb_sz = 8192 if is_fast_big_gpu else 4096
     aud_seeds = 512 if is_fast_big_gpu else 256
-    # v5.2: Macro-MC GRPO owns full-episode macro credit (debiased uniform at >=25% WR, lr_scale=0.10, every=2);
-    #       sil_coef=0.007 @ aux_buf_every=1 restores golden Shop entropy (0.13-0.16); kl_target=0.0065 w/ lr_min=3e-6!
+    # v6.0: Zero-diff deep plastic expansion (~14.8M: 4 ResBlocks, 6 Cand attn, 2-hop Joker attn, Shop-ID Critic)
+    #       + two-speed plasticity LR (4.0x on new layers, ~6e-6 on pretrained trunk) + Window-Peak SWA/Soup
+    #       + debiased Macro-MC GRPO (uniform at >=25% WR, lr_scale=0.10, every=2) + sil_coef=0.007 @ aux_buf_every=1!
     grpo_c = 0.08 if is_fast_big_gpu else 0.15
     sil_c = 0.007 if is_fast_big_gpu else 0.014
     sil_cap = 49152 if is_fast_big_gpu else 36864
     cont_flags = (
-        "--continuous --confirm-steps 24000000 --kl-target 0.0065 "
+        "--continuous --confirm-steps 24000000 --kl-target 0.0080 "
+        "--upgrade-v6 --new-layer-lr-mult 4.0 "
         "--macro-mc --macro-mc-grpo-weight 0.65 --macro-mc-lr-scale 0.10 "
         "--macro-mc-max-steps 1 --macro-mc-every 2 --dual-clip 2.0 "
         if is_fast_big_gpu

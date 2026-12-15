@@ -17,7 +17,7 @@ from scripts.colab.run_stake_gauntlet import (  # noqa: E402
     compute_aligned_round_budget,
     select_v44_round_schedule,
 )
-from training.balatro_net import BalatroActorCritic  # noqa: E402
+from training.balatro_net import BalatroActorCritic, expand_checkpoint_to_v3  # noqa: E402
 from training.balatro_ppo import build_curriculum_arrays, build_hard_seed_mask  # noqa: E402
 from training.continuous_ctrl import (  # noqa: E402
     ContinuousCtrlState,
@@ -523,3 +523,68 @@ def test_v51_macro_mc_step_update_restores_lr_and_excludes_hard_from_critic() ->
         assert abs(c_opt.param_groups[0]["lr"] - 1.5e-4) < 1e-12
     finally:
         env.close()
+
+
+def test_v60_zero_diff_deep_plastic_expansion() -> None:
+    torch.manual_seed(0)
+    v3_cfg = {
+        "state_dim": 276,
+        "cand_dim": 84,
+        "vocab_size": 324,
+        "d_model": 64,
+        "item_emb_dim": 16,
+        "num_heads": 4,
+        "num_attn_layers": 2,
+        "use_joker_cross_attn": True,
+        "hand_dim": 24,
+        "use_joker_self_attn": True,
+        "use_hand_attn": True,
+        "decouple_value": True,
+        "use_dual_critic": True,
+        "use_aux_heads": True,
+    }
+    m_v3 = BalatroActorCritic(**v3_cfg).eval()
+    ck = {"model": {k: v.detach().clone() for k, v in m_v3.state_dict().items()}, "model_cfg": v3_cfg, "meta": {}}
+    m_v6, cfg_v6 = expand_checkpoint_to_v3(
+        ck,
+        state_dim=276,
+        cand_dim=84,
+        hand_dim=24,
+        num_state_blocks=4,
+        num_attn_layers=6,
+        use_mid_joker_attn=True,
+        use_critic_cand_ids=True,
+    )
+    assert cfg_v6["num_state_blocks"] == 4
+    assert cfg_v6["num_attn_layers"] == 6
+    assert cfg_v6["use_mid_joker_attn"] is True
+    assert cfg_v6["use_critic_cand_ids"] is True
+    assert m_v6.param_count() > m_v3.param_count()
+
+    # Exact 0.000000 function-preserving parity across logits, value, win_logit, and aux_out!
+    B, K, M = 4, 16, 12
+    sf = torch.randn(B, 276)
+    si = torch.randint(0, 50, (B, 12))
+    cf = torch.randn(B, K, 84)
+    ci = torch.randint(0, 50, (B, K))
+    cm = torch.ones(B, K, dtype=torch.uint8)
+    cm[:, -3:] = 0
+    hf = torch.randn(B, M, 24)
+    hm = torch.ones(B, M, dtype=torch.uint8)
+    with torch.no_grad():
+        o3 = m_v3.forward_full(sf, si, cf, ci, cm, hf, hm)
+        o6 = m_v6.forward_full(sf, si, cf, ci, cm, hf, hm)
+    for k in ("logits", "value", "win_logit", "aux_out"):
+        diff = (o3[k] - o6[k]).abs().max().item()
+        assert diff < 1e-5, f"v6.0 expansion broke 0-diff parity on {k}: max_diff={diff}"
+
+    # Verify non-zero gradients wake up newly added v6.0 actor & critic layers on step 1!
+    m_v6.train()
+    out = m_v6.forward_full(sf, si, cf, ci, cm, hf, hm)
+    loss = out["logits"][:, :5].sum() + out["value"].sum() + out["win_logit"].sum()
+    loss.backward()
+    assert m_v6.attn_layers[2].proj.weight.grad.abs().max().item() > 0.0
+    assert m_v6.state_blocks[2].fc2.weight.grad.abs().max().item() > 0.0
+    assert m_v6.joker_cross_attn_2.out_proj.weight.grad.abs().max().item() > 0.0
+    assert m_v6.v_state_blocks[2].fc2.weight.grad.abs().max().item() > 0.0
+    assert m_v6.v_cand_id_mlp[-1].weight.grad.abs().max().item() > 0.0

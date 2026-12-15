@@ -417,6 +417,8 @@ def main() -> int:
     ap.add_argument("--num-attn-layers", type=int, default=2)
     ap.add_argument("--use-joker-cross-attn", action="store_true")
     ap.add_argument("--upgrade-v3", action="store_true", help="Zero-diff expand model/checkpoint to v3.0 (joker self-attn, hand attn, decoupled Critic, dual-head BCE, aux heads)")
+    ap.add_argument("--upgrade-v6", action="store_true", help="v6.0: Zero-diff deep plastic expansion (4 Actor/Critic ResBlocks, 6 Cand attn layers, 2-hop Joker attn, Shop-ID-aware Critic)")
+    ap.add_argument("--new-layer-lr-mult", type=float, default=1.0, help="v6.0: Two-speed plasticity LR multiplier for newly added v6.0 residual layers (decays smoothly to 1.0 over 120M steps)")
     ap.add_argument("--auto-hand-order", type=int, default=1, choices=[0, 1])
 
     # Optional BC warm-start + annealing KL anchor
@@ -595,30 +597,44 @@ def main() -> int:
         prev_rs = float(resumed_ck.get("meta", {}).get("reward_scale", 1.0))
         val_scale_factor = float(args.reward_scale) / max(1e-8, prev_rs)
         old_cfg = dict(resumed_ck["model_cfg"])
-        need_expand = args.upgrade_v3 and not (
+        want_v6 = bool(args.upgrade_v6)
+        need_expand_v3 = (args.upgrade_v3 or want_v6) and not (
             old_cfg.get("use_joker_self_attn")
             and old_cfg.get("use_hand_attn")
             and old_cfg.get("decouple_value")
             and old_cfg.get("use_dual_critic")
             and old_cfg.get("use_aux_heads")
         )
-        if need_expand or old_cfg.get("state_dim") != env.state_dim or old_cfg.get("cand_dim") != env.cand_dim:
+        need_expand_v6 = want_v6 and not (
+            int(old_cfg.get("num_state_blocks", 2)) >= 4
+            and int(old_cfg.get("num_attn_layers", 2)) >= 6
+            and bool(old_cfg.get("use_mid_joker_attn", False))
+            and bool(old_cfg.get("use_critic_cand_ids", False))
+        )
+        if need_expand_v3 or need_expand_v6 or old_cfg.get("state_dim") != env.state_dim or old_cfg.get("cand_dim") != env.cand_dim:
             model, model_cfg = expand_checkpoint_to_v3(
                 resumed_ck,
                 state_dim=env.state_dim,
                 cand_dim=env.cand_dim,
                 hand_dim=env.hand_feat_dim,
-                use_joker_self_attn=bool(args.upgrade_v3 or old_cfg.get("use_joker_self_attn", False)),
-                use_hand_attn=bool(args.upgrade_v3 or old_cfg.get("use_hand_attn", False)),
-                decouple_value=bool(args.upgrade_v3 or old_cfg.get("decouple_value", False)),
-                use_dual_critic=bool(args.upgrade_v3 or old_cfg.get("use_dual_critic", False)),
-                use_aux_heads=bool(args.upgrade_v3 or old_cfg.get("use_aux_heads", False)),
+                use_joker_self_attn=bool(args.upgrade_v3 or want_v6 or old_cfg.get("use_joker_self_attn", False)),
+                use_hand_attn=bool(args.upgrade_v3 or want_v6 or old_cfg.get("use_hand_attn", False)),
+                decouple_value=bool(args.upgrade_v3 or want_v6 or old_cfg.get("decouple_value", False)),
+                use_dual_critic=bool(args.upgrade_v3 or want_v6 or old_cfg.get("use_dual_critic", False)),
+                use_aux_heads=bool(args.upgrade_v3 or want_v6 or old_cfg.get("use_aux_heads", False)),
                 value_scale_factor=val_scale_factor,
+                num_state_blocks=4 if want_v6 else None,
+                num_attn_layers=6 if want_v6 else None,
+                use_mid_joker_attn=want_v6,
+                use_critic_cand_ids=want_v6,
             )
             model = model.to(device)
+            exp_lbl = "v6-expand" if want_v6 else "v3-expand"
             print(
-                f"[v3-expand] Zero-diff expanded checkpoint -> params={model.param_count():,} "
-                f"(val_scale={val_scale_factor:.4f}, prev_rs={prev_rs:.4f} -> rs={args.reward_scale:.4f})",
+                f"[{exp_lbl}] Zero-diff expanded checkpoint -> params={model.param_count():,} "
+                f"(sb={model_cfg.get('num_state_blocks', 2)}, al={model_cfg.get('num_attn_layers', 2)}, "
+                f"midJ={model_cfg.get('use_mid_joker_attn', False)}, cID={model_cfg.get('use_critic_cand_ids', False)}, "
+                f"val_scale={val_scale_factor:.4f})",
                 flush=True,
             )
         else:
@@ -636,6 +652,7 @@ def main() -> int:
             best_dev_wr = float(resumed_ck.get("meta", {}).get("best_dev_wr", -1.0))
             best_dev_ante = float(resumed_ck.get("meta", {}).get("best_dev_ante", -1.0))
     else:
+        want_v6 = bool(args.upgrade_v6)
         model_cfg = {
             "state_dim": env.state_dim,
             "cand_dim": env.cand_dim,
@@ -643,29 +660,59 @@ def main() -> int:
             "d_model": args.d_model,
             "item_emb_dim": args.item_emb_dim,
             "num_heads": args.num_heads,
-            "num_attn_layers": args.num_attn_layers,
-            "use_joker_cross_attn": bool(args.use_joker_cross_attn or args.upgrade_v3),
+            "num_attn_layers": max(args.num_attn_layers, 6) if want_v6 else args.num_attn_layers,
+            "use_joker_cross_attn": bool(args.use_joker_cross_attn or args.upgrade_v3 or want_v6),
             "hand_dim": env.hand_feat_dim,
-            "use_joker_self_attn": bool(args.upgrade_v3),
-            "use_hand_attn": bool(args.upgrade_v3),
-            "decouple_value": bool(args.upgrade_v3),
-            "use_dual_critic": bool(args.upgrade_v3),
-            "use_aux_heads": bool(args.upgrade_v3),
+            "use_joker_self_attn": bool(args.upgrade_v3 or want_v6),
+            "use_hand_attn": bool(args.upgrade_v3 or want_v6),
+            "decouple_value": bool(args.upgrade_v3 or want_v6),
+            "use_dual_critic": bool(args.upgrade_v3 or want_v6),
+            "use_aux_heads": bool(args.upgrade_v3 or want_v6),
+            "num_state_blocks": 4 if want_v6 else 2,
+            "use_mid_joker_attn": want_v6,
+            "use_critic_cand_ids": want_v6,
         }
         model = BalatroActorCritic(**model_cfg).to(device)
 
     actor_params = list(model.actor_parameters())
     critic_params = list(model.critic_parameters())
+    cp_prefs = model._critic_module_prefixes()
+    v6_prefs = model.v6_new_module_prefixes()
+    use_v6_lr = float(args.new_layer_lr_mult) > 1.001
+    a_base, a_new, c_base, c_new = [], [], [], []
+    for pname, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        is_crit = pname.startswith(cp_prefs)
+        is_v6n = use_v6_lr and pname.startswith(v6_prefs)
+        if is_crit:
+            (c_new if is_v6n else c_base).append(param)
+        else:
+            (a_new if is_v6n else a_base).append(param)
+    a_groups: List[Dict[str, object]] = [{"params": a_base, "lr": args.lr, "is_v6_new": False}]
+    if a_new:
+        a_groups.append({"params": a_new, "lr": args.lr * float(args.new_layer_lr_mult), "is_v6_new": True})
+    c_groups: List[Dict[str, object]] = [{"params": c_base, "lr": args.lr * args.critic_lr_mult, "is_v6_new": False}]
+    if c_new:
+        c_groups.append({"params": c_new, "lr": args.lr * args.critic_lr_mult * float(args.new_layer_lr_mult), "is_v6_new": True})
+    if a_new or c_new:
+        n_an = sum(p.numel() for p in a_new)
+        n_cn = sum(p.numel() for p in c_new)
+        print(
+            f"[v6-plasticity] Two-speed LR enabled: new_layer_lr_mult={args.new_layer_lr_mult:.2f}x "
+            f"(new_actor={n_an:,} params, new_critic={n_cn:,} params)",
+            flush=True,
+        )
     opt_kwargs: Dict[str, object] = {"eps": 1e-5, "weight_decay": 1e-4}
     if device.type == "cuda":
         opt_kwargs["fused"] = True
     try:
-        actor_opt = torch.optim.AdamW(actor_params, lr=args.lr, **opt_kwargs)
-        critic_opt = torch.optim.AdamW(critic_params, lr=args.lr * args.critic_lr_mult, **opt_kwargs)
+        actor_opt = torch.optim.AdamW(a_groups, **opt_kwargs)
+        critic_opt = torch.optim.AdamW(c_groups, **opt_kwargs)
     except (TypeError, RuntimeError):
         opt_kwargs.pop("fused", None)
-        actor_opt = torch.optim.AdamW(actor_params, lr=args.lr, **opt_kwargs)
-        critic_opt = torch.optim.AdamW(critic_params, lr=args.lr * args.critic_lr_mult, **opt_kwargs)
+        actor_opt = torch.optim.AdamW(a_groups, **opt_kwargs)
+        critic_opt = torch.optim.AdamW(c_groups, **opt_kwargs)
 
     # v4.3: optional torch.compile on CUDA hot paths (raw `model` remains untouched for clean state_dict/ckpt saving!)
     fn_roll = model
@@ -991,6 +1038,9 @@ def main() -> int:
     eval_model: Optional[BalatroActorCritic] = None
     best_val_sd: Optional[Dict[str, torch.Tensor]] = None
     best_comb_sd: Optional[Dict[str, torch.Tensor]] = None
+    win_best_dev_sd: Optional[Dict[str, torch.Tensor]] = None
+    win_best_dev_wr = -1.0
+    win_best_dev_ante = -1.0
     snap_pool: List[Tuple[float, float, str, Dict[str, torch.Tensor]]] = []
     rare_eps_cont = float(args.rare_macro_eps)
     last_confirm_step = start_step
@@ -1099,7 +1149,7 @@ def main() -> int:
         return knobs
 
     def run_continuous_confirm(step_now: int, upd_now: int, is_final: bool = False) -> bool:
-        nonlocal best_val_sd, best_comb_sd, ema_sd, ema_updates, win_step_start, win_t_start, last_confirm_step
+        nonlocal best_val_sd, best_comb_sd, win_best_dev_sd, win_best_dev_wr, win_best_dev_ante, ema_sd, ema_updates, win_step_start, win_t_start, last_confirm_step
         assert ctrl is not None and eval_model is not None and best_val_sd is not None
         win_mins = (time.perf_counter() - win_t_start) / 60.0
         c_idx = ctrl.confirm_count + 1
@@ -1107,11 +1157,14 @@ def main() -> int:
         ev_live = eval_sd_val(live_sd, args.val_seeds, args.val_seed_offset)
         swa_sd_cpu = {k: v.detach().cpu().clone() for k, v in ema_sd.items()} if (ema_sd is not None and ema_updates >= 2) else None
         ev_swa = eval_sd_val(swa_sd_cpu, args.val_seeds, args.val_seed_offset) if swa_sd_cpu is not None else None
+        ev_wdev = eval_sd_val(win_best_dev_sd, args.val_seeds, args.val_seed_offset) if win_best_dev_sd is not None else None
 
-        if ev_swa is not None and (ev_swa["win_rate"], ev_swa["mean_ante"]) > (ev_live["win_rate"], ev_live["mean_ante"]):
-            raw_tag, raw_sd, raw_ev = "swa", swa_sd_cpu, ev_swa
-        else:
-            raw_tag, raw_sd, raw_ev = "live", live_sd, ev_live
+        raw_cands: List[Tuple[str, Dict[str, torch.Tensor], dict]] = [("live", live_sd, ev_live)]
+        if swa_sd_cpu is not None and ev_swa is not None:
+            raw_cands.append(("swa", swa_sd_cpu, ev_swa))
+        if win_best_dev_sd is not None and ev_wdev is not None:
+            raw_cands.append(("wdev", win_best_dev_sd, ev_wdev))
+        raw_tag, raw_sd, raw_ev = max(raw_cands, key=lambda x: (x[2]["win_rate"], x[2]["mean_ante"]))
 
         cand_tag, cand_sd, cand_ev = raw_tag, raw_sd, raw_ev
         # In-memory Multi-Window Greedy Model Soup (ZERO disk I/O!)
@@ -1173,9 +1226,10 @@ def main() -> int:
             )
 
         swa_s = f"{ev_swa['win_rate']:.4f}(A{ev_swa['mean_ante']:.2f})" if ev_swa is not None else "-"
+        wdev_s = f"{ev_wdev['win_rate']:.4f}(A{ev_wdev['mean_ante']:.2f})" if ev_wdev is not None else "-"
         print(
             f"\n[CONTINUOUS C{c_idx} @ {step_now:,} in {win_mins:.1f}m] "
-            f"val-{args.val_seeds}: live={ev_live['win_rate']:.4f}(A{ev_live['mean_ante']:.2f}) swa={swa_s} "
+            f"val-{args.val_seeds}: live={ev_live['win_rate']:.4f}(A{ev_live['mean_ante']:.2f}) swa={swa_s} wdev={wdev_s} "
             f"-> picked={cand_tag} wr={cand_ev['win_rate']:.4f} (CI={cand_ev['ci95']}) | "
             f"audit-{args.audit_seeds}={aud_wr:.4f} combined={gate['combined_wr']:.4f} "
             f"(best_val={ctrl.best_val_wr:.4f}, best_comb={ctrl.best_combined_wr:.4f}) "
@@ -1269,9 +1323,12 @@ def main() -> int:
         log_f.write(json.dumps({"phase": "continuous_confirm", **entry}) + "\n")
         log_f.flush()
 
-        # Reset fresh Window-Tail SWA accumulator for next 24M-step window (ZERO stale weights!)
+        # Reset fresh Window-Tail SWA & Window-Best DEV accumulators for next 24M-step window
         ema_sd = None
         ema_updates = 0
+        win_best_dev_sd = None
+        win_best_dev_wr = -1.0
+        win_best_dev_ante = -1.0
         win_step_start = step_now
         win_t_start = time.perf_counter()
         last_confirm_step = step_now
@@ -1380,10 +1437,12 @@ def main() -> int:
                 lr_now = args.lr_min + 0.5 * (args.lr - args.lr_min) * (1.0 + math.cos(math.pi * frac))
                 if args.keep_optim and args.keep_optim_warmup > 0 and upd <= args.keep_optim_warmup:
                     lr_now *= 0.2 + 0.8 * (upd / float(args.keep_optim_warmup))
+            nl_prog = min(1.0, max(0.0, (global_step - start_step) / 120_000_000.0))
+            nl_mult_now = 1.0 + (max(1.0, float(args.new_layer_lr_mult)) - 1.0) * (1.0 - nl_prog)
             for pg in actor_opt.param_groups:
-                pg["lr"] = lr_now
+                pg["lr"] = lr_now * (nl_mult_now if pg.get("is_v6_new") else 1.0)
             for pg in critic_opt.param_groups:
-                pg["lr"] = lr_now * args.critic_lr_mult
+                pg["lr"] = lr_now * args.critic_lr_mult * (nl_mult_now if pg.get("is_v6_new") else 1.0)
 
             ent_coef = args.ent_start + (args.ent_end - args.ent_start) * frac
             if args.ent_cap > 0.0 and last_entropy > args.ent_cap:
@@ -2169,6 +2228,13 @@ def main() -> int:
                 )
                 log_f.write(json.dumps({"phase": "dev_eval", "upd": upd, "global_step": global_step, "cur_scale": round(cur_scale, 3), **ev}) + "\n")
                 log_f.flush()
+                if continuous_mode and (
+                    ev["win_rate"] > win_best_dev_wr
+                    or (ev["win_rate"] == win_best_dev_wr and ev["mean_ante"] >= win_best_dev_ante)
+                ):
+                    win_best_dev_wr = ev["win_rate"]
+                    win_best_dev_ante = ev["mean_ante"]
+                    win_best_dev_sd = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
                 if ev["win_rate"] > best_dev_wr or (
                     ev["win_rate"] == best_dev_wr and ev["mean_ante"] >= best_dev_ante
                 ):

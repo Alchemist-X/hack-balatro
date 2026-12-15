@@ -142,6 +142,10 @@ class BalatroActorCritic(nn.Module):
         decouple_value: bool = False,
         use_dual_critic: bool = False,
         use_aux_heads: bool = False,
+        # v6.0 zero-diff deep plastic extensions (all default to v3.0 values for exact backward parity!)
+        num_state_blocks: int = 2,
+        use_mid_joker_attn: bool = False,
+        use_critic_cand_ids: bool = False,
     ) -> None:
         super().__init__()
         self.state_dim = state_dim
@@ -158,6 +162,9 @@ class BalatroActorCritic(nn.Module):
         self.decouple_value = decouple_value
         self.use_dual_critic = use_dual_critic
         self.use_aux_heads = use_aux_heads
+        self.num_state_blocks = int(num_state_blocks)
+        self.use_mid_joker_attn = bool(use_mid_joker_attn)
+        self.use_critic_cand_ids = bool(use_critic_cand_ids)
 
         # === Actor encoder ===
         self.item_emb = nn.Embedding(vocab_size, item_emb_dim, padding_idx=0)
@@ -171,7 +178,7 @@ class BalatroActorCritic(nn.Module):
         state_in_dim = state_dim + 48 * 2 + 16 + item_emb_dim * 3
         self.state_in_norm = nn.LayerNorm(self.base_state_dim)
         self.state_in = nn.Linear(state_in_dim, d_model)
-        self.state_blocks = nn.Sequential(ResBlock(d_model), ResBlock(d_model))
+        self.state_blocks = nn.Sequential(*[ResBlock(d_model) for _ in range(self.num_state_blocks)])
 
         # Candidate encoder conditioned on state via FiLM + concat
         self.cand_in = nn.Linear(cand_dim + item_emb_dim, d_model)
@@ -182,6 +189,9 @@ class BalatroActorCritic(nn.Module):
             if use_joker_self_attn:
                 self.joker_self_attn = CandSelfAttentionBlock(d_model, num_heads=num_heads)
             self.joker_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
+            if self.use_mid_joker_attn:
+                self.joker_self_attn_2 = CandSelfAttentionBlock(d_model, num_heads=num_heads)
+                self.joker_cross_attn_2 = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
         if use_hand_attn:
             self.hand_tok_proj = nn.Linear(hand_dim, d_model)
             self.hand_cross_attn = CandJokerCrossAttentionBlock(d_model, num_heads=num_heads)
@@ -214,9 +224,15 @@ class BalatroActorCritic(nn.Module):
         if decouple_value:
             self.v_state_in_norm = nn.LayerNorm(self.base_state_dim)
             self.v_state_in = nn.Linear(state_in_dim, d_model)
-            self.v_state_blocks = nn.Sequential(ResBlock(d_model), ResBlock(d_model))
+            self.v_state_blocks = nn.Sequential(*[ResBlock(d_model) for _ in range(self.num_state_blocks)])
             self.v_hand_enc = nn.Linear(hand_dim, 64)
             self.v_cand_enc = nn.Linear(cand_dim, 64)
+            if self.use_critic_cand_ids:
+                self.v_cand_id_mlp = nn.Sequential(
+                    nn.Linear(item_emb_dim, 64),
+                    nn.SiLU(),
+                    nn.Linear(64, 64),
+                )
             self.v_extra_proj = nn.Linear(64 * 4, d_model)
 
         self.value_head = nn.Sequential(
@@ -254,8 +270,58 @@ class BalatroActorCritic(nn.Module):
             "v_state_blocks",
             "v_hand_enc",
             "v_cand_enc",
+            "v_cand_id_mlp",
             "v_extra_proj",
         )
+
+    def v6_new_module_prefixes(self) -> Tuple[str, ...]:
+        """Module prefixes added in v6.0 expansion (used for two-speed plasticity LR)."""
+        return (
+            "state_blocks.2.",
+            "state_blocks.3.",
+            "attn_layers.2.",
+            "attn_layers.3.",
+            "attn_layers.4.",
+            "attn_layers.5.",
+            "joker_self_attn_2.",
+            "joker_cross_attn_2.",
+            "v_state_blocks.2.",
+            "v_state_blocks.3.",
+            "v_cand_id_mlp.",
+        )
+
+    def zero_init_v6_residuals(
+        self,
+        *,
+        old_num_state_blocks: int = 2,
+        old_num_attn_layers: int = 2,
+        had_mid_joker_attn: bool = False,
+        had_critic_cand_ids: bool = False,
+    ) -> None:
+        """Zero-initialize residual output projections of newly added v6.0 blocks for EXACT 0.0 diff."""
+        with torch.no_grad():
+            for idx in range(old_num_state_blocks, len(self.state_blocks)):
+                self.state_blocks[idx].fc2.weight.zero_()
+                self.state_blocks[idx].fc2.bias.zero_()
+            if self.decouple_value:
+                for idx in range(old_num_state_blocks, len(self.v_state_blocks)):
+                    self.v_state_blocks[idx].fc2.weight.zero_()
+                    self.v_state_blocks[idx].fc2.bias.zero_()
+                if self.use_critic_cand_ids and not had_critic_cand_ids:
+                    self.v_cand_id_mlp[-1].weight.zero_()
+                    self.v_cand_id_mlp[-1].bias.zero_()
+            for idx in range(old_num_attn_layers, len(self.attn_layers)):
+                self.attn_layers[idx].proj.weight.zero_()
+                self.attn_layers[idx].proj.bias.zero_()
+                self.attn_layers[idx].ff2.weight.zero_()
+                self.attn_layers[idx].ff2.bias.zero_()
+            if self.use_joker_cross_attn and self.use_mid_joker_attn and not had_mid_joker_attn:
+                self.joker_self_attn_2.proj.weight.zero_()
+                self.joker_self_attn_2.proj.bias.zero_()
+                self.joker_self_attn_2.ff2.weight.zero_()
+                self.joker_self_attn_2.ff2.bias.zero_()
+                self.joker_cross_attn_2.out_proj.weight.zero_()
+                self.joker_cross_attn_2.out_proj.bias.zero_()
 
     def actor_parameters(self) -> Iterable[nn.Parameter]:
         cp = self._critic_module_prefixes()
@@ -338,7 +404,8 @@ class BalatroActorCritic(nn.Module):
             safe_mask = mask | (empty_rows & col0_c)
 
             c_ids = cand_ids.long().clamp(0, self.vocab_size - 1)
-            c_parts = [cand_f[:, :, : self.base_cand_dim], self.item_emb(c_ids)]
+            c_id_emb = self.item_emb(c_ids)
+            c_parts = [cand_f[:, :, : self.base_cand_dim], c_id_emb]
             if self.cand_dim > self.base_cand_dim:
                 c_parts.append(cand_f[:, :, self.base_cand_dim : self.cand_dim])
             c_emb = self.cand_in(torch.cat(c_parts, dim=-1))
@@ -346,6 +413,8 @@ class BalatroActorCritic(nn.Module):
             c_h = F.silu(c_emb * (1.0 + torch.tanh(gamma).unsqueeze(1)) + beta.unsqueeze(1))
             c_h = c_h * safe_mask.unsqueeze(-1).to(c_h.dtype)
 
+            j_tok = None
+            j_vmask = None
             if self.use_joker_cross_attn:
                 j_rt = state_f[:, 56:104].view(-1, 8, 6)
                 jt_parts = [j_emb, j_rt]
@@ -372,8 +441,11 @@ class BalatroActorCritic(nn.Module):
                         h_bias = s_pos * b_pos + s_neg * b_neg
                 c_h = self.hand_cross_attn(c_h, safe_mask, h_tok, hm_bool, attn_bias=h_bias)
 
-            for layer in self.attn_layers:
+            for li, layer in enumerate(self.attn_layers):
                 c_h = layer(c_h, safe_mask)
+                if self.use_mid_joker_attn and self.use_joker_cross_attn and j_tok is not None and j_vmask is not None and li == 1:
+                    j_tok2 = self.joker_self_attn_2(j_tok, j_vmask)
+                    c_h = self.joker_cross_attn_2(c_h, safe_mask, j_tok2, j_vmask)
 
             c_norm = self.policy_norm(c_h)
             if not detach_actor:
@@ -409,6 +481,8 @@ class BalatroActorCritic(nn.Module):
             vs_emb = self.v_state_blocks(F.silu(self.v_state_in(torch.cat(vs_parts, dim=-1))))
 
             vc = F.silu(self.v_cand_enc(cand_f[:, :, : self.cand_dim]))
+            if self.use_critic_cand_ids:
+                vc = vc + self.v_cand_id_mlp(c_id_emb.detach())
             vc_m = safe_mask.unsqueeze(-1)
             vc_mean = (vc * vc_m.to(vc.dtype)).sum(dim=1) / c_cnt.to(vc.dtype)
             vc_max = vc.masked_fill(~vc_m, -1e4).max(dim=1).values
@@ -498,14 +572,23 @@ def expand_checkpoint_to_v3(
     use_dual_critic: bool = True,
     use_aux_heads: bool = True,
     value_scale_factor: float = 1.0,
+    # v6.0 optional deep plastic expansion
+    num_state_blocks: Optional[int] = None,
+    num_attn_layers: Optional[int] = None,
+    use_mid_joker_attn: bool = False,
+    use_critic_cand_ids: bool = False,
 ) -> Tuple[BalatroActorCritic, dict]:
-    """Function-preserving warm-start expansion from v1/v2.x -> v3.0.
+    """Function-preserving warm-start expansion from v1/v2.x -> v3.0 or v3.0 -> v6.0.
 
     Guarantees `max_abs_diff(actor_logits_new, actor_logits_old) == 0.0` (in fp32)
     and clones Actor's state trunk into the decoupled Critic so Critic starts calibrated.
     """
     old_cfg = dict(ckpt["model_cfg"])
     sd_old = ckpt["model"]
+    old_sb = int(old_cfg.get("num_state_blocks", 2))
+    old_al = int(old_cfg.get("num_attn_layers", 2))
+    old_mja = bool(old_cfg.get("use_mid_joker_attn", False))
+    old_cci = bool(old_cfg.get("use_critic_cand_ids", False))
     new_cfg = {
         **old_cfg,
         "state_dim": int(state_dim or old_cfg.get("state_dim", 252)),
@@ -517,9 +600,19 @@ def expand_checkpoint_to_v3(
         "decouple_value": bool(old_cfg.get("decouple_value", False) or decouple_value),
         "use_dual_critic": bool(old_cfg.get("use_dual_critic", False) or use_dual_critic),
         "use_aux_heads": bool(old_cfg.get("use_aux_heads", False) or use_aux_heads),
+        "num_state_blocks": max(old_sb, int(num_state_blocks or old_sb)),
+        "num_attn_layers": max(old_al, int(num_attn_layers or old_al)),
+        "use_mid_joker_attn": bool(old_mja or use_mid_joker_attn),
+        "use_critic_cand_ids": bool(old_cci or use_critic_cand_ids),
     }
     m_new = BalatroActorCritic(**new_cfg).eval()
     m_new.zero_init_v3_residuals()
+    m_new.zero_init_v6_residuals(
+        old_num_state_blocks=old_sb,
+        old_num_attn_layers=old_al,
+        had_mid_joker_attn=old_mja,
+        had_critic_cand_ids=old_cci,
+    )
     sd_new = m_new.state_dict()
 
     with torch.no_grad():

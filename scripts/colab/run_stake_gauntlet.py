@@ -562,7 +562,9 @@ def main() -> None:
     ap.add_argument("--hard-seed-frac", type=float, default=0.20, help="v4.4: base fraction of env groups replaying hard Ante 5-8 training seeds (0 disables)")
     ap.add_argument("--continuous", action="store_true", help="v5.0: run single continuous self-regulating PPO session per Stake (zero restarts, zero buffer wipes, KL-adaptive LR, in-loop val+audit+Soup)")
     ap.add_argument("--confirm-steps", type=int, default=24_000_000, help="v5.0: env steps between in-loop dual-split val+audit confirmations in --continuous mode")
-    ap.add_argument("--kl-target", type=float, default=0.0065, help="v5.2: target approx KL for continuous adaptive LR controller")
+    ap.add_argument("--kl-target", type=float, default=0.0080, help="v6.0: target approx KL for continuous adaptive LR controller")
+    ap.add_argument("--upgrade-v6", action="store_true", help="v6.0: zero-diff deep plastic expansion (4 ResBlocks, 6 Cand attn layers, 2-hop Joker attn, Shop-ID-aware Critic)")
+    ap.add_argument("--new-layer-lr-mult", type=float, default=4.0, help="v6.0: two-speed plasticity LR multiplier for newly added v6.0 residual layers")
     ap.add_argument("--macro-mc", action="store_true", help="v5.1: enable full-episode same-seed Macro-MC GRPO credit assignment")
     ap.add_argument("--macro-mc-grpo-weight", type=float, default=0.65, help="v5.1: blend weight on within-seed group counterfactual advantage in Macro-MC")
     ap.add_argument("--macro-mc-lr-scale", type=float, default=0.10, help="v5.2: gentle LR scale for eager Macro-MC updates")
@@ -728,9 +730,9 @@ def main() -> None:
                     "--max-minutes", f"{r_mins:.1f}",
                     "--target-win-rate", f"{max(args.dev_stop_wr, args.target_wr + 0.035):.4f}",
                     "--auto-hand-order", "1",
-                    "--lr", "1.6e-5",
-                    "--lr-min", "3.0e-6",
-                    "--lr-max", "3.5e-5",
+                    "--lr", "7.5e-6" if args.upgrade_v6 else "1.6e-5",
+                    "--lr-min", "2.5e-6" if args.upgrade_v6 else "3.0e-6",
+                    "--lr-max", "2.2e-5" if args.upgrade_v6 else "3.5e-5",
                     "--kl-target", f"{args.kl_target:.5f}",
                     "--gamma", "0.999",
                     "--gae-lambda", "0.982" if r_len >= 256 else "0.975",
@@ -795,6 +797,11 @@ def main() -> None:
                     "--top-best-prefix", str(out_dir / f"stake{stake}_{sname.lower()}"),
                     "--best-val-out", str(best_val_ckpt),
                 ]
+                if args.upgrade_v6:
+                    cmd_c.extend([
+                        "--upgrade-v6",
+                        "--new-layer-lr-mult", f"{args.new_layer_lr_mult:.2f}",
+                    ])
                 if args.macro_mc:
                     cmd_c.extend([
                         "--macro-mc",
