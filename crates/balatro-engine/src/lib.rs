@@ -1961,9 +1961,7 @@ impl Engine {
             // Vanilla allows selling jokers/consumables, using held consumables, and reordering jokers inside open packs!
             self.fill_sell_joker_mask(&mut mask);
             self.fill_reorder_joker_mask(&mut mask);
-            for i in 0..self.state.consumables.len().min(2) {
-                mask[26 + i] = 1;
-            }
+            self.fill_sell_consumable_mask(&mut mask);
             for i in 0..self.state.consumables.len().min(8) {
                 if self.can_use_consumable(&self.state.consumables[i], true) {
                     mask[71 + i] = 1;
@@ -1985,6 +1983,15 @@ impl Engine {
                     && self.can_afford(10);
                 if can_reroll_boss {
                     mask[65] = 1;
+                }
+                // Vanilla (`card.lua:1640-1653`): BLIND_SELECT allows selling/reordering jokers and using/selling consumables!
+                self.fill_sell_joker_mask(&mut mask);
+                self.fill_reorder_joker_mask(&mut mask);
+                self.fill_sell_consumable_mask(&mut mask);
+                for i in 0..self.state.consumables.len().min(8) {
+                    if self.can_use_consumable(&self.state.consumables[i], true) {
+                        mask[71 + i] = 1;
+                    }
                 }
             }
             Phase::Blind => {
@@ -2024,10 +2031,12 @@ impl Engine {
                         mask[71 + i] = 1;
                     }
                 }
-                // Sell non-eternal Jokers during blind (for Luchador, Verdant Leaf, Diet Cola, Invisible)
+                // Sell non-eternal Jokers during blind
                 self.fill_sell_joker_mask(&mut mask);
                 // Reorder Jokers during blind
                 self.fill_reorder_joker_mask(&mut mask);
+                // Sell held consumables during blind (vanilla allows freeing slots for Blue/Purple Seal, Vagabond, etc.)
+                self.fill_sell_consumable_mask(&mut mask);
             }
             Phase::PostBlind => {
                 mask[13] = 1;
@@ -2049,6 +2058,11 @@ impl Engine {
                     let fits = match &sc.item {
                         ShopItemKind::Joker(j) => self.can_fit_joker(j.edition.as_deref()),
                         ShopItemKind::Consumable(c) => {
+                            if sc.slot < SHOP_LIMIT
+                                && self.can_use_consumable_id(&c.consumable_id, &c.set, false, false)
+                            {
+                                mask[86 + sc.slot] = 1;
+                            }
                             let ok = self.can_fit_consumable(c.edition.as_deref());
                             if ok && cons_compat_idx < 2 {
                                 mask[24 + cons_compat_idx] = 1;
@@ -2062,9 +2076,7 @@ impl Engine {
                         mask[14 + sc.slot] = 1;
                     }
                 }
-                for i in 0..self.state.consumables.len().min(2) {
-                    mask[26 + i] = 1;
-                }
+                self.fill_sell_consumable_mask(&mut mask);
                 if let Some(v0) = self.state.shop_vouchers.first() {
                     if self.can_afford(v0.cost) {
                         mask[28] = 1;
@@ -2094,6 +2106,32 @@ impl Engine {
             Phase::End => {}
         }
         mask
+    }
+
+    fn fill_sell_consumable_mask(&self, mask: &mut [u8]) {
+        for i in 0..self.state.consumables.len().min(8) {
+            if i < 2 {
+                mask[26 + i] = 1;
+            } else {
+                mask[96 + (i - 2)] = 1;
+            }
+        }
+    }
+
+    fn handle_sell_consumable(&mut self, slot: usize) -> Vec<Event> {
+        let mut events = Vec::new();
+        if slot < self.state.consumables.len() {
+            let sold = self.state.consumables.remove(slot);
+            self.reindex_consumables();
+            self.state.money += sold.sell_value;
+            self.trigger_jokers_selling_card();
+            events.push(make_event(
+                EventStage::Shop,
+                "sell_consumable",
+                format!("Sold {}", sold.name),
+            ));
+        }
+        events
     }
 
     fn fill_sell_joker_mask(&self, mask: &mut [u8]) {
@@ -2267,6 +2305,18 @@ impl Engine {
             self.pop_next_pending_free_pack(&mut events, trace);
             return events;
         }
+        if (71..=78).contains(&action_index) {
+            return self.handle_use_consumable_slot(action_index - 71, trace);
+        }
+        if let Some(cslot) = decode_sell_consumable_action(action_index) {
+            return self.handle_sell_consumable(cslot);
+        }
+        if let Some(jslot) = decode_sell_joker_action(action_index) {
+            return self.handle_sell_joker(jslot, trace);
+        }
+        if let Some(ev) = self.try_handle_reorder_joker(action_index) {
+            return ev;
+        }
         Vec::new()
     }
 
@@ -2285,6 +2335,9 @@ impl Engine {
         }
         if (71..=78).contains(&action_index) {
             return self.handle_use_consumable_slot(action_index - 71, trace);
+        }
+        if let Some(cslot) = decode_sell_consumable_action(action_index) {
+            return self.handle_sell_consumable(cslot);
         }
         if let Some(jslot) = decode_sell_joker_action(action_index) {
             return self.handle_sell_joker(jslot, trace);
@@ -2550,21 +2603,39 @@ impl Engine {
             return events;
         }
 
-        // Sell consumable `26..=27`
-        if (26..=27).contains(&action_index) {
-            let slot = action_index - 26;
-            if slot < self.state.consumables.len() {
-                let sold = self.state.consumables.remove(slot);
-                self.reindex_consumables();
-                self.state.money += sold.sell_value;
-                self.trigger_jokers_selling_card();
-                events.push(make_event(
-                    EventStage::Shop,
-                    "sell_consumable",
-                    format!("Sold {}", sold.name),
-                ));
+        // Buy & Use main shop consumable `86..=95` (exact vanilla `UI_definitions.lua:826-873` + `button_callbacks.lua:2407-2475`:
+        // bypasses consumable slot space check for Planets/Hermit/Temperance/Wheel/Judgement/Wraith/Hex/Ectoplasm/Ankh!)
+        if (86..=95).contains(&action_index) {
+            let slot = action_index - 86;
+            if let Some(pos) = self.state.shop_cards.iter().position(|sc| sc.slot == slot) {
+                let cost = self.state.shop_cards[pos].buy_cost();
+                let can_use = match &self.state.shop_cards[pos].item {
+                    ShopItemKind::Consumable(c) => {
+                        self.can_use_consumable_id(&c.consumable_id, &c.set, false, false)
+                    }
+                    _ => false,
+                };
+                if can_use && self.can_afford(cost) {
+                    let bought = self.state.shop_cards.remove(pos);
+                    self.state.money -= cost;
+                    self.reindex_shop_cards();
+                    if let ShopItemKind::Consumable(c) = bought.item {
+                        let nm = c.name.clone();
+                        self.execute_consumable(&c, &mut events, trace);
+                        events.push(make_event(
+                            EventStage::Shop,
+                            "buy_and_use_consumable",
+                            format!("Bought and used {nm}"),
+                        ));
+                    }
+                }
             }
             return events;
+        }
+
+        // Sell consumable `26..=27` (slots 0..1) and `96..=101` (slots 2..7)
+        if let Some(cslot) = decode_sell_consumable_action(action_index) {
+            return self.handle_sell_consumable(cslot);
         }
 
         // Buy voucher `28` (slot 0) or `66` (slot 1 from Voucher Tag)
@@ -2793,20 +2864,8 @@ impl Engine {
         if let Some(ev) = self.try_handle_reorder_joker(action_index) {
             return ev;
         }
-        if (26..=27).contains(&action_index) {
-            let slot = action_index - 26;
-            if slot < self.state.consumables.len() {
-                let sold = self.state.consumables.remove(slot);
-                self.reindex_consumables();
-                self.state.money += sold.sell_value;
-                self.trigger_jokers_selling_card();
-                events.push(make_event(
-                    EventStage::Shop,
-                    "sell_consumable",
-                    format!("Sold {}", sold.name),
-                ));
-            }
-            return events;
+        if let Some(cslot) = decode_sell_consumable_action(action_index) {
+            return self.handle_sell_consumable(cslot);
         }
         if (71..=78).contains(&action_index) {
             return self.handle_use_consumable_slot(action_index - 71, trace);
@@ -3050,6 +3109,16 @@ fn decode_sell_joker_action(action_index: usize) -> Option<usize> {
         Some(action_index - 80)
     } else if (67..=69).contains(&action_index) {
         Some(5 + (action_index - 67))
+    } else {
+        None
+    }
+}
+
+fn decode_sell_consumable_action(action_index: usize) -> Option<usize> {
+    if (26..=27).contains(&action_index) {
+        Some(action_index - 26)
+    } else if (96..=101).contains(&action_index) {
+        Some(2 + (action_index - 96))
     } else {
         None
     }

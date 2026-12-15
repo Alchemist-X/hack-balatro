@@ -132,8 +132,22 @@ class BalatroVecEnv:
                 lib.bvec_set_hard_seed_groups.restype = None
                 lib.bvec_push_hard_seeds.argtypes = [c_vp, c_u64_p, ctypes.c_int32]
                 lib.bvec_push_hard_seeds.restype = ctypes.c_int32
+            self._has_clone_abi = hasattr(lib, "bvec_clone_from")
+            if self._has_clone_abi:
+                lib.bvec_clone_from.argtypes = [
+                    c_vp,
+                    c_vp,
+                    c_i32_p,
+                    c_f32_p,
+                    c_i32_p,
+                    c_f32_p,
+                    c_i32_p,
+                    c_u8_p,
+                ]
+                lib.bvec_clone_from.restype = None
         else:
             self._has_hard_seed_abi = False
+            self._has_clone_abi = False
 
         self.state_dim = int(lib.bvec_state_dim())
         self.state_ids_dim = int(lib.bvec_state_ids_dim())
@@ -304,6 +318,23 @@ class BalatroVecEnv:
             self._rw_p,
             self._dn_p,
             self._inf_p,
+        )
+
+    def clone_from(self, src_env: "BalatroVecEnv", src_indices: Sequence[int] | np.ndarray) -> None:
+        """Clone live engines from `src_env[src_indices[i]]` into `self[i]` and refresh obs (for Macro-EI)."""
+        if not self._has_clone_abi:
+            raise RuntimeError("bvec_clone_from not present in libbalatro_vec; rebuild balatro-vec.")
+        idx = np.ascontiguousarray(src_indices, dtype=np.int32)
+        assert idx.shape == (self.num_envs,)
+        self._lib.bvec_clone_from(
+            self._handle,
+            src_env._handle,
+            idx.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            self._sf_p,
+            self._si_p,
+            self._cf_p,
+            self._ci_p,
+            self._cm_p,
         )
 
     def heuristic_actions(self) -> np.ndarray:

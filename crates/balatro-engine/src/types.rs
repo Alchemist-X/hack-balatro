@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-pub const ACTION_DIM: usize = 86;
+pub const ACTION_DIM: usize = 102;
 pub const HAND_LIMIT: usize = 8;
 pub const JOKER_LIMIT: usize = 5;
 pub const SHOP_LIMIT: usize = 10;
@@ -1256,6 +1256,8 @@ pub fn action_name(index: usize) -> String {
         79 => "reroll_shop".to_string(),
         80..=84 => format!("sell_joker_{}", index - 80),
         85 => "skip_blind".to_string(),
+        86..=95 => format!("buy_and_use_shop_item_{}", index - 86),
+        96..=101 => format!("sell_consumable_{}", index - 96 + 2),
         _ => format!("unknown_{index}"),
     }
 }

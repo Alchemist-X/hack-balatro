@@ -530,6 +530,78 @@ impl Engine {
     pub fn most_played_hand_idx(&self) -> usize {
         hand_key_to_idx(crate::types::hand_type_to_key(&self.state.most_played_poker_hand))
     }
+    /// Live most-played hand index from `hand_stats` (unlike `most_played_hand_idx()` which stays
+    /// frozen until Boss defeat for `The Ox`, vanilla `state_events.lua:129-138`).
+    pub fn live_most_played_hand_idx(&self) -> usize {
+        let mut best_idx = 0_usize;
+        let mut best_played = -1_i32;
+        let mut best_order = i32::MAX;
+        for (i, nm) in HAND_NAMES.iter().enumerate() {
+            if let Some(st) = self.state.hand_stats.get(*nm) {
+                if !st.visible {
+                    continue;
+                }
+                let ord = crate::types::balatro_hand_order_for_key(crate::types::HAND_KEYS[i]);
+                if st.played > best_played || (st.played == best_played && ord < best_order) {
+                    best_played = st.played;
+                    best_order = ord;
+                    best_idx = i;
+                }
+            }
+        }
+        best_idx
+    }
+    /// Exact vanilla `Obelisk` reset check (`scoring.rs:338-346`): returns `true` iff playing
+    /// `hand_idx` next would make it strictly the most-played visible hand and reset `Obelisk`!
+    pub fn would_reset_obelisk(&self, hand_idx: usize) -> bool {
+        let Some(&target_name) = HAND_NAMES.get(hand_idx) else {
+            return false;
+        };
+        let next_played = self
+            .state
+            .hand_stats
+            .get(target_name)
+            .map(|st| st.played)
+            .unwrap_or(0)
+            + 1;
+        let other_ge = self
+            .state
+            .hand_stats
+            .iter()
+            .any(|(nm, st)| nm != target_name && st.visible && st.played >= next_played);
+        !other_ge
+    }
+    /// Raw `Engine::step` action index for selling held consumable `slot` (`26..=27` or `96..=101`).
+    #[inline]
+    pub fn sell_consumable_raw_action(&self, slot: usize) -> Option<usize> {
+        if slot >= self.state.consumables.len() || slot >= 8 {
+            return None;
+        }
+        if slot < 2 {
+            Some(26 + slot)
+        } else {
+            Some(96 + (slot - 2))
+        }
+    }
+    /// True iff `sc` is a Shop consumable legally usable right now via `Buy & Use` (`86 + sc.slot`).
+    #[inline]
+    pub fn can_buy_and_use_shop_consumable(&self, sc: &crate::types::ShopCard) -> bool {
+        if self.state.phase != Phase::Shop
+            || self.state.open_pack.is_some()
+            || sc.slot >= crate::SHOP_LIMIT
+        {
+            return false;
+        }
+        if !self.can_afford(sc.buy_cost()) {
+            return false;
+        }
+        match &sc.item {
+            crate::types::ShopItemKind::Consumable(c) => {
+                self.can_use_consumable_id(&c.consumable_id, &c.set, false, false)
+            }
+            _ => false,
+        }
+    }
     #[inline]
     pub fn hand_played_this_round_by_idx(&self, idx: usize) -> i32 {
         HAND_NAMES

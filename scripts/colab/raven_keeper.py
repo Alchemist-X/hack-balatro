@@ -288,6 +288,7 @@ def _launch_on_assigned_session(
         "--upgrade-v6 --new-layer-lr-mult 4.0 "
         "--macro-mc --macro-mc-grpo-weight 0.65 --macro-mc-lr-scale 0.10 "
         "--macro-mc-max-steps 1 --macro-mc-every 2 --dual-clip 2.0 "
+        "--forced-branch-prob 0.35 --macro-ei --macro-ei-every 12 --macro-ei-coef 0.035 "
         if is_fast_big_gpu
         else ""
     )

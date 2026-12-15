@@ -515,6 +515,17 @@ enum WorkerCmd {
     Heuristic {
         out_actions: usize,
     },
+    ExportEngines {
+        indices_ptr: usize,
+        count: usize,
+    },
+    ImportEngines {
+        state_f: usize,
+        state_ids: usize,
+        cand_f: usize,
+        cand_ids: usize,
+        cand_mask: usize,
+    },
     Shutdown,
 }
 
@@ -531,6 +542,8 @@ struct SharedDispatch {
     seed_group: Mutex<Option<(u64, usize)>>,
     hard_active: AtomicBool,
     hard_bank: Mutex<HardSeedBank>,
+    exported_engines: Mutex<Vec<Option<Engine>>>,
+    imported_engines: Mutex<Vec<Option<Engine>>>,
     start_barrier: Barrier,
     done_barrier: Barrier,
 }
@@ -576,6 +589,8 @@ impl BalatroVecEnv {
             seed_group: Mutex::new(None),
             hard_active: AtomicBool::new(false),
             hard_bank: Mutex::new(HardSeedBank::new()),
+            exported_engines: Mutex::new(Vec::new()),
+            imported_engines: Mutex::new(Vec::new()),
             start_barrier: Barrier::new(num_threads + 1),
             done_barrier: Barrier::new(num_threads + 1),
         });
@@ -822,6 +837,86 @@ impl BalatroVecEnv {
                                 *oa.add(ei) = pick_heuristic_action(&slot.engine, &slot.cands) as i32;
                             }
                         },
+                        WorkerCmd::ExportEngines { indices_ptr, count } => {
+                            let wanted: Vec<usize> = unsafe {
+                                let p = indices_ptr as *const usize;
+                                std::slice::from_raw_parts(p, count).to_vec()
+                            };
+                            let mut local_clones: Vec<(usize, Engine)> = Vec::new();
+                            for &ei in &wanted {
+                                if ei >= start && ei < end {
+                                    local_clones.push((ei, slots[ei - start].engine.clone()));
+                                }
+                            }
+                            if !local_clones.is_empty() {
+                                let mut exp = sh.exported_engines.lock().unwrap();
+                                for (ei, eng) in local_clones {
+                                    if ei < exp.len() {
+                                        exp[ei] = Some(eng);
+                                    }
+                                }
+                            }
+                        }
+                        WorkerCmd::ImportEngines {
+                            state_f,
+                            state_ids,
+                            cand_f,
+                            cand_ids,
+                            cand_mask,
+                        } => unsafe {
+                            let sf = state_f as *mut f32;
+                            let si = state_ids as *mut i32;
+                            let cf = cand_f as *mut f32;
+                            let ci = cand_ids as *mut i32;
+                            let cm = cand_mask as *mut u8;
+                            let aho = sh.auto_hand_order.load(Ordering::Relaxed);
+                            let hf_p = sh.hand_f_ptr.load(Ordering::Relaxed) as *mut f32;
+                            let hm_p = sh.hand_mask_ptr.load(Ordering::Relaxed) as *mut u8;
+                            let ss_p = sh.step_seeds_ptr.load(Ordering::Relaxed) as *mut u64;
+                            let local_imp: Vec<Option<Engine>> = {
+                                let mut g = sh.imported_engines.lock().unwrap();
+                                (start..end)
+                                    .map(|ei| if ei < g.len() { g[ei].take() } else { None })
+                                    .collect()
+                            };
+                            for (local_i, slot) in slots.iter_mut().enumerate() {
+                                let ei = start + local_i;
+                                if let Some(eng) = local_imp[local_i].clone() {
+                                    slot.engine = eng;
+                                    slot.base_ref_valid = false;
+                                    slot.steps = 0;
+                                    slot.last_was_reorder = false;
+                                    slot.ep_return = 0.0;
+                                    slot.auto_hand_order = aho;
+                                    slot.advance_trivial();
+                                    slot.refresh_cands(&idx);
+                                }
+                                slot.write_obs(
+                                    &idx,
+                                    std::slice::from_raw_parts_mut(sf.add(ei * STATE_DIM), STATE_DIM),
+                                    std::slice::from_raw_parts_mut(si.add(ei * STATE_IDS_DIM), STATE_IDS_DIM),
+                                    std::slice::from_raw_parts_mut(cf.add(ei * MAX_CANDS * CAND_DIM), MAX_CANDS * CAND_DIM),
+                                    std::slice::from_raw_parts_mut(ci.add(ei * MAX_CANDS), MAX_CANDS),
+                                    std::slice::from_raw_parts_mut(cm.add(ei * MAX_CANDS), MAX_CANDS),
+                                );
+                                if !hf_p.is_null() && !hm_p.is_null() {
+                                    encode_hand_tokens(
+                                        &slot.engine,
+                                        std::slice::from_raw_parts_mut(
+                                            hf_p.add(ei * MAX_HAND_TOKENS * HAND_FEAT_DIM),
+                                            MAX_HAND_TOKENS * HAND_FEAT_DIM,
+                                        ),
+                                        std::slice::from_raw_parts_mut(
+                                            hm_p.add(ei * MAX_HAND_TOKENS),
+                                            MAX_HAND_TOKENS,
+                                        ),
+                                    );
+                                }
+                                if !ss_p.is_null() {
+                                    *ss_p.add(ei) = slot.seed_cursor;
+                                }
+                            }
+                        },
                     }
                     sh.done_barrier.wait();
                 }
@@ -925,6 +1020,82 @@ impl BalatroVecEnv {
         };
         self.shared.start_barrier.wait();
         self.shared.done_barrier.wait();
+    }
+
+    /// Snapshot selected slots from `src` and clone them into `self` (for training-time Macro-EI branching!).
+    /// `src_indices` has length `self.num_envs`, mapping each destination slot to a slot index in `src`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn clone_slots_from(
+        &mut self,
+        src: &mut BalatroVecEnv,
+        src_indices: &[i32],
+        state_f: &mut [f32],
+        state_ids: &mut [i32],
+        cand_f: &mut [f32],
+        cand_ids: &mut [i32],
+        cand_mask: &mut [u8],
+    ) {
+        assert_eq!(src_indices.len(), self.num_envs);
+        assert_eq!(state_f.len(), self.num_envs * STATE_DIM);
+        assert_eq!(state_ids.len(), self.num_envs * STATE_IDS_DIM);
+        assert_eq!(cand_f.len(), self.num_envs * MAX_CANDS * CAND_DIM);
+        assert_eq!(cand_ids.len(), self.num_envs * MAX_CANDS);
+        assert_eq!(cand_mask.len(), self.num_envs * MAX_CANDS);
+
+        // Deduplicate unique source slot indices so each root engine is cloned only once across threads!
+        let mut uniq: Vec<usize> = src_indices
+            .iter()
+            .filter_map(|&idx| {
+                if idx >= 0 && (idx as usize) < src.num_envs {
+                    Some(idx as usize)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        uniq.sort_unstable();
+        uniq.dedup();
+        if uniq.is_empty() {
+            return;
+        }
+        {
+            let mut exp = src.shared.exported_engines.lock().unwrap();
+            exp.clear();
+            exp.resize(src.num_envs, None);
+        }
+        *src.shared.cmd.lock().unwrap() = WorkerCmd::ExportEngines {
+            indices_ptr: uniq.as_ptr() as usize,
+            count: uniq.len(),
+        };
+        src.shared.start_barrier.wait();
+        src.shared.done_barrier.wait();
+
+        let dst_imp: Vec<Option<Engine>> = {
+            let mut exp = src.shared.exported_engines.lock().unwrap();
+            let v = src_indices
+                .iter()
+                .map(|&idx| {
+                    if idx >= 0 && (idx as usize) < exp.len() {
+                        exp[idx as usize].clone()
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            exp.clear();
+            v
+        };
+        *self.shared.imported_engines.lock().unwrap() = dst_imp;
+        *self.shared.cmd.lock().unwrap() = WorkerCmd::ImportEngines {
+            state_f: state_f.as_mut_ptr() as usize,
+            state_ids: state_ids.as_mut_ptr() as usize,
+            cand_f: cand_f.as_mut_ptr() as usize,
+            cand_ids: cand_ids.as_mut_ptr() as usize,
+            cand_mask: cand_mask.as_mut_ptr() as usize,
+        };
+        self.shared.start_barrier.wait();
+        self.shared.done_barrier.wait();
+        self.shared.imported_engines.lock().unwrap().clear();
     }
 }
 
@@ -1239,6 +1410,34 @@ pub unsafe extern "C" fn bvec_push_hard_seeds(
     added as i32
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn bvec_clone_from(
+    dst_ptr: *mut BalatroVecEnv,
+    src_ptr: *mut BalatroVecEnv,
+    src_indices: *const i32,
+    state_f: *mut f32,
+    state_ids: *mut i32,
+    cand_f: *mut f32,
+    cand_ids: *mut i32,
+    cand_mask: *mut u8,
+) {
+    if dst_ptr.is_null() || src_ptr.is_null() || src_indices.is_null() {
+        return;
+    }
+    let dst = &mut *dst_ptr;
+    let src = &mut *src_ptr;
+    let n = dst.num_envs;
+    dst.clone_slots_from(
+        src,
+        std::slice::from_raw_parts(src_indices, n),
+        std::slice::from_raw_parts_mut(state_f, n * STATE_DIM),
+        std::slice::from_raw_parts_mut(state_ids, n * STATE_IDS_DIM),
+        std::slice::from_raw_parts_mut(cand_f, n * MAX_CANDS * CAND_DIM),
+        std::slice::from_raw_parts_mut(cand_ids, n * MAX_CANDS),
+        std::slice::from_raw_parts_mut(cand_mask, n * MAX_CANDS),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1408,5 +1607,53 @@ mod tests {
         // Group 0 keeps normal seeds (5000), Group 1 gets aligned hard seed (5_600_000_111)!
         assert_eq!(ss[0..4], [5000, 5000, 5000, 5000]);
         assert_eq!(ss[4..8], [5_600_000_111, 5_600_000_111, 5_600_000_111, 5_600_000_111]);
+    }
+
+    #[test]
+    fn v61_clone_from_and_dims_parity() {
+        assert_eq!(MAX_CANDS, 64);
+        assert_eq!(CAND_DIM, 92);
+        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/ruleset/balatro-1.0.1o-full.json");
+        let n_src = 4;
+        let n_dst = 8;
+        let mut src = BalatroVecEnv::new(p.to_str().unwrap(), n_src, 2, 1_234_567_890, "red", 4, true).unwrap();
+        let mut dst = BalatroVecEnv::new(p.to_str().unwrap(), n_dst, 2, 1_500_000_000, "red", 4, false).unwrap();
+
+        let mut sf1 = vec![0.0_f32; n_src * STATE_DIM];
+        let mut si1 = vec![0_i32; n_src * STATE_IDS_DIM];
+        let mut cf1 = vec![0.0_f32; n_src * MAX_CANDS * CAND_DIM];
+        let mut ci1 = vec![0_i32; n_src * MAX_CANDS];
+        let mut cm1 = vec![0_u8; n_src * MAX_CANDS];
+        src.reset(None, &mut sf1, &mut si1, &mut cf1, &mut ci1, &mut cm1);
+
+        let mut sf2 = vec![0.0_f32; n_dst * STATE_DIM];
+        let mut si2 = vec![0_i32; n_dst * STATE_IDS_DIM];
+        let mut cf2 = vec![0.0_f32; n_dst * MAX_CANDS * CAND_DIM];
+        let mut ci2 = vec![0_i32; n_dst * MAX_CANDS];
+        let mut cm2 = vec![0_u8; n_dst * MAX_CANDS];
+
+        // Clone src[0] into dst[0..4] and src[2] into dst[4..8]
+        let src_idxs = [0_i32, 0, 0, 0, 2, 2, 2, 2];
+        dst.clone_slots_from(&mut src, &src_idxs, &mut sf2, &mut si2, &mut cf2, &mut ci2, &mut cm2);
+
+        for d in 0..4 {
+            assert_eq!(&sf2[d * STATE_DIM..(d + 1) * STATE_DIM], &sf1[0..STATE_DIM]);
+            assert_eq!(&cm2[d * MAX_CANDS..(d + 1) * MAX_CANDS], &cm1[0..MAX_CANDS]);
+        }
+        for d in 4..8 {
+            assert_eq!(&sf2[d * STATE_DIM..(d + 1) * STATE_DIM], &sf1[2 * STATE_DIM..3 * STATE_DIM]);
+            assert_eq!(&cm2[d * MAX_CANDS..(d + 1) * MAX_CANDS], &cm1[2 * MAX_CANDS..3 * MAX_CANDS]);
+        }
+        // Step divergent actions on identical clones (0=SelectBlind vs 1=SkipBlind) and verify divergence!
+        let acts = [0_i32, 0, 1, 1, 0, 0, 1, 1];
+        let mut rw = vec![0.0_f32; n_dst];
+        let mut dn = vec![0_u8; n_dst];
+        let mut inf = vec![0.0_f32; n_dst * INFO_DIM];
+        dst.step(&acts, &mut sf2, &mut si2, &mut cf2, &mut ci2, &mut cm2, &mut rw, &mut dn, &mut inf);
+        // Clones 0 & 1 took identical action -> bit-identical next state!
+        assert_eq!(&sf2[0..STATE_DIM], &sf2[STATE_DIM..2 * STATE_DIM]);
+        // Clone 0 (SelectBlind) vs Clone 2 (SkipBlind) -> diverged phase!
+        assert_ne!(&sf2[0..4], &sf2[2 * STATE_DIM..2 * STATE_DIM + 4]);
     }
 }

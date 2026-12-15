@@ -51,6 +51,7 @@ class _PendingMacro:
     old_logp: float
     old_val: float
     ep_step: int        # index into episode's reward trajectory for exact gamma-discounted G_t
+    is_forced: bool = False  # True if this step was a Forced Counterfactual Branch root
 
 
 @dataclass(slots=True)
@@ -58,6 +59,7 @@ class _FinishedEp:
     r_tot: float
     won: float
     is_hard: bool
+    has_forced: bool
     recs: List[Tuple[_PendingMacro, float]]  # (rec, exact discounted g_true)
 
 
@@ -117,6 +119,8 @@ class BalatroMacroMCTracker:
         self._grpo_mixed_win = 0
         self._grpo_spread_sum = 0.0
         self._hard_groups_win = 0
+        self._cf_eps_win = 0
+        self._cf_beat_win = 0
 
     def reset_all(self) -> None:
         for b in self.ep_macros:
@@ -145,13 +149,15 @@ class BalatroMacroMCTracker:
         done_seeds: np.ndarray,
         is_replay: np.ndarray,
         is_hard: np.ndarray,
+        is_forced: Optional[np.ndarray] = None,
     ) -> None:
         """Record one vectorized env step across all `num_envs` slots (call immediately after `env.step`)."""
         non_rep = ~is_replay
         # Non-combat branching macro decisions: phase != Blind (ph_id != 1) and >= 2 legal candidates
         ph_ids = sf[:, :4].argmax(axis=-1)
         cand_cnts = cm.sum(axis=-1)
-        macro_idxs = np.flatnonzero(non_rep & (ph_ids != 1) & (cand_cnts > 1))
+        forced_arr = is_forced if is_forced is not None else np.zeros(self.num_envs, dtype=bool)
+        macro_idxs = np.flatnonzero(non_rep & (((ph_ids != 1) & (cand_cnts > 1)) | forced_arr))
         for i in macro_idxs:
             ii = int(i)
             slot_m = self.ep_macros[ii]
@@ -170,6 +176,7 @@ class BalatroMacroMCTracker:
                         old_logp=float(logp[ii]),
                         old_val=float(val[ii]),
                         ep_step=ep_step,
+                        is_forced=bool(forced_arr[ii]),
                     )
                 )
 
@@ -205,15 +212,24 @@ class BalatroMacroMCTracker:
                 recs_with_g = [(rec, float(g_arr[rec.ep_step])) for rec in slot_m if rec.ep_step < n_r]
                 if recs_with_g:
                     sid = int(done_seeds[ii])
+                    has_forced_ep = any(rec.is_forced for rec, _ in recs_with_g)
                     if g_sz > 1:
                         gkey = (1 if hard_f else 0, ii // g_sz, sid)
                         grp = self._pending_groups.setdefault(gkey, [])
                         if len(grp) == 0:
                             self._group_first_upd[gkey] = self._upd_idx
-                        grp.append(_FinishedEp(r_tot=r_tot, won=won_f, is_hard=hard_f, recs=recs_with_g))
+                        grp.append(
+                            _FinishedEp(
+                                r_tot=r_tot,
+                                won=won_f,
+                                is_hard=hard_f,
+                                has_forced=has_forced_ep,
+                                recs=recs_with_g,
+                            )
+                        )
                         if len(grp) >= g_sz:
                             self._flush_group(gkey)
-                    elif not hard_f:
+                    elif (not hard_f) and (not has_forced_ep):
                         for rec, g_true in recs_with_g:
                             adv_mc = g_true - rec.old_val
                             self._push_ready(rec, g_true, adv_mc, won_f, cal_ok=True)
@@ -256,9 +272,10 @@ class BalatroMacroMCTracker:
             return
 
         if has_group:
-            r_vals = [ep.r_tot for ep in eps]
+            ctrl_eps = [ep for ep in eps if not ep.has_forced]
+            r_vals = [ep.r_tot for ep in (ctrl_eps if ctrl_eps else eps)]
             r_bar = float(np.mean(r_vals))
-            r_std = float(np.std(r_vals))
+            r_std = float(np.std([ep.r_tot for ep in eps]))
             self._grpo_groups_win += 1
             self._grpo_spread_sum += r_std
             if is_hard_grp:
@@ -266,18 +283,32 @@ class BalatroMacroMCTracker:
             if any(ep.won > 0.5 for ep in eps) and any(ep.won <= 0.5 for ep in eps):
                 self._grpo_mixed_win += 1
         else:
+            ctrl_eps = [ep for ep in eps if not ep.has_forced]
             r_bar = eps[0].r_tot
 
-        gw = 1.0 if is_hard_grp else (self.grpo_weight if has_group else 0.0)
-        cw = 1.0 - gw
-        cal_ok = not is_hard_grp
+        gw_norm = 1.0 if is_hard_grp else (self.grpo_weight if has_group else 0.0)
+        cw_norm = 1.0 - gw_norm
         for ep in eps:
             adv_grpo = ep.r_tot - r_bar
-            for rec, g_true in ep.recs:
-                adv_mc = adv_grpo if is_hard_grp else (cw * (g_true - rec.old_val) + gw * adv_grpo)
-                self._push_ready(rec, g_true, adv_mc, ep.won, cal_ok=cal_ok)
-            self._ep_done_win += 1
-            self._ep_wins_win += int(ep.won > 0.5)
+            if ep.has_forced:
+                # Forced counterfactual branch episode: ONLY train with matched same-seed unforced baseline!
+                # Never enters Critic calibration (`cal_ok=False`), and requires >=1 unforced control sibling!
+                if not ctrl_eps:
+                    continue
+                self._cf_eps_win += 1
+                if adv_grpo > 0.02:
+                    self._cf_beat_win += 1
+                for rec, g_true in ep.recs:
+                    self._push_ready(rec, g_true, adv_grpo, ep.won, cal_ok=False)
+                self._ep_done_win += 1
+                self._ep_wins_win += int(ep.won > 0.5)
+            else:
+                cal_ok = not is_hard_grp
+                for rec, g_true in ep.recs:
+                    adv_mc = adv_grpo if is_hard_grp else (cw_norm * (g_true - rec.old_val) + gw_norm * adv_grpo)
+                    self._push_ready(rec, g_true, adv_mc, ep.won, cal_ok=cal_ok)
+                self._ep_done_win += 1
+                self._ep_wins_win += int(ep.won > 0.5)
 
     def _flush_aged_groups(self) -> None:
         if not self._group_first_upd:
@@ -326,6 +357,8 @@ class BalatroMacroMCTracker:
         grp_cnt = self._grpo_groups_win
         mix_cnt = self._grpo_mixed_win
         hard_grp_cnt = self._hard_groups_win
+        cf_eps_cnt = self._cf_eps_win
+        cf_beat_cnt = self._cf_beat_win
         spread_mean = (self._grpo_spread_sum / float(grp_cnt)) if grp_cnt > 0 else 0.0
         self._ep_done_win = 0
         self._ep_wins_win = 0
@@ -333,6 +366,8 @@ class BalatroMacroMCTracker:
         self._grpo_mixed_win = 0
         self._grpo_spread_sum = 0.0
         self._hard_groups_win = 0
+        self._cf_eps_win = 0
+        self._cf_beat_win = 0
 
         if rng is None:
             rng = np.random.default_rng()
@@ -532,6 +567,8 @@ class BalatroMacroMCTracker:
             "wins": float(win_cnt),
             "groups": float(grp_cnt),
             "hard_groups": float(hard_grp_cnt),
+            "cf_eps": float(cf_eps_cnt),
+            "cf_beat": float(cf_beat_cnt),
             "mixed": float(mix_cnt),
             "spread": float(spread_mean),
             "pg": pg_sum * inv,

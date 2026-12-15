@@ -6,13 +6,13 @@ use balatro_engine::{BossEffect, Engine, Phase, ShopItemKind};
 
 pub const STATE_DIM: usize = 276;
 pub const STATE_IDS_DIM: usize = 12; // 8 joker vocab ids + boss_idx + cur_tag_vocab + cons0 + cons1
-pub const CAND_DIM: usize = 84;
+pub const CAND_DIM: usize = 92;
 pub const MAX_HAND_TOKENS: usize = 12;
 pub const HAND_FEAT_DIM: usize = 24;
 
 /// Strictly visible-info Shop / Boss readiness & danger estimator (`v3.2`).
 fn compute_boss_danger(eng: &Engine, base_ref: &[f64; 8]) -> [f32; 8] {
-    let mp = eng.most_played_hand_idx().min(7);
+    let mp = eng.live_most_played_hand_idx().min(7);
     let max_ref = base_ref.iter().copied().fold(0.0_f64, f64::max);
     let est_hand = base_ref[mp].max(base_ref[1]).max(0.65 * max_ref);
     let disabled = eng.boss_blind_disabled();
@@ -668,7 +668,7 @@ pub fn encode_state(
     let fool_planet = last_tp.and_then(|cid| eng.planet_target_hand_idx(cid)).is_some();
     let fool_main_p = last_tp
         .and_then(|cid| eng.planet_target_hand_idx(cid))
-        .map(|hi| hi == eng.most_played_hand_idx())
+        .map(|hi| hi == eng.live_most_played_hand_idx())
         .unwrap_or(false);
     let total_jsell: i32 = jokers.iter().map(|j| j.sell_value).sum();
     out_f[k40] = m_ex[8] as f32 / mlen; // Twos ratio (Wee / Hack)
@@ -727,7 +727,7 @@ pub fn encode_candidates(
         .filter(|j| !j.debuffed && j.joker_id == "j_to_the_moon")
         .count() as i32;
     let cur_int = interest_for_money(money, cap, no_int, ttm);
-    let most_played = eng.most_played_hand_idx();
+    let most_played = eng.live_most_played_hand_idx();
     let log_best = (best_play_det.max(0.0) + 1.0).ln();
     let active_boss = eng.active_boss_effect_pub();
     let upcoming_boss = eng.upcoming_boss_effect_pub();
@@ -832,7 +832,7 @@ pub fn encode_candidates(
                     };
                 }
             }
-            MacroAction::BuyShopCard { slot } => {
+            MacroAction::BuyShopCard { slot } | MacroAction::BuyAndUseShopCard { slot } => {
                 let after_m = money - cand.cost;
                 let after_int = interest_for_money(after_m, cap, no_int, ttm);
                 p[0] = cand.cost as f32 / 20.0;
@@ -1186,7 +1186,7 @@ pub fn encode_candidates(
                     fill_cons_v32(&c.consumable_id, x);
                 }
             }
-            MacroAction::BuyShopCard { slot } => {
+            MacroAction::BuyShopCard { slot } | MacroAction::BuyAndUseShopCard { slot } => {
                 if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *slot) {
                     match &sc.item {
                         ShopItemKind::Consumable(c) => {
@@ -1514,7 +1514,7 @@ pub fn encode_candidates(
                     v41[2] = if matches!(cid, "c_justice" | "c_chariot" | "c_death" | "c_trance") { 1.0 } else { 0.0 };
                 }
             }
-            MacroAction::BuyShopCard { slot } => {
+            MacroAction::BuyShopCard { slot } | MacroAction::BuyAndUseShopCard { slot } => {
                 if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == *slot) {
                     if let ShopItemKind::Consumable(c) = &sc.item {
                         let cid = c.consumable_id.as_str();
@@ -1523,6 +1523,178 @@ pub fn encode_candidates(
                         v41[2] = if matches!(cid, "c_justice" | "c_chariot" | "c_death" | "c_trance") { 1.0 } else { 0.0 };
                         v41[3] = if matches!(cid, "c_justice" | "c_chariot" | "c_strength" | "c_death") && money >= 15 && free_cons { 1.0 } else { 0.0 };
                     }
+                }
+            }
+            _ => {}
+        }
+
+        // v6.1 zero-diff candidate tail [84..92]: BuyAndUse, Sell-to-Afford, BP/BS/Dagger reorder tag,
+        // Shop sell-unblocks-item visibility, Blind tactical sell, OpenPack utility, and PreBlind prep!
+        let in_pack = eng.open_pack().is_some();
+        let cur_phase = eng.phase();
+        let floor = eng.bankrupt_floor();
+        let active_cc_cnt = eng
+            .jokers()
+            .iter()
+            .filter(|j| !j.debuffed && j.joker_id == "j_credit_card")
+            .count();
+        let shop_unblock_signal = |sell_val: i32, is_cc_sole: bool, frees_j_slot: bool, frees_c_slot: bool| -> (f32, f32) {
+            if in_pack || *cur_phase != Phase::Shop {
+                return (0.0, 0.0);
+            }
+            let eff_floor = if is_cc_sole { floor + 20 } else { floor };
+            let after_m = money + sell_val;
+            let mut best_q = 0.0_f32;
+            for sc in eng.shop_cards() {
+                let c = sc.buy_cost();
+                let was_aff = eng.can_afford_pub(c);
+                let now_aff = c <= 0 || after_m - c >= eff_floor;
+                if !now_aff {
+                    continue;
+                }
+                match &sc.item {
+                    ShopItemKind::Joker(j) => {
+                        let was_fit = eng.can_fit_joker_pub(j.edition.as_deref());
+                        let now_fit = was_fit || frees_j_slot;
+                        if now_fit && (!was_aff || !was_fit) {
+                            let q = if matches!(j.joker_id.as_str(), "j_blueprint" | "j_brainstorm") || is_xmult_joker(&j.joker_id) {
+                                1.0
+                            } else if is_scaling_joker(&j.joker_id) || j.rarity >= 3 {
+                                0.8
+                            } else {
+                                0.55
+                            };
+                            if q > best_q { best_q = q; }
+                        }
+                    }
+                    ShopItemKind::Consumable(c_item) => {
+                        let was_fit = eng.can_fit_consumable_pub(c_item.edition.as_deref())
+                            || eng.can_use_consumable_id(&c_item.consumable_id, &c_item.set, false, false);
+                        let now_fit = was_fit || frees_c_slot;
+                        if now_fit && (!was_aff || !was_fit) && 0.45 > best_q {
+                            best_q = 0.45;
+                        }
+                    }
+                    ShopItemKind::PlayingCard { .. } => {
+                        if !was_aff && 0.3 > best_q {
+                            best_q = 0.3;
+                        }
+                    }
+                }
+            }
+            for v in eng.shop_vouchers().iter().take(2) {
+                if !eng.can_afford_pub(v.cost) && (v.cost <= 0 || after_m - v.cost >= eff_floor) {
+                    let q = if matches!(
+                        v.voucher_id.as_str(),
+                        "v_directors_cut" | "v_retcon" | "v_antimatter" | "v_grabber" | "v_nacho_tong"
+                            | "v_paint_brush" | "v_palette" | "v_telescope" | "v_observatory"
+                            | "v_overstock_norm" | "v_overstock_plus" | "v_seed_money" | "v_money_tree"
+                    ) {
+                        1.0
+                    } else {
+                        0.6
+                    };
+                    if q > best_q { best_q = q; }
+                }
+            }
+            for pk in eng.shop_packs().iter().take(2) {
+                if !eng.can_afford_pub(pk.cost) && (pk.cost <= 0 || after_m - pk.cost >= eff_floor) && 0.65 > best_q {
+                    best_q = 0.65;
+                }
+            }
+            (if best_q > 0.0 { 1.0 } else { 0.0 }, best_q)
+        };
+
+        let v61 = &mut f[84..92];
+        match &cand.action {
+            MacroAction::BuyAndUseShopCard { .. } => {
+                v61[0] = 1.0;
+            }
+            MacroAction::ReplaceJoker { .. } => {
+                if eng.can_fit_joker_pub(None) {
+                    v61[1] = 1.0; // Sell-to-Afford with open slot!
+                }
+            }
+            MacroAction::AutoReorder { tag, .. } => {
+                v61[2] = match *tag {
+                    1 => 1.0,    // Blueprint utility
+                    -1 => -1.0,  // Brainstorm utility
+                    2 => 0.5,    // Joint BP+BS 3x utility
+                    -2 => -0.5,  // Ceremonial Dagger feed
+                    _ => 0.0,
+                };
+                if !in_pack && *cur_phase == Phase::PreBlind {
+                    v61[7] = 1.0;
+                }
+            }
+            MacroAction::SellJoker { slot, .. } => {
+                if let Some(j) = eng.jokers().get(*slot) {
+                    let is_cc_sole = !j.face_down && !j.debuffed && j.joker_id == "j_credit_card" && active_cc_cnt == 1;
+                    let frees_j = j.edition.as_deref() != Some("e_negative");
+                    let (ub, bq) = shop_unblock_signal(j.sell_value, is_cc_sole, frees_j, false);
+                    v61[3] = ub;
+                    v61[4] = bq;
+                    if !in_pack && *cur_phase == Phase::Blind {
+                        let is_verdant = !eng.boss_blind_disabled() && active_boss == Some(BossEffect::VerdantLeaf);
+                        let is_boss = eng.blind_slot_idx() == 2 && !eng.boss_blind_disabled();
+                        let tactical = is_verdant
+                            || (!j.face_down && (
+                                (is_boss && j.joker_id == "j_luchador")
+                                || j.joker_id == "j_diet_cola"
+                                || (j.joker_id == "j_invisible" && j.runtime_state.get("invis_rounds").copied().unwrap_or(0.0) >= 2.0)
+                                || (active_boss == Some(BossEffect::ThePlant) && !eng.boss_blind_disabled() && j.joker_id == "j_pareidolia")
+                                || (j.rental && best_play_det >= rem_score)
+                                || (matches!(j.joker_id.as_str(), "j_stuntman" | "j_merry_andy") && best_play_det < rem_score)
+                                || eng.has_active_joker_pub("j_campfire")
+                            ));
+                        if tactical {
+                            v61[5] = 1.0;
+                        }
+                    } else if in_pack {
+                        let has_spec = eng.open_pack().map(|pk| {
+                            pk.kind == "Buffoon"
+                                || pk.choices.iter().any(|ch| {
+                                    matches!(
+                                        ch.consumable_id.as_deref(),
+                                        Some("c_ankh" | "c_hex" | "c_ectoplasm" | "c_wheel_of_fortune" | "c_soul" | "c_judgement" | "c_wraith")
+                                    )
+                                })
+                        }).unwrap_or(false);
+                        if has_spec {
+                            v61[6] = 0.5;
+                        }
+                    } else if *cur_phase == Phase::PreBlind {
+                        v61[7] = 1.0;
+                    }
+                }
+            }
+            MacroAction::SellConsumable { slot } => {
+                if let Some(c) = eng.consumables().get(*slot) {
+                    let (ub, bq) = shop_unblock_signal(c.sell_value, false, false, true);
+                    v61[3] = ub;
+                    v61[4] = bq;
+                    if !in_pack && *cur_phase == Phase::Blind {
+                        let need_slot = !free_cons
+                            && (hand_avail.iter().take(nh).any(|hc| !hc.face_down && matches!(hc.seal.as_deref(), Some("Blue" | "Purple")))
+                                || eng.has_active_joker_pub("j_vagabond")
+                                || eng.has_active_joker_pub("j_8_ball")
+                                || eng.has_active_joker_pub("j_sixth_sense")
+                                || eng.has_active_joker_pub("j_campfire"));
+                        if need_slot {
+                            v61[5] = 1.0;
+                        }
+                    } else if in_pack {
+                        v61[6] = 0.5;
+                    } else if *cur_phase == Phase::PreBlind {
+                        v61[7] = 1.0;
+                    }
+                }
+            }
+            MacroAction::UseConsumable { .. } => {
+                if in_pack {
+                    v61[6] = 1.0;
+                } else if *cur_phase == Phase::PreBlind {
+                    v61[7] = 1.0;
                 }
             }
             _ => {}

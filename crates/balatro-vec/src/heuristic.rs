@@ -179,7 +179,7 @@ pub fn pick_heuristic_action(eng: &Engine, cands: &[Candidate]) -> usize {
     } else {
         5
     };
-    let most_played = eng.most_played_hand_idx();
+    let most_played = eng.live_most_played_hand_idx();
 
     // Handle open booster pack
     if let Some(pack) = eng.open_pack() {
@@ -542,7 +542,7 @@ pub fn pick_heuristic_action(eng: &Engine, cands: &[Candidate]) -> usize {
                     0.0
                 };
                 let val = match c.action {
-                    MacroAction::BuyShopCard { slot } => {
+                    MacroAction::BuyShopCard { slot } | MacroAction::BuyAndUseShopCard { slot } => {
                         if let Some(sc) = eng.shop_cards().iter().find(|s| s.slot == slot) {
                             match &sc.item {
                                 ShopItemKind::Joker(j) => {

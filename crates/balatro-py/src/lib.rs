@@ -685,6 +685,6 @@ fn balatro_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEngine>()?;
     m.add_function(wrap_pyfunction!(default_ruleset_path, m)?)?;
     m.add_function(wrap_pyfunction!(action_label, m)?)?;
-    m.add("ACTION_DIM", 86)?;
+    m.add("ACTION_DIM", balatro_engine::ACTION_DIM)?;
     Ok(())
 }

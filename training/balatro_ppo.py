@@ -46,6 +46,7 @@ from training.continuous_ctrl import (
     evaluate_confirmation_gate,
     step_kl_adaptive_lr,
 )
+from training.macro_ei import BalatroMacroEI
 from training.macro_mc import BalatroMacroMCTracker
 from training.eval_policy import audit_policy_behavior, evaluate_policy
 from training.vec_ctypes import BalatroVecEnv
@@ -521,6 +522,18 @@ def main() -> int:
     ap.add_argument("--macro-mc-max-wait", type=int, default=4, help="v5.1: max PPO updates to wait for all G same-seed siblings before flushing group")
     ap.add_argument("--macro-mc-every", type=int, default=1, help="v5.2: fire eager Macro-MC step every K PPO updates (2 keeps KL gentle & groups crisp)")
 
+    # v6.1: Local-optimum habit breakers (Forced Counterfactual G=8 Branching + Training-Time Macro-EI)
+    ap.add_argument("--forced-branch-prob", type=float, default=0.0, help="v6.1: prob for 2 of G=8 siblings to force a counterfactual PreBlind/Shop branch (judged strictly by same-seed Macro-MC GRPO)")
+    ap.add_argument("--macro-ei", action="store_true", help="v6.1: enable training-time Counterfactual Macro Expert Iteration via deterministic engine cloning (eval stays 100% pure NN!)")
+    ap.add_argument("--macro-ei-every", type=int, default=12, help="v6.1: collect counterfactual Macro-EI branch overrides every K PPO updates")
+    ap.add_argument("--macro-ei-roots", type=int, default=8, help="v6.1: number of live training macro roots evaluated per Macro-EI collection")
+    ap.add_argument("--macro-ei-branches", type=int, default=4, help="v6.1: number of distinct candidate branches compared per root (branch 0 = greedy habit)")
+    ap.add_argument("--macro-ei-rollouts", type=int, default=6, help="v6.1: paired policy continuation rollouts per (root, branch)")
+    ap.add_argument("--macro-ei-horizon", type=int, default=80, help="v6.1: continuation horizon H (plus Critic V(s_H) tail) per Macro-EI branch")
+    ap.add_argument("--macro-ei-coef", type=float, default=0.035, help="v6.1: trust-region-gated distillation loss weight on verified Macro-EI overrides")
+    ap.add_argument("--macro-ei-z", type=float, default=1.5, help="v6.1: minimum statistical z-score (gain / SE_diff) to accept a Macro-EI override")
+    ap.add_argument("--macro-ei-min-gain", type=float, default=0.035, help="v6.1: minimum scaled return gain over greedy habit to accept a Macro-EI override")
+
     # Eval / checkpointing (strictly disjoint seeds from training!)
     ap.add_argument("--train-seed-base", type=int, default=1)
     ap.add_argument("--dev-seeds", type=int, default=256)
@@ -844,6 +857,8 @@ def main() -> int:
     buf_play_l10 = np.zeros((t_len, n), dtype=np.float32)
     buf_seed = np.zeros((t_len, n), dtype=np.uint64)
     buf_ep_ret_end = np.zeros((t_len, n), dtype=np.float32)
+    buf_forced = np.zeros((t_len, n), dtype=np.bool_)
+    ep_fb_used = np.zeros((n,), dtype=np.bool_)
 
     running_ep_ret = np.zeros((n,), dtype=np.float32)
 
@@ -1029,9 +1044,54 @@ def main() -> int:
         print(
             f"[v5.1 Macro-MC GRPO] enabled G={args.seed_group_size} grpo_w={args.macro_mc_grpo_weight:.2f} "
             f"lr_scale={args.macro_mc_lr_scale:.2f} dual_clip={args.dual_clip:.2f} "
-            f"batch=[{args.macro_mc_min_batch},{args.macro_mc_max_batch}]x{args.macro_mc_max_steps} wait={args.macro_mc_max_wait}",
+            f"batch=[{args.macro_mc_min_batch},{args.macro_mc_max_batch}]x{args.macro_mc_max_steps} "
+            f"wait={args.macro_mc_max_wait} forced_branch={args.forced_branch_prob:.2f}",
             flush=True,
         )
+
+    # v6.1: Training-Time Counterfactual Macro Expert Iteration (100% pure NN at eval!)
+    macro_ei: Optional[BalatroMacroEI] = None
+    last_ei_stat: Optional[dict] = None
+    if args.macro_ei:
+        macro_ei = BalatroMacroEI(
+            env,
+            deck=args.deck,
+            stake=args.stake,
+            num_threads=args.threads,
+            reward_kwargs={
+                "win_reward": args.win_reward,
+                "loss_reward": args.loss_reward,
+                "unused_hand_bonus": args.unused_hand_bonus,
+                "interest_cashout_scale": args.interest_scale,
+                "shop_loop_penalty": args.shop_loop_penalty,
+                "early_loss_scale": args.early_loss_scale,
+                "reroll_penalty": args.reroll_penalty,
+                "hoard_death_penalty_scale": args.hoard_death_penalty,
+            },
+            reward_scale=float(args.reward_scale),
+            gamma=float(args.gamma),
+            auto_hand_order=bool(args.auto_hand_order),
+            n_roots=int(args.macro_ei_roots),
+            n_branches=int(args.macro_ei_branches),
+            n_rollouts=int(args.macro_ei_rollouts),
+            horizon=int(args.macro_ei_horizon),
+            z_thresh=float(args.macro_ei_z),
+            min_gain=float(args.macro_ei_min_gain),
+        )
+        print(
+            f"[v6.1 Macro-EI] enabled every={args.macro_ei_every} roots={args.macro_ei_roots} "
+            f"branches={args.macro_ei_branches} rollouts={args.macro_ei_rollouts} H={args.macro_ei_horizon} "
+            f"pool={macro_ei.pool_size} coef={args.macro_ei_coef:.3f} z={args.macro_ei_z:.2f} min_gain={args.macro_ei_min_gain:.3f}",
+            flush=True,
+        )
+
+    # v6.1: Forced Counterfactual Branch explorer slots (last 2 siblings per G>=4 same-seed group, non-replay only!)
+    g_fb = max(1, int(args.seed_group_size))
+    is_fb_slot = np.zeros((n,), dtype=np.bool_)
+    if float(args.forced_branch_prob) > 0.0 and macro_mc is not None and g_fb >= 4:
+        for ei in range(n):
+            if (not is_replay_env[ei]) and ((ei % g_fb) >= g_fb - 2):
+                is_fb_slot[ei] = True
 
     # v5.0 Continuous Single-Session state (zero process restarts, zero buffer wipes, in-memory Top-K Soup!)
     ctrl: Optional[ContinuousCtrlState] = None
@@ -1385,6 +1445,8 @@ def main() -> int:
         if ctrl.best_val_wr >= args.confirm_target_wr and (args.audit_seeds <= 0 or init_aud_wr >= args.confirm_target_wr - 0.065):
             print(f"*** [ZERO-SHOT CLEARED] Stake {args.stake} already >= {args.confirm_target_wr:.2%}! ***", flush=True)
             log_f.close()
+            if macro_ei is not None:
+                macro_ei.close()
             env.close()
             return 0
 
@@ -1503,6 +1565,20 @@ def main() -> int:
                         # RerollBoss when upcoming boss is scary/danger (v41[0] = cf[:, :, 78] > 0.5)
                         br_m = valid_m & (cf_t[:, :, 2] > 0.5) & (cf_t[:, :, 78] > 0.5)
                         boost = dc_m.to(probs.dtype) * eps_dc + br_m.to(probs.dtype) * eps_br
+                        # v6.1: Generalized light exploration floor for newly unlocked 1.0.1o-FULL actions
+                        # (BuyAndUse, Sell-to-Afford, Blind tactical sell, OpenPack UseConsumable, PreBlind prep)
+                        if cf_t.shape[-1] >= 92:
+                            v61_m = valid_m & (
+                                (cf_t[:, :, 84] > 0.5)
+                                | (cf_t[:, :, 85] > 0.5)
+                                | (cf_t[:, :, 87] > 0.5)
+                                | (cf_t[:, :, 89] > 0.5)
+                                | (cf_t[:, :, 90] > 0.8)
+                                | (cf_t[:, :, 91] > 0.5)
+                            )
+                            v61_cnt = v61_m.sum(dim=-1, keepdim=True).clamp_min(1).to(probs.dtype)
+                            eps_v61_tot = min(0.06, eps_dc * 1.5)
+                            boost = boost + (v61_m.to(probs.dtype) / v61_cnt) * eps_v61_tot
                         bsum = boost.sum(dim=-1, keepdim=True).clamp(max=0.45)
                         has_b = bsum > 0.0
                         beh_probs = torch.where(has_b, probs * (1.0 - bsum) + boost, probs)
@@ -1513,9 +1589,64 @@ def main() -> int:
                     # v4.3: single combined GPU->CPU sync per rollout step instead of 3 separate syncs!
                     packed = torch.stack((act.float(), lp.float(), val.float()), dim=0).cpu().numpy()
                     act_np = packed[0].astype(np.int32)
+                    lp_np = packed[1].astype(np.float32)
+                    forced_row = np.zeros((n,), dtype=np.bool_)
+
+                    # v6.1: Forced Counterfactual Branching on explorer siblings (2 of G=8 per seed, max 1/ep!)
+                    # Zero off-policy bias: masked out of GAE pg_loss, judged strictly by same-seed Macro-MC GRPO!
+                    if (
+                        float(args.forced_branch_prob) > 0.0
+                        and macro_mc is not None
+                        and (not in_critic_warmup)
+                        and is_fb_slot.any()
+                    ):
+                        ph_now = buf_sf[t, :, :4].argmax(axis=-1)
+                        cc_now = buf_cm[t].sum(axis=-1)
+                        elig_fb = np.flatnonzero(is_fb_slot & (~ep_fb_used) & (ph_now != 1) & (cc_now >= 2))
+                        if elig_fb.size > 0:
+                            lp_sub = log_probs[elig_fb].float().cpu().numpy()
+                            cf_cur = buf_cf[t]
+                            cm_cur = buf_cm[t]
+                            p_base = float(args.forced_branch_prob)
+                            for k_fb, ei_np in enumerate(elig_fb):
+                                ei = int(ei_np)
+                                ph_e = int(ph_now[ei])
+                                trig_p = p_base if ph_e == 0 else (p_base * 0.35)
+                                if rng.random() >= trig_p:
+                                    continue
+                                val_c = np.flatnonzero(cm_cur[ei] > 0)
+                                if val_c.size < 2:
+                                    continue
+                                ord_c = val_c[np.argsort(-lp_sub[k_fb, val_c])]
+                                a_g = int(ord_c[0])
+                                a_cf = int(ord_c[1])
+                                if ph_e == 0:
+                                    # PreBlind: contrast SkipBlind <-> SelectBlind directly!
+                                    if cf_cur[ei, a_g, 1] > 0.5:
+                                        sel_h = [int(c) for c in ord_c if cf_cur[ei, c, 0] > 0.5]
+                                        if sel_h:
+                                            a_cf = sel_h[0]
+                                    elif cf_cur[ei, a_g, 0] > 0.5:
+                                        sk_h = [int(c) for c in ord_c if cf_cur[ei, c, 1] > 0.5 or cf_cur[ei, c, 2] > 0.5]
+                                        if sk_h:
+                                            a_cf = sk_h[0]
+                                elif cf_cur.shape[-1] >= 92 and rng.random() < 0.50:
+                                    # Shop/Pack: 50% prefer counterfactual newly unlocked v6.1 action if available
+                                    v61_c = [
+                                        int(c) for c in ord_c[1:]
+                                        if (cf_cur[ei, c, 84] > 0.5 or cf_cur[ei, c, 85] > 0.5 or cf_cur[ei, c, 87] > 0.5 or cf_cur[ei, c, 90] > 0.8)
+                                    ]
+                                    if v61_c:
+                                        a_cf = v61_c[0]
+                                act_np[ei] = a_cf
+                                lp_np[ei] = float(lp_sub[k_fb, a_cf])
+                                forced_row[ei] = True
+                                ep_fb_used[ei] = True
+
                     buf_act[t] = act_np
-                    buf_logp[t] = packed[1]
+                    buf_logp[t] = lp_np
                     buf_val[t] = packed[2]
+                    buf_forced[t] = forced_row
 
                     if ep_frames is not None:
                         pass  # populated in vectorized slices on episode-end / rollout-end below!
@@ -1528,6 +1659,7 @@ def main() -> int:
                             buf_hf[t], buf_hm[t], act_np, buf_logp[t], buf_val[t],
                             sc_rew, env.dones, env.infos, env.done_seeds,
                             is_replay_env, is_hard_env,
+                            is_forced=forced_row,
                         )
                     buf_rew[t] = sc_rew
                     d_f = env.dones.astype(np.float32)
@@ -1542,6 +1674,7 @@ def main() -> int:
 
                     if env.dones.any():
                         d_idxs = np.nonzero(env.dones)[0]
+                        ep_fb_used[d_idxs] = False
                         for ei in d_idxs:
                             inf = env.infos[ei]
                             won_f = 1.0 if float(inf[4]) > 0.5 else 0.0
@@ -1792,6 +1925,7 @@ def main() -> int:
             f_hm = torch.from_numpy(buf_hm).view(batch_steps, env.max_hand_tokens).to(device)
             f_act = torch.from_numpy(buf_act).view(batch_steps).to(device)
             f_old_lp = torch.from_numpy(buf_logp).view(batch_steps).to(device)
+            f_forced = torch.from_numpy(buf_forced).view(batch_steps).to(device)
             f_old_val = b_val.view(batch_steps)
             f_adv = b_adv.view(batch_steps)
             f_ret = b_ret.view(batch_steps)
@@ -1845,14 +1979,15 @@ def main() -> int:
             model.train()
             mb = args.minibatch_size
             aux_every = max(1, int(args.aux_buf_every))
-            # v4.3: 0-sync GPU scalar accumulators eliminate ~864 CUDA pipeline stalls per PPO update!
-            acc = torch.zeros(13, dtype=torch.float32, device=device)
-            # indices: 0=pg, 1=vf, 2=wb, 3=aux, 4=sil, 5=ent, 6=kl, 7=clip, 8=bckl, 9=agn, 10=agn_n, 11=cgn, 12=cgn_n
+            # v4.3/v6.1: 0-sync GPU scalar accumulators eliminate CUDA pipeline stalls per PPO update!
+            acc = torch.zeros(14, dtype=torch.float32, device=device)
+            # indices: 0=pg, 1=vf, 2=wb, 3=aux, 4=sil, 5=ent, 6=kl, 7=clip, 8=bckl, 9=agn, 10=agn_n, 11=cgn, 12=cgn_n, 13=ei
             pe_sum_t = torch.zeros(4, dtype=torch.float32, device=device)
             pe_cnt_t = torch.zeros(4, dtype=torch.float32, device=device)
             n_mb = 0
             wb_n = 0
             sil_n = 0
+            ei_n = 0
 
             for _ in range(args.ppo_epochs):
                 perm = torch.randperm(batch_steps, device=device)
@@ -1874,9 +2009,11 @@ def main() -> int:
 
                     log_ratio = new_lp - f_old_lp[idx]
                     ratio = log_ratio.exp()
+                    nf_m = (~f_forced[idx]).to(ratio.dtype)
+                    nf_den = nf_m.sum().clamp_min(1.0)
                     with torch.no_grad():
-                        approx_kl = ((ratio - 1.0) - log_ratio).mean()
-                        c_frac = ((ratio - 1.0).abs() > clip_now).float().mean()
+                        approx_kl = (((ratio - 1.0) - log_ratio) * nf_m).sum() / nf_den
+                        c_frac = (((ratio - 1.0).abs() > clip_now).to(ratio.dtype) * nf_m).sum() / nf_den
 
                     mb_adv = f_adv[idx]
                     s1 = mb_adv * ratio
@@ -1884,7 +2021,7 @@ def main() -> int:
                     surr = torch.min(s1, s2)
                     if args.dual_clip > 1.0:
                         surr = torch.where(mb_adv < 0.0, torch.maximum(surr, float(args.dual_clip) * mb_adv), surr)
-                    policy_loss = -surr.mean()
+                    policy_loss = -(surr * nf_m).sum() / nf_den
 
                     # Value loss: Huber (P0-1) or MSE, with adaptive/disabled clipping
                     ret_mb = f_ret[idx]
@@ -1986,6 +2123,16 @@ def main() -> int:
                         acc[4] = acc[4] + sl.detach()
                         sil_n += 1
 
+                    # v6.1: Training-Time Counterfactual Macro-EI override distillation (decimated via --aux-buf-every)
+                    if do_aux_buf and macro_ei is not None and float(args.macro_ei_coef) > 0.0 and not in_critic_warmup:
+                        ei_l = macro_ei.compute_loss(
+                            fn_logits, device, amp_ctx=amp_ctx, rng=rng, mb_size=min(128, int(args.sil_mb))
+                        )
+                        if ei_l is not None:
+                            actor_loss = actor_loss + float(args.macro_ei_coef) * ei_l
+                            acc[13] = acc[13] + ei_l.detach()
+                            ei_n += 1
+
                     actor_opt.zero_grad(set_to_none=True)
                     critic_opt.zero_grad(set_to_none=True)
                     total_loss = critic_loss if in_critic_warmup else (actor_loss + (critic_loss if model.decouple_value else args.vf_coef * critic_loss))
@@ -2059,9 +2206,20 @@ def main() -> int:
 
             # v4.3: Single consolidated GPU->CPU scalar read after all PPO epochs!
             acc_v = acc.cpu().tolist()
-            pg_l, vf_l, wb_l, aux_l, sil_l, ent_l, kl_l, clip_f, bc_kl_l, agn_l, agn_n, cgn_l, cgn_n = acc_v
+            pg_l, vf_l, wb_l, aux_l, sil_l, ent_l, kl_l, clip_f, bc_kl_l, agn_l, agn_n, cgn_l, cgn_n, ei_l_sum = acc_v
             pe_sum = pe_sum_t.cpu().tolist()
             pe_cnt = pe_cnt_t.cpu().tolist()
+
+            # v6.1: Periodically collect verified counterfactual Macro-EI overrides on live training roots!
+            if macro_ei is not None and (not in_critic_warmup) and (upd % max(1, int(args.macro_ei_every)) == 0):
+                last_ei_stat = macro_ei.collect_overrides(
+                    env,
+                    model,
+                    device,
+                    is_replay_env=is_replay_env,
+                    amp_ctx=amp_ctx,
+                    rng=rng,
+                )
 
             # v5.1/v5.2: Full-Episode Same-Seed Group-Relative Macro-MC GRPO step (strict 1-use on-policy!)
             mc_stat = None
@@ -2181,6 +2339,14 @@ def main() -> int:
                     "hard_pool": len(hard_seed_list),
                     "hard_wr": round(float(np.mean(hard_wins)), 4) if hard_wins else None,
                     "macro_mc": {k: round(v, 4) for k, v in last_mc_stat.items()} if last_mc_stat is not None else None,
+                    "macro_ei": {
+                        "loss": round(ei_l_sum / max(1, ei_n), 4),
+                        "buf": macro_ei.buf.size,
+                        "tot_ovr": macro_ei.total_overrides,
+                        "pb_ovr": macro_ei.preblind_overrides,
+                        "sh_ovr": macro_ei.shop_overrides,
+                        "last_ms": round(macro_ei.last_run_ms, 1),
+                    } if macro_ei is not None else None,
                     "roll_s": round(roll_s, 2),
                     "opt_s": round(opt_s, 2),
                     "elapsed_m": round(elapsed_m, 2),
@@ -2188,14 +2354,15 @@ def main() -> int:
                 w_tag = "[WU]" if in_critic_warmup else ""
                 sc_tag = f" sc={cur_scale:.2f}" if cur_scale > 0.0 else ""
                 hs_tag = f" hs={len(hard_seed_list)}({float(np.mean(hard_wins)):.2f})" if (hard_hi_grp > hard_lo_grp and hard_wins) else (f" hs={len(hard_seed_list)}" if hard_hi_grp > hard_lo_grp else "")
-                mc_tag = (
-                    f" mmc={int(last_mc_stat['groups'])}g/{int(last_mc_stat['mixed'])}m(kl={last_mc_stat['kl']:.4f})"
-                    if last_mc_stat is not None
-                    else ""
-                )
+                if last_mc_stat is not None:
+                    cf_part = f"/cf{int(last_mc_stat.get('cf_beat', 0))}:{int(last_mc_stat.get('cf_eps', 0))}" if last_mc_stat.get("cf_eps", 0) > 0 else ""
+                    mc_tag = f" mmc={int(last_mc_stat['groups'])}g/{int(last_mc_stat['mixed'])}m{cf_part}(kl={last_mc_stat['kl']:.4f})"
+                else:
+                    mc_tag = ""
+                ei_tag = f" ei={macro_ei.buf.size}({macro_ei.preblind_overrides}pb/{macro_ei.shop_overrides}sh)" if macro_ei is not None else ""
                 print(
                     f"[PPO{w_tag} {upd:4d}/{num_updates}] step={global_step:>10,} | "
-                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag}{hs_tag}{mc_tag} | "
+                    f"wr={tr_wr:.3f} ante={tr_ante:.2f} len={tr_len:.0f}{sc_tag}{hs_tag}{mc_tag}{ei_tag} | "
                     f"pg={rec['pg_loss']:+.4f} vf={rec['vf_loss']:.4f} wb={rec['win_bce']:.3f} "
                     f"ev={rec['explained_var']:.3f} agn={agn_avg:.2f} cgn={cgn_avg:.2f} "
                     f"aux={rec['aux_loss']:.3f} sil={rec['sil_loss']:.3f}({rec['sil_piv_eps']}) "
@@ -2350,6 +2517,8 @@ def main() -> int:
                 )
             except Exception as ex:
                 print(f"[hard-seed] warn saving {args.hard_seed_pool_out}: {ex}", flush=True)
+        if macro_ei is not None:
+            macro_ei.close()
         env.close()
 
     best_path = args.out_dir / "best.pt"

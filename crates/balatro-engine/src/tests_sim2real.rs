@@ -1307,3 +1307,147 @@ fn preview_play_1000_random_state_fuzz_exact_parity() {
         );
     }
 }
+
+#[test]
+fn v61_legal_actions_buy_and_use_preblind_sell_cons_and_obelisk() {
+    let bundle = load_bundle();
+    let cfg = RunConfig {
+        deck_key: "red".to_string(),
+        stake: 1,
+        all_unlocked: true,
+        ..RunConfig::default()
+    };
+    let mut eng = Engine::new(2026061, bundle, cfg);
+
+    // 1. PreBlind: SellJoker, ReorderJoker, UseConsumable, SellConsumable (0..8)
+    let j0 = joker_by_id(&mut eng, "j_joker");
+    let j1 = joker_by_id(&mut eng, "j_blueprint");
+    eng.push_owned_joker(j0);
+    eng.push_owned_joker(j1);
+    let c_pluto = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_pluto").unwrap(),
+        901,
+        0,
+        0,
+        false,
+        None,
+    );
+    let c_hermit = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_hermit").unwrap(),
+        902,
+        0,
+        0,
+        false,
+        None,
+    );
+    let c_justice = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_justice").unwrap(),
+        903,
+        0,
+        0,
+        false,
+        None,
+    );
+    eng.state.consumable_slot_limit = 3; // Crystal Ball
+    eng.push_owned_consumable(c_pluto.clone());
+    eng.push_owned_consumable(c_hermit.clone());
+    eng.push_owned_consumable(c_justice.clone());
+    eng.state.money = 10;
+
+    let mask_pb = eng.gen_action_space();
+    assert_eq!(mask_pb.len(), ACTION_DIM);
+    assert_eq!(mask_pb[71], 1, "PreBlind must allow using Planet (slot 0)");
+    assert_eq!(mask_pb[72], 1, "PreBlind must allow using Hermit (slot 1)");
+    assert_eq!(mask_pb[73], 0, "PreBlind must NOT allow hand-targeting Justice");
+    assert_eq!(mask_pb[96], 1, "PreBlind must allow selling consumable slot 2 (raw 96)");
+    assert_eq!(mask_pb[80], 1, "PreBlind must allow selling Joker slot 0");
+    assert_eq!(mask_pb[38], 1, "PreBlind must allow reordering Joker slot 1 left");
+
+    // Reorder in PreBlind, use Pluto in PreBlind, sell slot 1 (Justice after Pluto shifted) in PreBlind
+    eng.step(38).unwrap();
+    assert_eq!(eng.state.jokers[0].joker_id, "j_blueprint");
+    let hc_lvl0 = eng.hand_level_by_idx(0);
+    eng.step(71).unwrap();
+    assert_eq!(eng.hand_level_by_idx(0), hc_lvl0 + 1);
+    // Sell slot 1 (Justice) via raw 27
+    let m_pre = eng.money();
+    eng.step(27).unwrap();
+    assert!(eng.money() >= m_pre);
+
+    // 2. Blind: SellConsumable (raw 26..=27 and 96..=101)
+    eng.push_owned_consumable(c_justice.clone());
+    eng.push_owned_consumable(c_pluto.clone()); // 3 consumables now!
+    eng.step(10).unwrap(); // enter Small Blind
+    assert_eq!(eng.state.phase, Phase::Blind);
+    let mask_bl = eng.gen_action_space();
+    assert_eq!(mask_bl[26], 1, "Blind must allow selling consumable slot 0");
+    assert_eq!(mask_bl[96], 1, "Blind must allow selling consumable slot 2 (raw 96)");
+    let c_len_b = eng.state.consumables.len();
+    eng.step(96).unwrap();
+    assert_eq!(eng.state.consumables.len(), c_len_b - 1);
+
+    // 3. Shop Buy & Use at FULL 2/2 consumable slots!
+    eng.state.phase = Phase::Shop;
+    eng.state.consumable_slot_limit = 2;
+    eng.state.consumables.truncate(2);
+    assert_eq!(eng.state.consumables.len(), 2);
+    eng.state.money = 30;
+    eng.state.shop_cards.clear();
+    let shop_mercury = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_mercury").unwrap(),
+        910,
+        0,
+        0,
+        false,
+        None,
+    );
+    let shop_emperor = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_emperor").unwrap(),
+        911,
+        0,
+        0,
+        false,
+        None,
+    );
+    let shop_justice = make_consumable_instance(
+        eng.pools.consumable_by_id.get("c_justice").unwrap(),
+        912,
+        0,
+        0,
+        false,
+        None,
+    );
+    eng.state.shop_cards.push(ShopCard {
+        slot: 0,
+        item: ShopItemKind::Consumable(shop_mercury),
+    });
+    eng.state.shop_cards.push(ShopCard {
+        slot: 1,
+        item: ShopItemKind::Consumable(shop_emperor),
+    });
+    eng.state.shop_cards.push(ShopCard {
+        slot: 2,
+        item: ShopItemKind::Consumable(shop_justice),
+    });
+    let mask_sh = eng.gen_action_space();
+    assert_eq!(mask_sh[14], 0, "Regular buy into full 2/2 slots must be blocked");
+    assert_eq!(mask_sh[86], 1, "Buy & Use Planet at full 2/2 slots MUST be legal!");
+    assert_eq!(mask_sh[87], 0, "Buy & Use Emperor at full 2/2 slots MUST stay blocked (vanilla!)");
+    assert_eq!(mask_sh[88], 0, "Buy & Use hand-targeting Justice in Shop MUST be blocked");
+
+    let pair_lvl0 = eng.hand_level_by_idx(1);
+    let m0 = eng.money();
+    eng.step(86).unwrap();
+    assert_eq!(eng.hand_level_by_idx(1), pair_lvl0 + 1, "Buy & Use Mercury must level Pair!");
+    assert!(eng.money() < m0, "Buy & Use must deduct shop cost!");
+    assert_eq!(eng.state.consumables.len(), 2, "Held consumables untouched!");
+
+    // 4. Obelisk live most-played vs frozen Ox `most_played_poker_hand`
+    eng.state.most_played_poker_hand = "High Card".to_string();
+    eng.state.hand_stats.get_mut("Pair").unwrap().played = 5;
+    eng.state.hand_stats.get_mut("High Card").unwrap().played = 2;
+    assert_eq!(eng.most_played_hand_idx(), 0, "Ox field stays frozen until Boss defeat");
+    assert_eq!(eng.live_most_played_hand_idx(), 1, "Live most played must be Pair!");
+    assert!(eng.would_reset_obelisk(1), "Playing Pair (5->6) must reset Obelisk!");
+    assert!(!eng.would_reset_obelisk(0), "Playing High Card (2->3 <= 5) must NOT reset Obelisk!");
+}

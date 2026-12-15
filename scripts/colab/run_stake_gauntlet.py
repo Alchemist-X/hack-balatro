@@ -571,6 +571,10 @@ def main() -> None:
     ap.add_argument("--macro-mc-max-steps", type=int, default=1, help="v5.2: max eager Macro-MC steps per fired update")
     ap.add_argument("--macro-mc-every", type=int, default=2, help="v5.2: fire Macro-MC every K PPO updates")
     ap.add_argument("--dual-clip", type=float, default=2.0, help="v5.1: Dual-Clip PPO lower bound on negative advantages")
+    ap.add_argument("--forced-branch-prob", type=float, default=0.35, help="v6.1: forced counterfactual G=8 branch probability on explorer siblings")
+    ap.add_argument("--macro-ei", action="store_true", help="v6.1: enable training-time Counterfactual Macro-EI branch distillation")
+    ap.add_argument("--macro-ei-every", type=int, default=12, help="v6.1: collect Macro-EI overrides every K PPO updates")
+    ap.add_argument("--macro-ei-coef", type=float, default=0.035, help="v6.1: Macro-EI auxiliary distillation loss weight")
     args = ap.parse_args()
 
     out_dir = args.out_dir.resolve()
@@ -810,15 +814,24 @@ def main() -> None:
                         "--macro-mc-max-steps", str(args.macro_mc_max_steps),
                         "--macro-mc-every", str(args.macro_mc_every),
                     ])
+                if float(args.forced_branch_prob) > 0.0:
+                    cmd_c.extend(["--forced-branch-prob", f"{args.forced_branch_prob:.3f}"])
+                if args.macro_ei:
+                    cmd_c.extend([
+                        "--macro-ei",
+                        "--macro-ei-every", str(args.macro_ei_every),
+                        "--macro-ei-coef", f"{args.macro_ei_coef:.4f}",
+                    ])
                 if hard_pool_path.exists():
                     cmd_c.extend(["--hard-seed-pool-in", str(hard_pool_path)])
                 if args.compile and device.type == "cuda":
                     cmd_c.append("--compile")
                 print(
-                    f"--- [v5.1 CONTINUOUS Stake {stake} {sname}] T={r_len} mb={args.minibatch_size} "
+                    f"--- [v6.1 CONTINUOUS Stake {stake} {sname}] T={r_len} mb={args.minibatch_size} "
                     f"confirm_every={args.confirm_steps:,} kl_tgt={args.kl_target} hs={args.hard_seed_frac} "
-                    f"macro_mc={args.macro_mc}(gw={args.macro_mc_grpo_weight:.2f}) dual_clip={args.dual_clip:.1f} "
-                    f"cap={r_mins:.1f}m seeds={seed_base:,}+ ---",
+                    f"macro_mc={args.macro_mc}(gw={args.macro_mc_grpo_weight:.2f},fb={args.forced_branch_prob:.2f}) "
+                    f"macro_ei={args.macro_ei}(ev={args.macro_ei_every},c={args.macro_ei_coef:.3f}) "
+                    f"dual_clip={args.dual_clip:.1f} cap={r_mins:.1f}m seeds={seed_base:,}+ ---",
                     flush=True,
                 )
                 rc = subprocess.call(cmd_c, cwd=str(REPO_ROOT))
