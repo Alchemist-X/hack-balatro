@@ -1585,12 +1585,14 @@ def main() -> int:
                     beh_pa = beh_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)
                     pi_pa = probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)
                     lp = torch.log(beh_pa)
+                    pi_lp = torch.log(pi_pa)
                     beh_mod = (beh_pa - pi_pa).abs() > 1e-4
 
                     # v4.3: single combined GPU->CPU sync per rollout step instead of separate syncs!
-                    packed = torch.stack((act.float(), lp.float(), val.float(), beh_mod.float()), dim=0).cpu().numpy()
+                    packed = torch.stack((act.float(), lp.float(), val.float(), beh_mod.float(), pi_lp.float()), dim=0).cpu().numpy()
                     act_np = packed[0].astype(np.int32)
                     lp_np = packed[1].astype(np.float32)
+                    pi_lp_np = packed[4].astype(np.float32)
                     buf_beh_mod[t] = packed[3] > 0.5
                     forced_row = np.zeros((n,), dtype=np.bool_)
 
@@ -1642,6 +1644,7 @@ def main() -> int:
                                         a_cf = v61_c[0]
                                 act_np[ei] = a_cf
                                 lp_np[ei] = float(lp_sub[k_fb, a_cf])
+                                pi_lp_np[ei] = float(lp_sub[k_fb, a_cf])
                                 forced_row[ei] = True
                                 ep_fb_used[ei] = True
 
@@ -1658,7 +1661,7 @@ def main() -> int:
                     if macro_mc is not None:
                         macro_mc.record_step_batch(
                             buf_sf[t], buf_si[t], buf_cf[t], buf_ci[t], buf_cm[t],
-                            buf_hf[t], buf_hm[t], act_np, buf_logp[t], buf_val[t],
+                            buf_hf[t], buf_hm[t], act_np, pi_lp_np, buf_val[t],
                             sc_rew, env.dones, env.infos, env.done_seeds,
                             is_replay_env, is_hard_env,
                             is_forced=forced_row,

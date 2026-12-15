@@ -79,6 +79,7 @@ class _ReadyMacro:
     adv_mc: float
     won: float
     cal_ok: bool        # True for uniform fresh seeds; False for Hard-Seed Bank (val_weight=0)
+    is_forced: bool = False  # True on forced counterfactual branch root step
 
 
 class BalatroMacroMCTracker:
@@ -255,6 +256,7 @@ class BalatroMacroMCTracker:
                 adv_mc=adv_mc,
                 won=won,
                 cal_ok=cal_ok,
+                is_forced=rec.is_forced,
             )
         )
 
@@ -460,6 +462,7 @@ class BalatroMacroMCTracker:
                 adv_raw = torch.tensor([r.adv_mc for r in batch], dtype=torch.float32, device=device)
                 won = torch.tensor([r.won for r in batch], dtype=torch.float32, device=device)
                 cal_m = torch.tensor([1.0 if r.cal_ok else 0.0 for r in batch], dtype=torch.float32, device=device)
+                onpol_m = torch.tensor([0.0 if r.is_forced else 1.0 for r in batch], dtype=torch.float32, device=device)
 
                 # v5.2: Exact zero-mean batch standardization (+ importance weight when stratified at <25% WR)
                 # guarantees E[adv] == 0.0 so Macro-MC NEVER injects net positive logit drift!
@@ -483,14 +486,16 @@ class BalatroMacroMCTracker:
                 logr = (new_lp - old_logp).clamp(-20.0, 20.0)
                 ratio = logr.exp()
                 with torch.no_grad():
-                    kl_pre = float(((ratio - 1.0) - logr).mean().item())
+                    kl_vec = ((ratio - 1.0) - logr).clamp(min=0.0, max=5.0)
+                    kl_den = onpol_m.sum().clamp_min(1.0)
+                    kl_pre = float(((kl_vec * onpol_m).sum() / kl_den).item())
                 s1 = ratio * adv
                 s2 = ratio.clamp(1.0 - mc_clip, 1.0 + mc_clip) * adv
                 surr = torch.minimum(s1, s2)
                 if dual_clip > 1.0:
                     surr = torch.where(adv < 0.0, torch.maximum(surr, float(dual_clip) * adv), surr)
-                # Stale-batch KL guard: if delayed group trajectories drifted too far (>0.035 KL), skip actor step
-                do_actor = kl_pre <= 0.035
+                # Stale-batch KL guard on pure on-policy macro transitions (allow <= 0.06 for multi-update G=8 groups)
+                do_actor = kl_pre <= 0.06
                 pg_loss = -((w_pg * surr).sum() / w_pg_sum) if do_actor else torch.zeros((), dtype=torch.float32, device=device)
                 # Zero entropy bonus inside Macro-MC so high-branching Shop menus NEVER get entropy-inflated!
                 actor_loss = pg_loss
