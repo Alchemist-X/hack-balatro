@@ -858,6 +858,7 @@ def main() -> int:
     buf_seed = np.zeros((t_len, n), dtype=np.uint64)
     buf_ep_ret_end = np.zeros((t_len, n), dtype=np.float32)
     buf_forced = np.zeros((t_len, n), dtype=np.bool_)
+    buf_beh_mod = np.zeros((t_len, n), dtype=np.bool_)
     ep_fb_used = np.zeros((n,), dtype=np.bool_)
 
     running_ep_ret = np.zeros((n,), dtype=np.float32)
@@ -1565,31 +1566,32 @@ def main() -> int:
                         # RerollBoss when upcoming boss is scary/danger (v41[0] = cf[:, :, 78] > 0.5)
                         br_m = valid_m & (cf_t[:, :, 2] > 0.5) & (cf_t[:, :, 78] > 0.5)
                         boost = dc_m.to(probs.dtype) * eps_dc + br_m.to(probs.dtype) * eps_br
-                        # v6.1: Generalized light exploration floor for newly unlocked 1.0.1o-FULL actions
-                        # (BuyAndUse, Sell-to-Afford, Blind tactical sell, OpenPack UseConsumable, PreBlind prep)
+                        # v6.1: Light exploration floor ONLY on safe non-destructive newly-unlocked actions
+                        # (Shop BuyAndUse, OpenPack UseConsumable, PreBlind UseConsumable/AutoReorder — NEVER random SellJoker!)
                         if cf_t.shape[-1] >= 92:
                             v61_m = valid_m & (
                                 (cf_t[:, :, 84] > 0.5)
-                                | (cf_t[:, :, 85] > 0.5)
-                                | (cf_t[:, :, 87] > 0.5)
-                                | (cf_t[:, :, 89] > 0.5)
                                 | (cf_t[:, :, 90] > 0.8)
-                                | (cf_t[:, :, 91] > 0.5)
+                                | ((cf_t[:, :, 91] > 0.5) & ((cf_t[:, :, 5] > 0.5) | (cf_t[:, :, 15] > 0.5)))
                             )
                             v61_cnt = v61_m.sum(dim=-1, keepdim=True).clamp_min(1).to(probs.dtype)
-                            eps_v61_tot = min(0.06, eps_dc * 1.5)
+                            eps_v61_tot = min(0.015, eps_dc * 0.5)
                             boost = boost + (v61_m.to(probs.dtype) / v61_cnt) * eps_v61_tot
                         bsum = boost.sum(dim=-1, keepdim=True).clamp(max=0.45)
                         has_b = bsum > 0.0
                         beh_probs = torch.where(has_b, probs * (1.0 - bsum) + boost, probs)
                         beh_probs = beh_probs / beh_probs.sum(dim=-1, keepdim=True).clamp_min(1e-12)
                     act = torch.multinomial(beh_probs, 1).squeeze(-1)
-                    lp = torch.log(beh_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12))
+                    beh_pa = beh_probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)
+                    pi_pa = probs.gather(-1, act.unsqueeze(-1)).squeeze(-1).clamp_min(1e-12)
+                    lp = torch.log(beh_pa)
+                    beh_mod = (beh_pa - pi_pa).abs() > 1e-4
 
-                    # v4.3: single combined GPU->CPU sync per rollout step instead of 3 separate syncs!
-                    packed = torch.stack((act.float(), lp.float(), val.float()), dim=0).cpu().numpy()
+                    # v4.3: single combined GPU->CPU sync per rollout step instead of separate syncs!
+                    packed = torch.stack((act.float(), lp.float(), val.float(), beh_mod.float()), dim=0).cpu().numpy()
                     act_np = packed[0].astype(np.int32)
                     lp_np = packed[1].astype(np.float32)
+                    buf_beh_mod[t] = packed[3] > 0.5
                     forced_row = np.zeros((n,), dtype=np.bool_)
 
                     # v6.1: Forced Counterfactual Branching on explorer siblings (2 of G=8 per seed, max 1/ep!)
@@ -1631,10 +1633,10 @@ def main() -> int:
                                         if sk_h:
                                             a_cf = sk_h[0]
                                 elif cf_cur.shape[-1] >= 92 and rng.random() < 0.50:
-                                    # Shop/Pack: 50% prefer counterfactual newly unlocked v6.1 action if available
+                                    # Shop/Pack: 50% prefer counterfactual newly unlocked safe v6.1 action if available
                                     v61_c = [
                                         int(c) for c in ord_c[1:]
-                                        if (cf_cur[ei, c, 84] > 0.5 or cf_cur[ei, c, 85] > 0.5 or cf_cur[ei, c, 87] > 0.5 or cf_cur[ei, c, 90] > 0.8)
+                                        if (cf_cur[ei, c, 84] > 0.5 or cf_cur[ei, c, 85] > 0.5 or cf_cur[ei, c, 90] > 0.8)
                                     ]
                                     if v61_c:
                                         a_cf = v61_c[0]
@@ -1926,6 +1928,7 @@ def main() -> int:
             f_act = torch.from_numpy(buf_act).view(batch_steps).to(device)
             f_old_lp = torch.from_numpy(buf_logp).view(batch_steps).to(device)
             f_forced = torch.from_numpy(buf_forced).view(batch_steps).to(device)
+            f_beh_mod = torch.from_numpy(buf_beh_mod).view(batch_steps).to(device)
             f_old_val = b_val.view(batch_steps)
             f_adv = b_adv.view(batch_steps)
             f_ret = b_ret.view(batch_steps)
@@ -2011,9 +2014,11 @@ def main() -> int:
                     ratio = log_ratio.exp()
                     nf_m = (~f_forced[idx]).to(ratio.dtype)
                     nf_den = nf_m.sum().clamp_min(1.0)
+                    onpol_m = ((~f_forced[idx]) & (~f_beh_mod[idx])).to(ratio.dtype)
+                    onpol_den = onpol_m.sum().clamp_min(1.0)
                     with torch.no_grad():
-                        approx_kl = (((ratio - 1.0) - log_ratio) * nf_m).sum() / nf_den
-                        c_frac = (((ratio - 1.0).abs() > clip_now).to(ratio.dtype) * nf_m).sum() / nf_den
+                        approx_kl = (((ratio - 1.0) - log_ratio) * onpol_m).sum() / onpol_den
+                        c_frac = (((ratio - 1.0).abs() > clip_now).to(ratio.dtype) * onpol_m).sum() / onpol_den
 
                     mb_adv = f_adv[idx]
                     s1 = mb_adv * ratio
