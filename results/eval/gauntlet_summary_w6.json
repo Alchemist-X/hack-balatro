@@ -1,0 +1,962 @@
+{
+  "deck": "red",
+  "target_wr": 0.6,
+  "dev_stop_wr": 0.61,
+  "dev_seeds": 512,
+  "seed_epoch": 12,
+  "rollback_tol": 0.045,
+  "win_reward_s3": 40.0,
+  "val_seeds": 1024,
+  "test_seeds": 1024,
+  "total_minutes_budget": 1432.0,
+  "started_utc": "2026-12-11T02:28:34Z",
+  "current_stake": 3,
+  "highest_cleared_stake": 0,
+  "stakes": {
+    "3": {
+      "stake": 3,
+      "name": "Green",
+      "cleared": false,
+      "init_ckpt": "/content/hack-balatro/results/rl_runs/stake_gauntlet/init_expanded.pt",
+      "rounds": [
+        {
+          "round": 1,
+          "mode": "adapt",
+          "v3": true,
+          "scale_start": 0.0,
+          "scale_end": 2.0,
+          "resume_src": "train_cur",
+          "continued_from": "latest",
+          "picked": "latest",
+          "gamma": 0.999,
+          "win_reward": 40.0,
+          "minutes": 180.36,
+          "seed_base": 2462000000,
+          "val": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 530,
+            "win_rate": 0.5176,
+            "ci95": [
+              0.487,
+              0.5481
+            ],
+            "mean_ante": 6.849,
+            "mean_round": 19.77,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 27,
+              "A2": 33,
+              "A3": 26,
+              "A4": 36,
+              "A5": 88,
+              "A6": 89,
+              "A7": 76,
+              "A8": 119
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9736,
+              "A3": 0.9414,
+              "A4": 0.916,
+              "A5": 0.8809,
+              "A6": 0.7949,
+              "A7": 0.708,
+              "A8": 0.6338,
+              "WIN": 0.5176
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                50
+              ],
+              [
+                "The Needle",
+                46
+              ],
+              [
+                "The Wall",
+                38
+              ],
+              [
+                "Amber Acorn",
+                27
+              ],
+              [
+                "The Mouth",
+                25
+              ],
+              [
+                "The Eye",
+                24
+              ],
+              [
+                "Crimson Heart",
+                24
+              ],
+              [
+                "The Wheel",
+                19
+              ]
+            ],
+            "sample_winning_seeds": [
+              820139,
+              820212,
+              820050,
+              820028,
+              820047,
+              820044,
+              820138,
+              820167,
+              820197,
+              820239,
+              820131,
+              820230
+            ],
+            "macro_steps": 203128,
+            "seconds": 68.49,
+            "steps_per_sec": 2965.6
+          },
+          "val_best": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 529,
+            "win_rate": 0.5166,
+            "ci95": [
+              0.486,
+              0.5471
+            ],
+            "mean_ante": 6.801,
+            "mean_round": 19.504,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 35,
+              "A2": 37,
+              "A3": 16,
+              "A4": 41,
+              "A5": 94,
+              "A6": 80,
+              "A7": 75,
+              "A8": 117
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9658,
+              "A3": 0.9297,
+              "A4": 0.9141,
+              "A5": 0.874,
+              "A6": 0.7822,
+              "A7": 0.7041,
+              "A8": 0.6309,
+              "WIN": 0.5166
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                60
+              ],
+              [
+                "The Needle",
+                43
+              ],
+              [
+                "The Mouth",
+                35
+              ],
+              [
+                "The Wall",
+                32
+              ],
+              [
+                "The Mark",
+                25
+              ],
+              [
+                "Amber Acorn",
+                24
+              ],
+              [
+                "The Eye",
+                23
+              ],
+              [
+                "The Fish",
+                19
+              ]
+            ],
+            "sample_winning_seeds": [
+              820167,
+              820028,
+              820101,
+              820135,
+              820044,
+              820238,
+              820212,
+              820042,
+              820197,
+              820131,
+              820035,
+              820183
+            ],
+            "macro_steps": 203972,
+            "seconds": 67.09,
+            "steps_per_sec": 3040.4
+          },
+          "val_latest": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 530,
+            "win_rate": 0.5176,
+            "ci95": [
+              0.487,
+              0.5481
+            ],
+            "mean_ante": 6.849,
+            "mean_round": 19.77,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 27,
+              "A2": 33,
+              "A3": 26,
+              "A4": 36,
+              "A5": 88,
+              "A6": 89,
+              "A7": 76,
+              "A8": 119
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9736,
+              "A3": 0.9414,
+              "A4": 0.916,
+              "A5": 0.8809,
+              "A6": 0.7949,
+              "A7": 0.708,
+              "A8": 0.6338,
+              "WIN": 0.5176
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                50
+              ],
+              [
+                "The Needle",
+                46
+              ],
+              [
+                "The Wall",
+                38
+              ],
+              [
+                "Amber Acorn",
+                27
+              ],
+              [
+                "The Mouth",
+                25
+              ],
+              [
+                "The Eye",
+                24
+              ],
+              [
+                "Crimson Heart",
+                24
+              ],
+              [
+                "The Wheel",
+                19
+              ]
+            ],
+            "sample_winning_seeds": [
+              820139,
+              820212,
+              820050,
+              820028,
+              820047,
+              820044,
+              820138,
+              820167,
+              820197,
+              820239,
+              820131,
+              820230
+            ],
+            "macro_steps": 203128,
+            "seconds": 68.49,
+            "steps_per_sec": 2965.6
+          },
+          "improved": false
+        },
+        {
+          "round": 2,
+          "mode": "polish",
+          "v3": true,
+          "scale_start": 0.0,
+          "scale_end": 2.0,
+          "resume_src": "best_val",
+          "continued_from": "latest",
+          "picked": "latest",
+          "gamma": 0.999,
+          "win_reward": 40.0,
+          "minutes": 180.28,
+          "seed_base": 2464000000,
+          "val": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 568,
+            "win_rate": 0.5547,
+            "ci95": [
+              0.5241,
+              0.5849
+            ],
+            "mean_ante": 6.887,
+            "mean_round": 20.271,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 40,
+              "A2": 35,
+              "A3": 19,
+              "A4": 28,
+              "A5": 82,
+              "A6": 64,
+              "A7": 69,
+              "A8": 119
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9609,
+              "A3": 0.9268,
+              "A4": 0.9082,
+              "A5": 0.8809,
+              "A6": 0.8008,
+              "A7": 0.7383,
+              "A8": 0.6709,
+              "WIN": 0.5547
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                57
+              ],
+              [
+                "The Needle",
+                38
+              ],
+              [
+                "Amber Acorn",
+                34
+              ],
+              [
+                "The Wall",
+                25
+              ],
+              [
+                "Crimson Heart",
+                20
+              ],
+              [
+                "The Serpent",
+                19
+              ],
+              [
+                "The Mouth",
+                18
+              ],
+              [
+                "The Water",
+                18
+              ]
+            ],
+            "sample_winning_seeds": [
+              820024,
+              820167,
+              820212,
+              820213,
+              820131,
+              820183,
+              820046,
+              820016,
+              820042,
+              820196,
+              820119,
+              820181
+            ],
+            "macro_steps": 212570,
+            "seconds": 70.06,
+            "steps_per_sec": 3034.0
+          },
+          "val_best": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 562,
+            "win_rate": 0.5488,
+            "ci95": [
+              0.5182,
+              0.5791
+            ],
+            "mean_ante": 6.867,
+            "mean_round": 20.224,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 42,
+              "A2": 34,
+              "A3": 14,
+              "A4": 35,
+              "A5": 73,
+              "A6": 80,
+              "A7": 73,
+              "A8": 111
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.959,
+              "A3": 0.9258,
+              "A4": 0.9121,
+              "A5": 0.8779,
+              "A6": 0.8066,
+              "A7": 0.7285,
+              "A8": 0.6572,
+              "WIN": 0.5488
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                52
+              ],
+              [
+                "The Needle",
+                37
+              ],
+              [
+                "Amber Acorn",
+                33
+              ],
+              [
+                "The Wall",
+                28
+              ],
+              [
+                "The Head",
+                24
+              ],
+              [
+                "The Mouth",
+                24
+              ],
+              [
+                "The Eye",
+                23
+              ],
+              [
+                "The Serpent",
+                19
+              ]
+            ],
+            "sample_winning_seeds": [
+              820212,
+              820167,
+              820230,
+              820024,
+              820213,
+              820239,
+              820183,
+              820131,
+              820046,
+              820197,
+              820055,
+              820119
+            ],
+            "macro_steps": 211941,
+            "seconds": 72.08,
+            "steps_per_sec": 2940.6
+          },
+          "val_latest": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 568,
+            "win_rate": 0.5547,
+            "ci95": [
+              0.5241,
+              0.5849
+            ],
+            "mean_ante": 6.887,
+            "mean_round": 20.271,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 40,
+              "A2": 35,
+              "A3": 19,
+              "A4": 28,
+              "A5": 82,
+              "A6": 64,
+              "A7": 69,
+              "A8": 119
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9609,
+              "A3": 0.9268,
+              "A4": 0.9082,
+              "A5": 0.8809,
+              "A6": 0.8008,
+              "A7": 0.7383,
+              "A8": 0.6709,
+              "WIN": 0.5547
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                57
+              ],
+              [
+                "The Needle",
+                38
+              ],
+              [
+                "Amber Acorn",
+                34
+              ],
+              [
+                "The Wall",
+                25
+              ],
+              [
+                "Crimson Heart",
+                20
+              ],
+              [
+                "The Serpent",
+                19
+              ],
+              [
+                "The Mouth",
+                18
+              ],
+              [
+                "The Water",
+                18
+              ]
+            ],
+            "sample_winning_seeds": [
+              820024,
+              820167,
+              820212,
+              820213,
+              820131,
+              820183,
+              820046,
+              820016,
+              820042,
+              820196,
+              820119,
+              820181
+            ],
+            "macro_steps": 212570,
+            "seconds": 70.06,
+            "steps_per_sec": 3034.0
+          },
+          "improved": true
+        },
+        {
+          "round": 3,
+          "mode": "polish",
+          "v3": true,
+          "scale_start": 0.0,
+          "scale_end": 2.0,
+          "resume_src": "best_val",
+          "continued_from": "rollback_best",
+          "picked": "best",
+          "gamma": 0.999,
+          "win_reward": 40.0,
+          "minutes": 180.08,
+          "seed_base": 2466000000,
+          "val": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 554,
+            "win_rate": 0.541,
+            "ci95": [
+              0.5104,
+              0.5713
+            ],
+            "mean_ante": 6.885,
+            "mean_round": 20.193,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 26,
+              "A2": 35,
+              "A3": 24,
+              "A4": 42,
+              "A5": 88,
+              "A6": 66,
+              "A7": 66,
+              "A8": 123
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9746,
+              "A3": 0.9404,
+              "A4": 0.917,
+              "A5": 0.876,
+              "A6": 0.79,
+              "A7": 0.7256,
+              "A8": 0.6611,
+              "WIN": 0.541
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                67
+              ],
+              [
+                "The Needle",
+                40
+              ],
+              [
+                "The Wall",
+                38
+              ],
+              [
+                "The Mouth",
+                30
+              ],
+              [
+                "The Eye",
+                23
+              ],
+              [
+                "The Mark",
+                22
+              ],
+              [
+                "Amber Acorn",
+                22
+              ],
+              [
+                "Crimson Heart",
+                21
+              ]
+            ],
+            "sample_winning_seeds": [
+              820024,
+              820167,
+              820212,
+              820230,
+              820119,
+              820165,
+              820239,
+              820046,
+              820110,
+              820183,
+              820224,
+              820213
+            ],
+            "macro_steps": 211008,
+            "seconds": 69.5,
+            "steps_per_sec": 3036.1
+          },
+          "val_best": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 554,
+            "win_rate": 0.541,
+            "ci95": [
+              0.5104,
+              0.5713
+            ],
+            "mean_ante": 6.885,
+            "mean_round": 20.193,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 26,
+              "A2": 35,
+              "A3": 24,
+              "A4": 42,
+              "A5": 88,
+              "A6": 66,
+              "A7": 66,
+              "A8": 123
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9746,
+              "A3": 0.9404,
+              "A4": 0.917,
+              "A5": 0.876,
+              "A6": 0.79,
+              "A7": 0.7256,
+              "A8": 0.6611,
+              "WIN": 0.541
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                67
+              ],
+              [
+                "The Needle",
+                40
+              ],
+              [
+                "The Wall",
+                38
+              ],
+              [
+                "The Mouth",
+                30
+              ],
+              [
+                "The Eye",
+                23
+              ],
+              [
+                "The Mark",
+                22
+              ],
+              [
+                "Amber Acorn",
+                22
+              ],
+              [
+                "Crimson Heart",
+                21
+              ]
+            ],
+            "sample_winning_seeds": [
+              820024,
+              820167,
+              820212,
+              820230,
+              820119,
+              820165,
+              820239,
+              820046,
+              820110,
+              820183,
+              820224,
+              820213
+            ],
+            "macro_steps": 211008,
+            "seconds": 69.5,
+            "steps_per_sec": 3036.1
+          },
+          "val_latest": {
+            "mode": "greedy",
+            "auto_hand_order": true,
+            "num_seeds": 1024,
+            "seed_offset": 820000,
+            "deck": "red",
+            "stake": 3,
+            "wins": 538,
+            "win_rate": 0.5254,
+            "ci95": [
+              0.4948,
+              0.5558
+            ],
+            "mean_ante": 6.889,
+            "mean_round": 20.054,
+            "truncs": 0,
+            "loss_by_ante": {
+              "A1": 28,
+              "A2": 35,
+              "A3": 26,
+              "A4": 40,
+              "A5": 74,
+              "A6": 73,
+              "A7": 74,
+              "A8": 136
+            },
+            "survival_by_ante": {
+              "A1": 1.0,
+              "A2": 0.9727,
+              "A3": 0.9385,
+              "A4": 0.9131,
+              "A5": 0.874,
+              "A6": 0.8018,
+              "A7": 0.7305,
+              "A8": 0.6582,
+              "WIN": 0.5254
+            },
+            "top_loss_bosses": [
+              [
+                "Violet Vessel",
+                63
+              ],
+              [
+                "Amber Acorn",
+                38
+              ],
+              [
+                "The Needle",
+                33
+              ],
+              [
+                "The Mouth",
+                32
+              ],
+              [
+                "The Wall",
+                25
+              ],
+              [
+                "The Eye",
+                25
+              ],
+              [
+                "Crimson Heart",
+                23
+              ],
+              [
+                "The Flint",
+                19
+              ]
+            ],
+            "sample_winning_seeds": [
+              820024,
+              820212,
+              820239,
+              820050,
+              820167,
+              820046,
+              820230,
+              820131,
+              820047,
+              820108,
+              820183,
+              820197
+            ],
+            "macro_steps": 211638,
+            "seconds": 70.17,
+            "steps_per_sec": 3016.1
+          },
+          "improved": false
+        }
+      ],
+      "zero_shot_val": {
+        "mode": "greedy",
+        "auto_hand_order": true,
+        "num_seeds": 1024,
+        "seed_offset": 820000,
+        "deck": "red",
+        "stake": 3,
+        "wins": 553,
+        "win_rate": 0.54,
+        "ci95": [
+          0.5094,
+          0.5704
+        ],
+        "mean_ante": 6.854,
+        "mean_round": 19.764,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 33,
+          "A2": 38,
+          "A3": 17,
+          "A4": 36,
+          "A5": 85,
+          "A6": 79,
+          "A7": 72,
+          "A8": 111
+        },
+        "survival_by_ante": {
+          "A1": 1.0,
+          "A2": 0.9678,
+          "A3": 0.9307,
+          "A4": 0.9141,
+          "A5": 0.8789,
+          "A6": 0.7959,
+          "A7": 0.7188,
+          "A8": 0.6484,
+          "WIN": 0.54
+        },
+        "top_loss_bosses": [
+          [
+            "Violet Vessel",
+            55
+          ],
+          [
+            "The Wall",
+            37
+          ],
+          [
+            "The Needle",
+            31
+          ],
+          [
+            "The Mouth",
+            29
+          ],
+          [
+            "The Mark",
+            23
+          ],
+          [
+            "Crimson Heart",
+            23
+          ],
+          [
+            "Amber Acorn",
+            22
+          ],
+          [
+            "The Club",
+            20
+          ]
+        ],
+        "sample_winning_seeds": [
+          820167,
+          820024,
+          820028,
+          820199,
+          820079,
+          820072,
+          820212,
+          820255,
+          820101,
+          820197,
+          820183,
+          820138
+        ],
+        "macro_steps": 207541,
+        "seconds": 70.47,
+        "steps_per_sec": 2945.2
+      },
+      "best_val_wr": 0.5547,
+      "best_val_ante": 6.887
+    }
+  }
+}

@@ -64,10 +64,12 @@ results/real-client-trajectories/*
 # ---------------------------------------------------------------------------
 # Other runtime artifacts
 # ---------------------------------------------------------------------------
-checkpoints/
+checkpoints/*
+!checkpoints/README.md
+!checkpoints/manifest.json
 trajectories/
 runs/
-logs/
+/logs/
 
 # ---------------------------------------------------------------------------
 # Upstream clones (pinned in third_party.lock) — mostly ignored

@@ -1,0 +1,694 @@
+=== [Wave 4 v3.2 (268/60 Anti-Bottleneck + G=8 ReST/GRPO + NoInterest + HoardPen) Stake 3->6 L4 ncpu=12 seed_epoch=4] 2026-12-09T03:53:45Z ===
+   Compiling balatro-engine v0.1.0 (/content/hack-balatro/crates/balatro-engine)
+   Compiling balatro-vec v0.1.0 (/content/hack-balatro/crates/balatro-vec)
+    Finished `release` profile [optimized] target(s) in 15.30s
+=== STAKE GAUNTLET START device=cuda dims=(268,60) target=60.00% budget=1430m ===
+[gauntlet] Expanding checkpoint dims (252/48) -> (268/60) with exact zero-init new sticker columns...
+[gauntlet] Saved expanded weights to /content/hack-balatro/results/rl_runs/stake_gauntlet/init_expanded.pt (params=10,522,230)
+
+============================================================
+=== STAKE 3/8: GREEN STAKE (rem=1430.0m) ===
+============================================================
+[Stake 3 Green INIT] val-512 greedy drag=1: wr=0.4199 (215/512, CI=[0.3779, 0.4631]) ante=6.51 trunc=0
+
+--- [Stake 3 Green Round 1 (explore, v3=True, from=train_cur, streak=0)] cur_val=0.4199 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=False cap=120.0m steps=9,000,000 seeds=862,000,000+ ---
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=False) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO[WU]    1/275] step=    32,768 | wr=0.000 ante=2.39 len=61 | pg=-0.0000 vf=0.0194 wb=0.010 ev=0.706 agn=0.00 cgn=0.79 aux=0.000 sil=0.000(0) ent=0.356 kl=0.0000 | 2,124 sps (r=8.62s o=6.81s) | 0.3m
+[PPO[WU]    3/275] step=    98,304 | wr=0.231 ante=5.60 len=174 | pg=+0.0000 vf=0.0226 wb=0.186 ev=0.775 agn=0.00 cgn=1.03 aux=0.000 sil=0.000(49) ent=0.387 kl=0.0000 | 2,139 sps (r=8.83s o=6.48s) | 0.8m
+[PPO    6/275] step=   196,608 | wr=0.354 ante=6.30 len=198 | pg=+0.0009 vf=0.0231 wb=0.200 ev=0.732 agn=0.67 cgn=0.53 aux=0.062 sil=1.042(156) ent=0.403 kl=0.0256 | 1,198 sps (r=9.60s o=17.76s) | 2.0m
+[PPO    9/275] step=   294,912 | wr=0.363 ante=6.38 len=199 | pg=+0.0017 vf=0.0242 wb=0.229 ev=0.743 agn=0.62 cgn=0.53 aux=0.072 sil=1.006(254) ent=0.395 kl=0.0321 | 1,235 sps (r=8.78s o=17.75s) | 3.3m
+[PPO   12/275] step=   393,216 | wr=0.391 ante=6.61 len=203 | pg=+0.0009 vf=0.0222 wb=0.277 ev=0.748 agn=0.68 cgn=0.59 aux=0.051 sil=1.047(365) ent=0.398 kl=0.0291 | 1,231 sps (r=8.87s o=17.75s) | 4.6m
+[PPO   15/275] step=   491,520 | wr=0.424 ante=6.69 len=204 | pg=+0.0020 vf=0.0201 wb=0.175 ev=0.791 agn=1.08 cgn=0.48 aux=0.058 sil=0.932(466) ent=0.411 kl=0.0250 | 1,222 sps (r=9.02s o=17.79s) | 5.9m
+  >>> [DEV-512 @ 491,520] greedy wr=0.4199 (215/512, CI=[0.3779, 0.4631]) mean_ante=6.56 trunc=0
+  >>> Saved new best.pt (dev wr=0.4199, ante=6.56)
+[PPO   18/275] step=   589,824 | wr=0.400 ante=6.46 len=199 | pg=-0.0008 vf=0.0203 wb=0.148 ev=0.807 agn=0.59 cgn=0.47 aux=0.068 sil=0.867(567) ent=0.412 kl=0.0205 | 1,254 sps (r=8.38s o=17.75s) | 7.8m
+[PPO   21/275] step=   688,128 | wr=0.389 ante=6.65 len=205 | pg=+0.0017 vf=0.0200 wb=0.176 ev=0.779 agn=0.65 cgn=0.57 aux=0.055 sil=0.925(646) ent=0.407 kl=0.0268 | 1,235 sps (r=8.74s o=17.80s) | 9.1m
+[PPO   24/275] step=   786,432 | wr=0.416 ante=6.70 len=208 | pg=-0.0003 vf=0.0197 wb=0.191 ev=0.778 agn=0.63 cgn=0.49 aux=0.054 sil=0.883(762) ent=0.431 kl=0.0199 | 1,248 sps (r=8.49s o=17.77s) | 10.4m
+[PPO   27/275] step=   884,736 | wr=0.457 ante=6.82 len=211 | pg=-0.0000 vf=0.0215 wb=0.214 ev=0.763 agn=0.66 cgn=0.62 aux=0.058 sil=0.907(872) ent=0.422 kl=0.0258 | 1,223 sps (r=8.99s o=17.80s) | 11.8m
+[PPO   30/275] step=   983,040 | wr=0.443 ante=6.73 len=212 | pg=-0.0014 vf=0.0241 wb=0.250 ev=0.723 agn=0.62 cgn=0.83 aux=0.058 sil=0.873(983) ent=0.438 kl=0.0231 | 1,240 sps (r=8.67s o=17.76s) | 13.1m
+  >>> [DEV-512 @ 983,040] greedy wr=0.3984 (204/512, CI=[0.3569, 0.4414]) mean_ante=6.54 trunc=0
+[PPO   33/275] step= 1,081,344 | wr=0.359 ante=6.34 len=194 | pg=-0.0007 vf=0.0244 wb=0.112 ev=0.747 agn=0.62 cgn=0.56 aux=0.063 sil=0.873(1081) ent=0.448 kl=0.0241 | 1,232 sps (r=8.85s o=17.74s) | 14.9m
+[PPO   36/275] step= 1,179,648 | wr=0.348 ante=6.45 len=195 | pg=-0.0013 vf=0.0260 wb=0.301 ev=0.714 agn=0.59 cgn=0.74 aux=0.059 sil=0.868(1203) ent=0.459 kl=0.0219 | 1,255 sps (r=8.32s o=17.79s) | 16.2m
+[PPO   39/275] step= 1,277,952 | wr=0.383 ante=6.42 len=194 | pg=-0.0002 vf=0.0204 wb=0.172 ev=0.757 agn=0.64 cgn=0.81 aux=0.056 sil=0.947(1324) ent=0.440 kl=0.0261 | 1,268 sps (r=8.10s o=17.75s) | 17.5m
+[PPO   42/275] step= 1,376,256 | wr=0.398 ante=6.30 len=192 | pg=-0.0007 vf=0.0206 wb=0.121 ev=0.771 agn=0.66 cgn=0.98 aux=0.050 sil=0.891(1439) ent=0.424 kl=0.0246 | 1,255 sps (r=8.34s o=17.76s) | 18.8m
+[PPO   45/275] step= 1,474,560 | wr=0.395 ante=6.25 len=188 | pg=-0.0020 vf=0.0240 wb=0.213 ev=0.707 agn=0.63 cgn=0.54 aux=0.063 sil=0.887(1545) ent=0.433 kl=0.0189 | 1,262 sps (r=8.19s o=17.78s) | 20.1m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.4199 (215/512, CI=[0.3779, 0.4631]) mean_ante=6.55 trunc=0
+[PPO   48/275] step= 1,572,864 | wr=0.369 ante=6.41 len=194 | pg=-0.0003 vf=0.0243 wb=0.188 ev=0.728 agn=0.65 cgn=0.50 aux=0.070 sil=0.931(1671) ent=0.426 kl=0.0251 | 1,262 sps (r=8.20s o=17.76s) | 22.0m
+[PPO   51/275] step= 1,671,168 | wr=0.379 ante=6.39 len=196 | pg=-0.0005 vf=0.0226 wb=0.245 ev=0.762 agn=0.59 cgn=0.77 aux=0.067 sil=0.902(1799) ent=0.421 kl=0.0219 | 1,230 sps (r=8.85s o=17.78s) | 23.3m
+[PPO   54/275] step= 1,769,472 | wr=0.379 ante=6.45 len=203 | pg=+0.0010 vf=0.0212 wb=0.170 ev=0.784 agn=0.66 cgn=0.48 aux=0.067 sil=0.880(1929) ent=0.424 kl=0.0225 | 1,262 sps (r=8.21s o=17.76s) | 24.6m
+[PPO   57/275] step= 1,867,776 | wr=0.348 ante=6.33 len=201 | pg=+0.0009 vf=0.0214 wb=0.146 ev=0.790 agn=0.68 cgn=0.49 aux=0.069 sil=0.916(2033) ent=0.423 kl=0.0238 | 1,276 sps (r=7.92s o=17.77s) | 25.9m
+[PPO   60/275] step= 1,966,080 | wr=0.348 ante=6.13 len=191 | pg=+0.0004 vf=0.0232 wb=0.200 ev=0.736 agn=0.67 cgn=0.77 aux=0.070 sil=0.963(2125) ent=0.409 kl=0.0226 | 1,261 sps (r=8.21s o=17.77s) | 27.2m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.4160 (213/512, CI=[0.3741, 0.4592]) mean_ante=6.50 trunc=0
+[PPO   63/275] step= 2,064,384 | wr=0.369 ante=6.33 len=196 | pg=+0.0005 vf=0.0239 wb=0.166 ev=0.708 agn=0.66 cgn=0.64 aux=0.069 sil=0.952(2243) ent=0.408 kl=0.0242 | 1,261 sps (r=8.23s o=17.77s) | 29.0m
+[PPO   66/275] step= 2,162,688 | wr=0.355 ante=6.35 len=200 | pg=+0.0001 vf=0.0212 wb=0.123 ev=0.777 agn=0.71 cgn=0.40 aux=0.065 sil=0.947(2366) ent=0.417 kl=0.0264 | 1,246 sps (r=8.54s o=17.77s) | 30.3m
+[PPO   69/275] step= 2,260,992 | wr=0.344 ante=6.39 len=201 | pg=+0.0017 vf=0.0237 wb=0.199 ev=0.739 agn=0.86 cgn=0.65 aux=0.067 sil=0.863(2450) ent=0.421 kl=0.0270 | 1,255 sps (r=8.33s o=17.79s) | 31.6m
+[PPO   72/275] step= 2,359,296 | wr=0.359 ante=6.45 len=200 | pg=+0.0011 vf=0.0229 wb=0.268 ev=0.719 agn=0.83 cgn=0.56 aux=0.061 sil=0.923(2556) ent=0.432 kl=0.0220 | 1,268 sps (r=8.07s o=17.78s) | 32.9m
+[PPO   75/275] step= 2,457,600 | wr=0.346 ante=6.45 len=202 | pg=-0.0003 vf=0.0209 wb=0.228 ev=0.739 agn=0.69 cgn=0.58 aux=0.063 sil=0.936(2657) ent=0.423 kl=0.0188 | 1,258 sps (r=8.27s o=17.77s) | 34.2m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3906 (200/512, CI=[0.3493, 0.4336]) mean_ante=6.38 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.352 ante=6.37 len=200 | pg=+0.0001 vf=0.0196 wb=0.179 ev=0.770 agn=0.64 cgn=0.46 aux=0.069 sil=0.936(2756) ent=0.408 kl=0.0233 | 1,268 sps (r=8.09s o=17.75s) | 36.0m
+[PPO   81/275] step= 2,654,208 | wr=0.371 ante=6.57 len=206 | pg=-0.0018 vf=0.0209 wb=0.190 ev=0.753 agn=0.62 cgn=0.67 aux=0.057 sil=0.902(2862) ent=0.406 kl=0.0212 | 1,231 sps (r=8.82s o=17.79s) | 37.4m
+[PPO   84/275] step= 2,752,512 | wr=0.361 ante=6.41 len=202 | pg=-0.0015 vf=0.0214 wb=0.168 ev=0.741 agn=0.59 cgn=0.57 aux=0.065 sil=0.891(2984) ent=0.397 kl=0.0197 | 1,229 sps (r=8.87s o=17.80s) | 38.7m
+[PPO   87/275] step= 2,850,816 | wr=0.367 ante=6.45 len=204 | pg=-0.0004 vf=0.0215 wb=0.243 ev=0.749 agn=0.72 cgn=0.44 aux=0.064 sil=0.909(3088) ent=0.383 kl=0.0209 | 1,236 sps (r=8.72s o=17.78s) | 40.0m
+[PPO   90/275] step= 2,949,120 | wr=0.365 ante=6.48 len=208 | pg=-0.0010 vf=0.0233 wb=0.212 ev=0.735 agn=0.65 cgn=0.53 aux=0.074 sil=0.903(3203) ent=0.389 kl=0.0227 | 1,260 sps (r=8.24s o=17.78s) | 41.3m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.3809 (195/512, CI=[0.3398, 0.4237]) mean_ante=6.40 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.348 ante=6.41 len=204 | pg=-0.0004 vf=0.0244 wb=0.177 ev=0.770 agn=0.73 cgn=0.55 aux=0.071 sil=0.936(3305) ent=0.385 kl=0.0229 | 1,256 sps (r=8.33s o=17.75s) | 43.1m
+[PPO   96/275] step= 3,145,728 | wr=0.338 ante=6.33 len=199 | pg=-0.0001 vf=0.0220 wb=0.154 ev=0.785 agn=0.64 cgn=0.35 aux=0.070 sil=0.929(3399) ent=0.396 kl=0.0214 | 1,253 sps (r=8.39s o=17.77s) | 44.4m
+[PPO   99/275] step= 3,244,032 | wr=0.336 ante=6.35 len=203 | pg=+0.0007 vf=0.0217 wb=0.194 ev=0.787 agn=0.67 cgn=0.63 aux=0.062 sil=0.956(3491) ent=0.375 kl=0.0261 | 1,240 sps (r=8.67s o=17.76s) | 45.8m
+[PPO  102/275] step= 3,342,336 | wr=0.336 ante=6.36 len=202 | pg=-0.0002 vf=0.0269 wb=0.207 ev=0.711 agn=0.63 cgn=0.50 aux=0.065 sil=0.955(3599) ent=0.377 kl=0.0207 | 1,251 sps (r=8.40s o=17.79s) | 47.1m
+[PPO  105/275] step= 3,440,640 | wr=0.350 ante=6.38 len=202 | pg=+0.0007 vf=0.0251 wb=0.229 ev=0.719 agn=0.75 cgn=0.61 aux=0.072 sil=0.967(3705) ent=0.381 kl=0.0284 | 1,247 sps (r=8.51s o=17.77s) | 48.4m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.3691 (189/512, CI=[0.3285, 0.4118]) mean_ante=6.36 trunc=0
+[PPO  108/275] step= 3,538,944 | wr=0.344 ante=6.43 len=206 | pg=-0.0002 vf=0.0208 wb=0.218 ev=0.755 agn=0.64 cgn=0.59 aux=0.063 sil=0.890(3809) ent=0.395 kl=0.0210 | 1,249 sps (r=8.47s o=17.76s) | 50.2m
+[PPO  111/275] step= 3,637,248 | wr=0.355 ante=6.50 len=209 | pg=+0.0013 vf=0.0241 wb=0.283 ev=0.767 agn=0.87 cgn=0.59 aux=0.064 sil=0.916(3913) ent=0.394 kl=0.0222 | 1,251 sps (r=8.40s o=17.79s) | 51.5m
+[PPO  114/275] step= 3,735,552 | wr=0.371 ante=6.45 len=205 | pg=+0.0000 vf=0.0183 wb=0.148 ev=0.820 agn=0.80 cgn=0.38 aux=0.053 sil=0.991(4006) ent=0.362 kl=0.0197 | 1,241 sps (r=8.66s o=17.75s) | 52.8m
+[PPO  117/275] step= 3,833,856 | wr=0.387 ante=6.47 len=204 | pg=-0.0017 vf=0.0229 wb=0.172 ev=0.775 agn=0.60 cgn=0.35 aux=0.057 sil=0.865(4100) ent=0.385 kl=0.0175 | 1,261 sps (r=8.21s o=17.78s) | 54.1m
+[PPO  120/275] step= 3,932,160 | wr=0.398 ante=6.45 len=204 | pg=-0.0005 vf=0.0211 wb=0.164 ev=0.767 agn=0.66 cgn=0.43 aux=0.055 sil=0.882(4218) ent=0.395 kl=0.0187 | 1,244 sps (r=8.57s o=17.77s) | 55.5m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.3770 (193/512, CI=[0.336, 0.4197]) mean_ante=6.39 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.365 ante=6.29 len=196 | pg=-0.0004 vf=0.0241 wb=0.221 ev=0.740 agn=0.77 cgn=0.39 aux=0.068 sil=0.895(4317) ent=0.392 kl=0.0158 | 1,273 sps (r=7.96s o=17.77s) | 57.3m
+[PPO  126/275] step= 4,128,768 | wr=0.318 ante=6.26 len=194 | pg=-0.0002 vf=0.0239 wb=0.242 ev=0.739 agn=0.69 cgn=0.48 aux=0.055 sil=0.911(4405) ent=0.393 kl=0.0181 | 1,257 sps (r=8.29s o=17.78s) | 58.6m
+[PPO  129/275] step= 4,227,072 | wr=0.354 ante=6.59 len=206 | pg=+0.0017 vf=0.0173 wb=0.149 ev=0.813 agn=1.04 cgn=0.51 aux=0.055 sil=0.966(4496) ent=0.382 kl=0.0182 | 1,256 sps (r=8.34s o=17.76s) | 59.9m
+[PPO  132/275] step= 4,325,376 | wr=0.354 ante=6.33 len=198 | pg=-0.0008 vf=0.0238 wb=0.155 ev=0.747 agn=0.63 cgn=0.43 aux=0.066 sil=0.929(4592) ent=0.377 kl=0.0167 | 1,266 sps (r=8.11s o=17.77s) | 61.2m
+[PPO  135/275] step= 4,423,680 | wr=0.383 ante=6.41 len=203 | pg=+0.0004 vf=0.0219 wb=0.182 ev=0.769 agn=0.84 cgn=0.62 aux=0.061 sil=0.902(4696) ent=0.380 kl=0.0171 | 1,241 sps (r=8.62s o=17.78s) | 62.5m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.3809 (195/512, CI=[0.3398, 0.4237]) mean_ante=6.42 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.371 ante=6.52 len=208 | pg=-0.0001 vf=0.0225 wb=0.183 ev=0.773 agn=0.68 cgn=0.47 aux=0.067 sil=0.878(4795) ent=0.370 kl=0.0177 | 1,249 sps (r=8.47s o=17.77s) | 64.3m
+[PPO  141/275] step= 4,620,288 | wr=0.377 ante=6.52 len=209 | pg=-0.0001 vf=0.0225 wb=0.195 ev=0.774 agn=0.72 cgn=0.70 aux=0.059 sil=0.885(4881) ent=0.371 kl=0.0162 | 1,239 sps (r=8.66s o=17.78s) | 65.6m
+[PPO  144/275] step= 4,718,592 | wr=0.402 ante=6.50 len=208 | pg=-0.0007 vf=0.0216 wb=0.183 ev=0.757 agn=0.62 cgn=0.52 aux=0.056 sil=0.872(4979) ent=0.364 kl=0.0162 | 1,250 sps (r=8.43s o=17.78s) | 67.0m
+[PPO  147/275] step= 4,816,896 | wr=0.416 ante=6.57 len=212 | pg=+0.0001 vf=0.0247 wb=0.260 ev=0.721 agn=0.74 cgn=0.52 aux=0.074 sil=0.828(5097) ent=0.359 kl=0.0240 | 1,234 sps (r=8.78s o=17.78s) | 68.3m
+[PPO  150/275] step= 4,915,200 | wr=0.342 ante=6.52 len=210 | pg=+0.0000 vf=0.0211 wb=0.214 ev=0.798 agn=0.73 cgn=0.66 aux=0.057 sil=0.839(5195) ent=0.377 kl=0.0145 | 1,251 sps (r=8.42s o=17.78s) | 69.6m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.49 trunc=0
+[PPO  153/275] step= 5,013,504 | wr=0.318 ante=6.41 len=205 | pg=+0.0003 vf=0.0223 wb=0.245 ev=0.782 agn=0.77 cgn=0.37 aux=0.068 sil=0.949(5284) ent=0.366 kl=0.0166 | 1,243 sps (r=8.60s o=17.78s) | 71.4m
+[PPO  156/275] step= 5,111,808 | wr=0.352 ante=6.40 len=206 | pg=-0.0010 vf=0.0189 wb=0.158 ev=0.785 agn=0.67 cgn=0.38 aux=0.059 sil=0.997(5371) ent=0.363 kl=0.0136 | 1,251 sps (r=8.38s o=17.80s) | 72.8m
+[PPO  159/275] step= 5,210,112 | wr=0.340 ante=6.45 len=211 | pg=-0.0003 vf=0.0249 wb=0.267 ev=0.741 agn=0.71 cgn=0.48 aux=0.075 sil=0.994(5457) ent=0.347 kl=0.0154 | 1,263 sps (r=8.18s o=17.76s) | 74.1m
+[PPO  162/275] step= 5,308,416 | wr=0.379 ante=6.60 len=215 | pg=+0.0002 vf=0.0208 wb=0.231 ev=0.794 agn=0.72 cgn=0.72 aux=0.054 sil=0.952(5550) ent=0.354 kl=0.0172 | 1,241 sps (r=8.63s o=17.78s) | 75.4m
+[PPO  165/275] step= 5,406,720 | wr=0.365 ante=6.46 len=211 | pg=+0.0007 vf=0.0234 wb=0.285 ev=0.756 agn=0.81 cgn=0.53 aux=0.065 sil=0.895(5646) ent=0.354 kl=0.0161 | 1,250 sps (r=8.43s o=17.78s) | 76.7m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.4180 (214/512, CI=[0.376, 0.4611]) mean_ante=6.60 trunc=0
+[PPO  168/275] step= 5,505,024 | wr=0.367 ante=6.45 len=209 | pg=+0.0012 vf=0.0211 wb=0.185 ev=0.784 agn=0.74 cgn=0.41 aux=0.066 sil=0.885(5742) ent=0.338 kl=0.0166 | 1,260 sps (r=8.22s o=17.78s) | 78.6m
+[PPO  171/275] step= 5,603,328 | wr=0.391 ante=6.53 len=213 | pg=+0.0001 vf=0.0204 wb=0.248 ev=0.782 agn=0.74 cgn=0.64 aux=0.056 sil=0.907(5820) ent=0.354 kl=0.0128 | 1,243 sps (r=8.58s o=17.77s) | 79.9m
+[PPO  174/275] step= 5,701,632 | wr=0.434 ante=6.60 len=214 | pg=-0.0006 vf=0.0224 wb=0.243 ev=0.768 agn=0.78 cgn=0.35 aux=0.069 sil=0.873(5931) ent=0.348 kl=0.0143 | 1,248 sps (r=8.51s o=17.75s) | 81.2m
+[PPO  177/275] step= 5,799,936 | wr=0.418 ante=6.57 len=211 | pg=-0.0010 vf=0.0229 wb=0.222 ev=0.755 agn=0.70 cgn=0.35 aux=0.065 sil=0.843(6015) ent=0.356 kl=0.0131 | 1,266 sps (r=8.12s o=17.78s) | 82.5m
+[PPO  180/275] step= 5,898,240 | wr=0.408 ante=6.53 len=210 | pg=-0.0006 vf=0.0239 wb=0.239 ev=0.762 agn=0.74 cgn=0.40 aux=0.059 sil=0.878(6111) ent=0.353 kl=0.0135 | 1,238 sps (r=8.71s o=17.76s) | 83.8m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.3711 (190/512, CI=[0.3304, 0.4138]) mean_ante=6.46 trunc=0
+[PPO  183/275] step= 5,996,544 | wr=0.395 ante=6.54 len=210 | pg=-0.0003 vf=0.0208 wb=0.187 ev=0.788 agn=0.71 cgn=0.44 aux=0.062 sil=0.838(6213) ent=0.356 kl=0.0134 | 1,262 sps (r=8.19s o=17.77s) | 85.7m
+[PPO  186/275] step= 6,094,848 | wr=0.430 ante=6.59 len=210 | pg=+0.0012 vf=0.0215 wb=0.166 ev=0.789 agn=0.77 cgn=0.36 aux=0.056 sil=0.886(6310) ent=0.339 kl=0.0135 | 1,248 sps (r=8.50s o=17.75s) | 87.0m
+[PPO  189/275] step= 6,193,152 | wr=0.393 ante=6.49 len=209 | pg=-0.0001 vf=0.0221 wb=0.205 ev=0.779 agn=0.74 cgn=0.45 aux=0.059 sil=0.920(6401) ent=0.339 kl=0.0120 | 1,242 sps (r=8.61s o=17.76s) | 88.3m
+[PPO  192/275] step= 6,291,456 | wr=0.396 ante=6.37 len=204 | pg=+0.0001 vf=0.0204 wb=0.168 ev=0.800 agn=0.74 cgn=0.47 aux=0.050 sil=0.888(6488) ent=0.330 kl=0.0134 | 1,242 sps (r=8.61s o=17.77s) | 89.6m
+[PPO  195/275] step= 6,389,760 | wr=0.398 ante=6.40 len=205 | pg=-0.0005 vf=0.0256 wb=0.245 ev=0.760 agn=0.81 cgn=0.49 aux=0.063 sil=0.909(6579) ent=0.330 kl=0.0146 | 1,240 sps (r=8.65s o=17.79s) | 91.0m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.3965 (203/512, CI=[0.355, 0.4395]) mean_ante=6.47 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.396 ante=6.53 len=212 | pg=-0.0003 vf=0.0223 wb=0.202 ev=0.795 agn=0.77 cgn=0.45 aux=0.052 sil=0.959(6687) ent=0.324 kl=0.0125 | 1,250 sps (r=8.45s o=17.77s) | 92.8m
+[PPO  201/275] step= 6,586,368 | wr=0.365 ante=6.40 len=208 | pg=+0.0005 vf=0.0203 wb=0.151 ev=0.815 agn=0.92 cgn=0.37 aux=0.061 sil=0.863(6770) ent=0.327 kl=0.0134 | 1,239 sps (r=8.70s o=17.76s) | 94.1m
+[PPO  204/275] step= 6,684,672 | wr=0.361 ante=6.44 len=206 | pg=+0.0004 vf=0.0223 wb=0.292 ev=0.775 agn=0.74 cgn=0.48 aux=0.053 sil=0.973(6866) ent=0.314 kl=0.0129 | 1,235 sps (r=8.77s o=17.76s) | 95.4m
+[PPO  207/275] step= 6,782,976 | wr=0.408 ante=6.48 len=210 | pg=+0.0000 vf=0.0256 wb=0.247 ev=0.750 agn=0.88 cgn=0.40 aux=0.071 sil=0.881(6966) ent=0.324 kl=0.0138 | 1,241 sps (r=8.62s o=17.78s) | 96.8m
+[PPO  210/275] step= 6,881,280 | wr=0.375 ante=6.40 len=207 | pg=+0.0008 vf=0.0248 wb=0.301 ev=0.738 agn=0.92 cgn=0.33 aux=0.064 sil=0.930(7064) ent=0.316 kl=0.0138 | 1,239 sps (r=8.66s o=17.80s) | 98.1m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.4043 (207/512, CI=[0.3627, 0.4474]) mean_ante=6.47 trunc=0
+[PPO  213/275] step= 6,979,584 | wr=0.354 ante=6.26 len=200 | pg=+0.0007 vf=0.0237 wb=0.191 ev=0.756 agn=0.76 cgn=0.35 aux=0.075 sil=0.937(7154) ent=0.318 kl=0.0126 | 1,251 sps (r=8.43s o=17.76s) | 99.9m
+[PPO  216/275] step= 7,077,888 | wr=0.365 ante=6.34 len=203 | pg=+0.0012 vf=0.0250 wb=0.276 ev=0.755 agn=0.97 cgn=0.43 aux=0.067 sil=0.887(7249) ent=0.313 kl=0.0141 | 1,259 sps (r=8.25s o=17.77s) | 101.2m
+[PPO  219/275] step= 7,176,192 | wr=0.322 ante=6.20 len=199 | pg=+0.0012 vf=0.0202 wb=0.159 ev=0.780 agn=0.84 cgn=0.32 aux=0.060 sil=0.868(7340) ent=0.307 kl=0.0133 | 1,252 sps (r=8.38s o=17.79s) | 102.5m
+[PPO  222/275] step= 7,274,496 | wr=0.332 ante=6.38 len=207 | pg=+0.0008 vf=0.0215 wb=0.282 ev=0.781 agn=0.84 cgn=0.44 aux=0.066 sil=0.873(7431) ent=0.306 kl=0.0122 | 1,242 sps (r=8.60s o=17.77s) | 103.8m
+[PPO  225/275] step= 7,372,800 | wr=0.385 ante=6.54 len=210 | pg=+0.0001 vf=0.0211 wb=0.231 ev=0.777 agn=0.76 cgn=0.41 aux=0.060 sil=0.944(7534) ent=0.307 kl=0.0112 | 1,271 sps (r=7.99s o=17.78s) | 105.1m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.3965 (203/512, CI=[0.355, 0.4395]) mean_ante=6.55 trunc=0
+[PPO  228/275] step= 7,471,104 | wr=0.336 ante=6.14 len=196 | pg=+0.0007 vf=0.0237 wb=0.275 ev=0.782 agn=0.79 cgn=0.45 aux=0.075 sil=0.940(7639) ent=0.306 kl=0.0112 | 1,258 sps (r=8.28s o=17.77s) | 107.0m
+[PPO  231/275] step= 7,569,408 | wr=0.357 ante=6.37 len=204 | pg=-0.0001 vf=0.0237 wb=0.265 ev=0.757 agn=0.80 cgn=0.51 aux=0.065 sil=0.942(7737) ent=0.301 kl=0.0131 | 1,241 sps (r=8.62s o=17.78s) | 108.3m
+[PPO  234/275] step= 7,667,712 | wr=0.414 ante=6.55 len=210 | pg=+0.0000 vf=0.0231 wb=0.284 ev=0.754 agn=0.83 cgn=0.36 aux=0.053 sil=0.896(7858) ent=0.305 kl=0.0101 | 1,246 sps (r=8.53s o=17.78s) | 109.6m
+[PPO  237/275] step= 7,766,016 | wr=0.387 ante=6.44 len=208 | pg=+0.0007 vf=0.0243 wb=0.225 ev=0.750 agn=0.81 cgn=0.40 aux=0.069 sil=0.914(7952) ent=0.299 kl=0.0110 | 1,250 sps (r=8.42s o=17.78s) | 110.9m
+[PPO  240/275] step= 7,864,320 | wr=0.402 ante=6.62 len=216 | pg=+0.0002 vf=0.0220 wb=0.255 ev=0.762 agn=0.79 cgn=0.47 aux=0.055 sil=0.869(8055) ent=0.293 kl=0.0107 | 1,238 sps (r=8.70s o=17.78s) | 112.3m
+  >>> [DEV-512 @ 7,864,320] greedy wr=0.3848 (197/512, CI=[0.3436, 0.4276]) mean_ante=6.45 trunc=0
+[PPO  243/275] step= 7,962,624 | wr=0.441 ante=6.74 len=218 | pg=+0.0011 vf=0.0214 wb=0.211 ev=0.801 agn=0.82 cgn=0.42 aux=0.056 sil=0.857(8168) ent=0.280 kl=0.0117 | 1,252 sps (r=8.40s o=17.77s) | 114.1m
+[PPO  246/275] step= 8,060,928 | wr=0.422 ante=6.55 len=208 | pg=+0.0009 vf=0.0222 wb=0.244 ev=0.770 agn=0.98 cgn=0.39 aux=0.053 sil=0.905(8277) ent=0.292 kl=0.0113 | 1,238 sps (r=8.68s o=17.78s) | 115.4m
+[PPO  249/275] step= 8,159,232 | wr=0.406 ante=6.62 len=213 | pg=-0.0004 vf=0.0235 wb=0.258 ev=0.766 agn=0.77 cgn=0.38 aux=0.067 sil=0.966(8384) ent=0.292 kl=0.0099 | 1,273 sps (r=7.94s o=17.79s) | 116.7m
+[PPO  252/275] step= 8,257,536 | wr=0.393 ante=6.47 len=207 | pg=-0.0005 vf=0.0246 wb=0.282 ev=0.731 agn=0.76 cgn=0.40 aux=0.066 sil=0.944(8490) ent=0.301 kl=0.0093 | 1,236 sps (r=8.75s o=17.76s) | 118.1m
+[PPO  255/275] step= 8,355,840 | wr=0.387 ante=6.58 len=212 | pg=-0.0002 vf=0.0244 wb=0.307 ev=0.759 agn=0.88 cgn=0.37 aux=0.058 sil=0.884(8612) ent=0.299 kl=0.0120 | 1,239 sps (r=8.67s o=17.78s) | 119.4m
+  >>> [DEV-512 @ 8,355,840] greedy wr=0.4180 (214/512, CI=[0.376, 0.4611]) mean_ante=6.60 trunc=0
+Hit time budget 120.4m >= 120.0m; saving & finishing.
+[Stake 3 Green R1 DONE in 120.4m] val-512: best=0.4199(A6.56) latest=0.4062(A6.52) -> picked=best wr=0.4199 (215/512, CI=[0.3779, 0.4631]) ante=6.56
+  >>> Updated Stake 3 best_val.pt + stake3_green_best.pt (wr=0.4199, ante=6.56, from=best)
+  >>> Next-round continuation cursor: latest (no_improve_streak=0)
+
+--- [Stake 3 Green Round 2 (explore, v3=True, from=train_cur, streak=0)] cur_val=0.4199 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=True cap=120.0m steps=9,000,000 seeds=864,000,000+ ---
+[optim] Restored Actor & Critic AdamW state cleanly.
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO    1/275] step=    32,768 | wr=0.000 ante=2.21 len=58 | pg=+0.0063 vf=0.0222 wb=0.002 ev=0.654 agn=0.89 cgn=0.63 aux=0.065 sil=0.000(0) ent=0.287 kl=0.0465 | 1,362 sps (r=7.77s o=16.28s) | 0.4m
+[PPO    3/275] step=    98,304 | wr=0.429 ante=6.14 len=192 | pg=+0.0037 vf=0.0184 wb=0.195 ev=0.678 agn=0.83 cgn=0.65 aux=0.043 sil=0.922(75) ent=0.310 kl=0.0386 | 1,248 sps (r=8.55s o=17.71s) | 1.3m
+[PPO    6/275] step=   196,608 | wr=0.451 ante=6.70 len=215 | pg=+0.0019 vf=0.0179 wb=0.236 ev=0.769 agn=0.71 cgn=0.57 aux=0.044 sil=0.927(177) ent=0.318 kl=0.0373 | 1,213 sps (r=9.27s o=17.75s) | 2.6m
+[PPO    9/275] step=   294,912 | wr=0.480 ante=6.68 len=212 | pg=+0.0017 vf=0.0192 wb=0.164 ev=0.736 agn=0.77 cgn=0.82 aux=0.055 sil=0.843(341) ent=0.317 kl=0.0360 | 1,240 sps (r=8.67s o=17.75s) | 4.0m
+[PPO   12/275] step=   393,216 | wr=0.467 ante=6.51 len=203 | pg=+0.0011 vf=0.0198 wb=0.190 ev=0.795 agn=0.67 cgn=0.62 aux=0.058 sil=0.917(447) ent=0.325 kl=0.0316 | 1,258 sps (r=8.31s o=17.74s) | 5.3m
+[PPO   15/275] step=   491,520 | wr=0.426 ante=6.30 len=199 | pg=+0.0007 vf=0.0214 wb=0.173 ev=0.788 agn=0.68 cgn=0.76 aux=0.068 sil=0.916(565) ent=0.362 kl=0.0277 | 1,241 sps (r=8.65s o=17.77s) | 6.6m
+  >>> [DEV-512 @ 491,520] greedy wr=0.3691 (189/512, CI=[0.3285, 0.4118]) mean_ante=6.33 trunc=0
+  >>> Saved new best.pt (dev wr=0.3691, ante=6.33)
+[PPO   18/275] step=   589,824 | wr=0.371 ante=6.39 len=206 | pg=-0.0004 vf=0.0181 wb=0.133 ev=0.821 agn=0.61 cgn=0.61 aux=0.056 sil=0.947(656) ent=0.368 kl=0.0223 | 1,258 sps (r=8.30s o=17.75s) | 8.4m
+[PPO   21/275] step=   688,128 | wr=0.352 ante=6.59 len=215 | pg=-0.0008 vf=0.0188 wb=0.197 ev=0.808 agn=0.68 cgn=0.53 aux=0.056 sil=0.979(726) ent=0.362 kl=0.0226 | 1,234 sps (r=8.77s o=17.78s) | 9.8m
+[PPO   24/275] step=   786,432 | wr=0.387 ante=6.53 len=212 | pg=+0.0003 vf=0.0228 wb=0.161 ev=0.750 agn=0.62 cgn=0.56 aux=0.058 sil=0.876(811) ent=0.377 kl=0.0234 | 1,217 sps (r=9.17s o=17.76s) | 11.1m
+[PPO   27/275] step=   884,736 | wr=0.416 ante=6.52 len=210 | pg=-0.0001 vf=0.0241 wb=0.174 ev=0.735 agn=0.65 cgn=0.62 aux=0.063 sil=0.853(935) ent=0.363 kl=0.0311 | 1,251 sps (r=8.45s o=17.74s) | 12.4m
+[PPO   30/275] step=   983,040 | wr=0.383 ante=6.21 len=200 | pg=+0.0006 vf=0.0200 wb=0.203 ev=0.754 agn=0.68 cgn=0.59 aux=0.062 sil=0.823(1039) ent=0.386 kl=0.0275 | 1,227 sps (r=8.94s o=17.75s) | 13.7m
+  >>> [DEV-512 @ 983,040] greedy wr=0.3984 (204/512, CI=[0.3569, 0.4414]) mean_ante=6.42 trunc=0
+  >>> Saved new best.pt (dev wr=0.3984, ante=6.42)
+[PPO   33/275] step= 1,081,344 | wr=0.361 ante=6.29 len=203 | pg=-0.0006 vf=0.0216 wb=0.095 ev=0.731 agn=0.63 cgn=0.42 aux=0.060 sil=0.923(1142) ent=0.424 kl=0.0238 | 1,249 sps (r=8.48s o=17.75s) | 15.6m
+[PPO   36/275] step= 1,179,648 | wr=0.410 ante=6.51 len=207 | pg=-0.0000 vf=0.0214 wb=0.200 ev=0.755 agn=0.74 cgn=0.59 aux=0.067 sil=0.960(1249) ent=0.414 kl=0.0230 | 1,239 sps (r=8.69s o=17.77s) | 16.9m
+[PPO   39/275] step= 1,277,952 | wr=0.406 ante=6.41 len=204 | pg=-0.0008 vf=0.0229 wb=0.179 ev=0.746 agn=0.56 cgn=0.58 aux=0.065 sil=0.900(1371) ent=0.410 kl=0.0217 | 1,245 sps (r=8.54s o=17.79s) | 18.2m
+[PPO   42/275] step= 1,376,256 | wr=0.371 ante=6.15 len=198 | pg=-0.0014 vf=0.0185 wb=0.090 ev=0.798 agn=0.60 cgn=0.45 aux=0.057 sil=0.935(1467) ent=0.402 kl=0.0204 | 1,223 sps (r=8.95s o=17.85s) | 19.5m
+[PPO   45/275] step= 1,474,560 | wr=0.387 ante=6.39 len=206 | pg=+0.0003 vf=0.0188 wb=0.148 ev=0.814 agn=0.91 cgn=0.45 aux=0.054 sil=0.917(1554) ent=0.388 kl=0.0253 | 1,224 sps (r=8.94s o=17.83s) | 20.9m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.3809 (195/512, CI=[0.3398, 0.4237]) mean_ante=6.34 trunc=0
+[PPO   48/275] step= 1,572,864 | wr=0.410 ante=6.38 len=208 | pg=-0.0013 vf=0.0226 wb=0.188 ev=0.758 agn=0.60 cgn=0.49 aux=0.059 sil=0.916(1648) ent=0.371 kl=0.0222 | 1,232 sps (r=8.77s o=17.82s) | 22.8m
+[PPO   51/275] step= 1,671,168 | wr=0.402 ante=6.52 len=213 | pg=-0.0003 vf=0.0220 wb=0.244 ev=0.740 agn=0.79 cgn=0.56 aux=0.064 sil=0.865(1762) ent=0.393 kl=0.0233 | 1,242 sps (r=8.55s o=17.83s) | 24.1m
+[PPO   54/275] step= 1,769,472 | wr=0.406 ante=6.42 len=208 | pg=-0.0001 vf=0.0193 wb=0.151 ev=0.784 agn=0.65 cgn=0.47 aux=0.058 sil=0.936(1884) ent=0.385 kl=0.0230 | 1,260 sps (r=8.19s o=17.81s) | 25.4m
+[PPO   57/275] step= 1,867,776 | wr=0.406 ante=6.42 len=208 | pg=-0.0007 vf=0.0226 wb=0.205 ev=0.775 agn=0.65 cgn=0.56 aux=0.061 sil=0.878(1999) ent=0.397 kl=0.0235 | 1,231 sps (r=8.78s o=17.84s) | 26.8m
+[PPO   60/275] step= 1,966,080 | wr=0.379 ante=6.24 len=196 | pg=-0.0011 vf=0.0229 wb=0.214 ev=0.749 agn=0.62 cgn=0.56 aux=0.057 sil=0.891(2114) ent=0.369 kl=0.0249 | 1,233 sps (r=8.76s o=17.82s) | 28.1m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.3770 (193/512, CI=[0.336, 0.4197]) mean_ante=6.33 trunc=0
+[PPO   63/275] step= 2,064,384 | wr=0.373 ante=6.26 len=200 | pg=-0.0007 vf=0.0225 wb=0.193 ev=0.765 agn=0.62 cgn=0.69 aux=0.068 sil=0.829(2245) ent=0.393 kl=0.0214 | 1,244 sps (r=8.54s o=17.81s) | 29.9m
+[PPO   66/275] step= 2,162,688 | wr=0.365 ante=6.29 len=203 | pg=-0.0012 vf=0.0203 wb=0.140 ev=0.788 agn=0.63 cgn=0.48 aux=0.062 sil=0.879(2351) ent=0.404 kl=0.0218 | 1,243 sps (r=8.55s o=17.81s) | 31.2m
+[PPO   69/275] step= 2,260,992 | wr=0.342 ante=6.31 len=205 | pg=-0.0024 vf=0.0195 wb=0.197 ev=0.789 agn=0.59 cgn=0.45 aux=0.064 sil=0.903(2461) ent=0.429 kl=0.0216 | 1,229 sps (r=8.85s o=17.81s) | 32.6m
+[PPO   72/275] step= 2,359,296 | wr=0.367 ante=6.39 len=210 | pg=-0.0011 vf=0.0206 wb=0.178 ev=0.738 agn=0.63 cgn=0.67 aux=0.060 sil=0.952(2545) ent=0.418 kl=0.0231 | 1,227 sps (r=8.85s o=17.86s) | 33.9m
+[PPO   75/275] step= 2,457,600 | wr=0.371 ante=6.50 len=213 | pg=-0.0007 vf=0.0211 wb=0.177 ev=0.736 agn=0.62 cgn=0.43 aux=0.063 sil=0.968(2646) ent=0.388 kl=0.0207 | 1,245 sps (r=8.52s o=17.79s) | 35.2m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3750 (192/512, CI=[0.3341, 0.4177]) mean_ante=6.44 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.352 ante=6.38 len=213 | pg=-0.0007 vf=0.0208 wb=0.157 ev=0.774 agn=0.61 cgn=0.37 aux=0.067 sil=0.915(2763) ent=0.413 kl=0.0210 | 1,229 sps (r=8.86s o=17.80s) | 37.1m
+[PPO   81/275] step= 2,654,208 | wr=0.375 ante=6.50 len=219 | pg=-0.0004 vf=0.0184 wb=0.140 ev=0.777 agn=0.74 cgn=0.35 aux=0.058 sil=0.932(2852) ent=0.381 kl=0.0246 | 1,237 sps (r=8.70s o=17.79s) | 38.4m
+[PPO   84/275] step= 2,752,512 | wr=0.389 ante=6.60 len=224 | pg=-0.0008 vf=0.0219 wb=0.191 ev=0.742 agn=1.09 cgn=0.51 aux=0.065 sil=0.896(2945) ent=0.386 kl=0.0230 | 1,234 sps (r=8.77s o=17.78s) | 39.8m
+[PPO   87/275] step= 2,850,816 | wr=0.363 ante=6.47 len=216 | pg=-0.0012 vf=0.0220 wb=0.215 ev=0.738 agn=0.64 cgn=0.44 aux=0.066 sil=0.848(3032) ent=0.410 kl=0.1010 | 1,241 sps (r=8.59s o=17.80s) | 41.1m
+[PPO   90/275] step= 2,949,120 | wr=0.326 ante=6.50 len=217 | pg=-0.0003 vf=0.0191 wb=0.135 ev=0.795 agn=0.74 cgn=0.42 aux=0.056 sil=0.887(3124) ent=0.394 kl=0.0233 | 1,246 sps (r=8.53s o=17.78s) | 42.4m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.3652 (187/512, CI=[0.3247, 0.4078]) mean_ante=6.49 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.379 ante=6.45 len=210 | pg=-0.0005 vf=0.0194 wb=0.171 ev=0.805 agn=0.62 cgn=0.54 aux=0.057 sil=0.891(3218) ent=0.397 kl=0.0216 | 1,248 sps (r=8.49s o=17.77s) | 44.3m
+[PPO   96/275] step= 3,145,728 | wr=0.330 ante=6.39 len=210 | pg=-0.0004 vf=0.0191 wb=0.146 ev=0.798 agn=0.69 cgn=0.51 aux=0.055 sil=0.844(3325) ent=0.416 kl=0.0252 | 1,254 sps (r=8.35s o=17.79s) | 45.6m
+[PPO   99/275] step= 3,244,032 | wr=0.328 ante=6.29 len=203 | pg=-0.0017 vf=0.0214 wb=0.168 ev=0.771 agn=0.64 cgn=0.54 aux=0.068 sil=0.881(3421) ent=0.393 kl=0.0200 | 1,245 sps (r=8.47s o=17.84s) | 46.9m
+[PPO  102/275] step= 3,342,336 | wr=0.318 ante=6.39 len=207 | pg=-0.0008 vf=0.0191 wb=0.206 ev=0.824 agn=0.69 cgn=0.45 aux=0.056 sil=0.923(3496) ent=0.390 kl=0.0220 | 1,234 sps (r=8.75s o=17.80s) | 48.2m
+[PPO  105/275] step= 3,440,640 | wr=0.355 ante=6.33 len=208 | pg=-0.0007 vf=0.0203 wb=0.183 ev=0.799 agn=0.72 cgn=0.54 aux=0.055 sil=0.928(3580) ent=0.372 kl=0.0212 | 1,235 sps (r=8.73s o=17.81s) | 49.5m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.3633 (186/512, CI=[0.3228, 0.4058]) mean_ante=6.39 trunc=0
+[PPO  108/275] step= 3,538,944 | wr=0.352 ante=6.41 len=215 | pg=-0.0012 vf=0.0203 wb=0.187 ev=0.770 agn=0.66 cgn=0.43 aux=0.062 sil=0.984(3674) ent=0.365 kl=0.0212 | 1,275 sps (r=7.96s o=17.74s) | 51.4m
+[PPO  111/275] step= 3,637,248 | wr=0.324 ante=6.29 len=208 | pg=+0.0002 vf=0.0192 wb=0.170 ev=0.798 agn=0.74 cgn=0.44 aux=0.067 sil=0.983(3761) ent=0.365 kl=0.0222 | 1,235 sps (r=8.80s o=17.73s) | 52.7m
+[PPO  114/275] step= 3,735,552 | wr=0.361 ante=6.44 len=213 | pg=+0.0008 vf=0.0178 wb=0.145 ev=0.821 agn=0.85 cgn=0.37 aux=0.063 sil=0.926(3848) ent=0.366 kl=0.0213 | 1,257 sps (r=8.35s o=17.72s) | 54.0m
+[PPO  117/275] step= 3,833,856 | wr=0.322 ante=6.52 len=219 | pg=-0.0008 vf=0.0188 wb=0.127 ev=0.803 agn=0.67 cgn=0.40 aux=0.052 sil=0.919(3923) ent=0.351 kl=0.0210 | 1,232 sps (r=8.84s o=17.75s) | 55.3m
+[PPO  120/275] step= 3,932,160 | wr=0.387 ante=6.61 len=221 | pg=-0.0016 vf=0.0202 wb=0.193 ev=0.786 agn=0.70 cgn=0.45 aux=0.058 sil=0.902(4026) ent=0.351 kl=0.0208 | 1,235 sps (r=8.81s o=17.73s) | 56.7m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.3730 (191/512, CI=[0.3322, 0.4157]) mean_ante=6.37 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.346 ante=6.41 len=215 | pg=-0.0005 vf=0.0201 wb=0.182 ev=0.783 agn=0.69 cgn=0.39 aux=0.055 sil=0.929(4108) ent=0.348 kl=0.0182 | 1,239 sps (r=8.71s o=17.72s) | 58.5m
+[PPO  126/275] step= 4,128,768 | wr=0.342 ante=6.42 len=216 | pg=-0.0009 vf=0.0206 wb=0.206 ev=0.771 agn=0.71 cgn=0.49 aux=0.056 sil=0.903(4207) ent=0.361 kl=0.0206 | 1,265 sps (r=8.16s o=17.74s) | 59.8m
+[PPO  129/275] step= 4,227,072 | wr=0.314 ante=6.29 len=210 | pg=-0.0007 vf=0.0195 wb=0.167 ev=0.787 agn=0.71 cgn=0.49 aux=0.058 sil=0.880(4297) ent=0.372 kl=0.0178 | 1,260 sps (r=8.28s o=17.71s) | 61.1m
+[PPO  132/275] step= 4,325,376 | wr=0.336 ante=6.31 len=211 | pg=-0.0018 vf=0.0185 wb=0.210 ev=0.816 agn=0.66 cgn=0.42 aux=0.049 sil=0.860(4400) ent=0.373 kl=0.0193 | 1,271 sps (r=8.10s o=17.69s) | 62.4m
+[PPO  135/275] step= 4,423,680 | wr=0.355 ante=6.36 len=212 | pg=-0.0021 vf=0.0203 wb=0.147 ev=0.799 agn=0.64 cgn=0.38 aux=0.057 sil=0.896(4505) ent=0.379 kl=0.0161 | 1,240 sps (r=8.68s o=17.74s) | 63.7m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.3867 (198/512, CI=[0.3455, 0.4296]) mean_ante=6.45 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.365 ante=6.15 len=202 | pg=-0.0015 vf=0.0212 wb=0.169 ev=0.793 agn=0.65 cgn=0.42 aux=0.069 sil=0.890(4605) ent=0.376 kl=0.0152 | 1,265 sps (r=8.11s o=17.80s) | 65.6m
+[PPO  141/275] step= 4,620,288 | wr=0.377 ante=6.33 len=211 | pg=-0.0003 vf=0.0193 wb=0.162 ev=0.791 agn=0.84 cgn=0.40 aux=0.052 sil=0.837(4687) ent=0.385 kl=0.0183 | 1,241 sps (r=8.64s o=17.76s) | 66.9m
+[PPO  144/275] step= 4,718,592 | wr=0.398 ante=6.35 len=212 | pg=-0.0010 vf=0.0200 wb=0.164 ev=0.794 agn=0.68 cgn=0.40 aux=0.048 sil=0.898(4770) ent=0.370 kl=0.0161 | 1,248 sps (r=8.46s o=17.79s) | 68.2m
+[PPO  147/275] step= 4,816,896 | wr=0.391 ante=6.39 len=210 | pg=-0.0014 vf=0.0202 wb=0.180 ev=0.813 agn=0.70 cgn=0.35 aux=0.059 sil=0.926(4855) ent=0.388 kl=0.0199 | 1,258 sps (r=8.33s o=17.73s) | 69.5m
+[PPO  150/275] step= 4,915,200 | wr=0.396 ante=6.49 len=211 | pg=-0.0008 vf=0.0207 wb=0.216 ev=0.789 agn=0.73 cgn=0.34 aux=0.055 sil=0.908(4936) ent=0.366 kl=0.0164 | 1,254 sps (r=8.39s o=17.75s) | 70.8m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.3516 (180/512, CI=[0.3114, 0.3939]) mean_ante=6.40 trunc=0
+[PPO  153/275] step= 5,013,504 | wr=0.354 ante=6.43 len=211 | pg=-0.0012 vf=0.0197 wb=0.187 ev=0.805 agn=0.73 cgn=0.38 aux=0.047 sil=0.908(5023) ent=0.371 kl=0.0152 | 1,271 sps (r=8.06s o=17.72s) | 72.6m
+[PPO  156/275] step= 5,111,808 | wr=0.361 ante=6.36 len=209 | pg=-0.0017 vf=0.0224 wb=0.183 ev=0.772 agn=0.76 cgn=0.46 aux=0.058 sil=0.920(5096) ent=0.373 kl=0.0188 | 1,265 sps (r=8.18s o=17.73s) | 73.9m
+[PPO  159/275] step= 5,210,112 | wr=0.338 ante=6.31 len=207 | pg=-0.0003 vf=0.0219 wb=0.154 ev=0.782 agn=0.75 cgn=0.36 aux=0.061 sil=0.868(5179) ent=0.369 kl=0.0162 | 1,267 sps (r=8.12s o=17.74s) | 75.2m
+[PPO  162/275] step= 5,308,416 | wr=0.354 ante=6.43 len=211 | pg=-0.0013 vf=0.0226 wb=0.242 ev=0.771 agn=0.70 cgn=0.41 aux=0.067 sil=0.877(5263) ent=0.362 kl=0.0161 | 1,277 sps (r=7.92s o=17.73s) | 76.5m
+[PPO  165/275] step= 5,406,720 | wr=0.377 ante=6.38 len=205 | pg=-0.0008 vf=0.0217 wb=0.170 ev=0.763 agn=0.72 cgn=0.47 aux=0.054 sil=0.851(5354) ent=0.337 kl=0.0171 | 1,256 sps (r=8.34s o=17.75s) | 77.8m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.3379 (173/512, CI=[0.2983, 0.3799]) mean_ante=6.30 trunc=0
+[PPO  168/275] step= 5,505,024 | wr=0.402 ante=6.44 len=208 | pg=+0.0007 vf=0.0214 wb=0.237 ev=0.754 agn=1.16 cgn=0.36 aux=0.065 sil=0.887(5441) ent=0.355 kl=0.0197 | 1,260 sps (r=8.27s o=17.74s) | 79.7m
+[PPO  171/275] step= 5,603,328 | wr=0.375 ante=6.50 len=211 | pg=-0.0002 vf=0.0201 wb=0.201 ev=0.779 agn=0.93 cgn=0.37 aux=0.054 sil=0.882(5526) ent=0.341 kl=0.0214 | 1,246 sps (r=8.55s o=17.74s) | 81.0m
+[PPO  174/275] step= 5,701,632 | wr=0.395 ante=6.62 len=219 | pg=-0.0004 vf=0.0237 wb=0.272 ev=0.734 agn=0.83 cgn=0.40 aux=0.063 sil=0.916(5633) ent=0.358 kl=0.0134 | 1,246 sps (r=8.57s o=17.73s) | 82.3m
+[PPO  177/275] step= 5,799,936 | wr=0.326 ante=6.43 len=213 | pg=-0.0010 vf=0.0209 wb=0.228 ev=0.767 agn=0.78 cgn=0.38 aux=0.064 sil=0.983(5733) ent=0.335 kl=0.0151 | 1,237 sps (r=8.77s o=17.72s) | 83.6m
+[PPO  180/275] step= 5,898,240 | wr=0.344 ante=6.46 len=215 | pg=+0.0001 vf=0.0230 wb=0.201 ev=0.750 agn=0.83 cgn=0.41 aux=0.061 sil=0.881(5841) ent=0.345 kl=0.0142 | 1,248 sps (r=8.52s o=17.73s) | 84.9m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.3633 (186/512, CI=[0.3228, 0.4058]) mean_ante=6.33 trunc=0
+[PPO  183/275] step= 5,996,544 | wr=0.352 ante=6.50 len=217 | pg=+0.0008 vf=0.0189 wb=0.193 ev=0.773 agn=1.02 cgn=0.36 aux=0.053 sil=0.884(5925) ent=0.336 kl=0.0166 | 1,244 sps (r=8.64s o=17.71s) | 86.8m
+[PPO  186/275] step= 6,094,848 | wr=0.391 ante=6.59 len=220 | pg=-0.0008 vf=0.0228 wb=0.295 ev=0.735 agn=0.71 cgn=0.49 aux=0.057 sil=0.875(5997) ent=0.320 kl=0.0142 | 1,252 sps (r=8.44s o=17.73s) | 88.1m
+[PPO  189/275] step= 6,193,152 | wr=0.389 ante=6.47 len=215 | pg=-0.0005 vf=0.0197 wb=0.172 ev=0.776 agn=0.82 cgn=0.46 aux=0.059 sil=0.890(6087) ent=0.322 kl=0.0164 | 1,256 sps (r=8.36s o=17.73s) | 89.4m
+[PPO  192/275] step= 6,291,456 | wr=0.371 ante=6.42 len=215 | pg=-0.0005 vf=0.0209 wb=0.237 ev=0.760 agn=0.79 cgn=0.46 aux=0.062 sil=0.903(6179) ent=0.332 kl=0.0120 | 1,247 sps (r=8.53s o=17.74s) | 90.7m
+[PPO  195/275] step= 6,389,760 | wr=0.367 ante=6.53 len=218 | pg=-0.0007 vf=0.0203 wb=0.229 ev=0.788 agn=0.78 cgn=0.37 aux=0.052 sil=0.867(6283) ent=0.339 kl=0.0132 | 1,254 sps (r=8.41s o=17.73s) | 92.0m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.3750 (192/512, CI=[0.3341, 0.4177]) mean_ante=6.39 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.369 ante=6.42 len=212 | pg=-0.0009 vf=0.0226 wb=0.177 ev=0.783 agn=0.76 cgn=0.38 aux=0.069 sil=0.932(6367) ent=0.354 kl=0.0142 | 1,250 sps (r=8.48s o=17.74s) | 93.9m
+[PPO  201/275] step= 6,586,368 | wr=0.352 ante=6.42 len=211 | pg=-0.0011 vf=0.0231 wb=0.259 ev=0.762 agn=0.84 cgn=0.57 aux=0.059 sil=0.939(6439) ent=0.341 kl=0.0132 | 1,248 sps (r=8.52s o=17.72s) | 95.2m
+[PPO  204/275] step= 6,684,672 | wr=0.404 ante=6.41 len=213 | pg=-0.0008 vf=0.0240 wb=0.216 ev=0.766 agn=0.79 cgn=0.39 aux=0.066 sil=0.912(6537) ent=0.341 kl=0.0216 | 1,258 sps (r=8.31s o=17.74s) | 96.5m
+[PPO  207/275] step= 6,782,976 | wr=0.355 ante=6.22 len=204 | pg=-0.0016 vf=0.0236 wb=0.246 ev=0.750 agn=0.72 cgn=0.35 aux=0.065 sil=0.891(6632) ent=0.360 kl=0.0117 | 1,249 sps (r=8.52s o=17.73s) | 97.8m
+[PPO  210/275] step= 6,881,280 | wr=0.330 ante=6.09 len=199 | pg=-0.0005 vf=0.0220 wb=0.216 ev=0.780 agn=0.74 cgn=0.39 aux=0.063 sil=0.906(6730) ent=0.334 kl=0.0112 | 1,265 sps (r=8.17s o=17.73s) | 99.1m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.3398 (174/512, CI=[0.3001, 0.3819]) mean_ante=6.27 trunc=0
+[PPO  213/275] step= 6,979,584 | wr=0.330 ante=6.11 len=202 | pg=-0.0015 vf=0.0228 wb=0.286 ev=0.764 agn=0.80 cgn=0.38 aux=0.072 sil=0.918(6810) ent=0.347 kl=0.0110 | 1,280 sps (r=7.85s o=17.75s) | 100.9m
+[PPO  216/275] step= 7,077,888 | wr=0.348 ante=6.31 len=207 | pg=-0.0002 vf=0.0192 wb=0.175 ev=0.809 agn=0.85 cgn=0.35 aux=0.058 sil=1.006(6892) ent=0.327 kl=0.0123 | 1,249 sps (r=8.48s o=17.75s) | 102.2m
+[PPO  219/275] step= 7,176,192 | wr=0.363 ante=6.42 len=210 | pg=-0.0006 vf=0.0209 wb=0.213 ev=0.775 agn=0.80 cgn=0.41 aux=0.062 sil=0.963(6984) ent=0.314 kl=0.0119 | 1,261 sps (r=8.24s o=17.75s) | 103.5m
+[PPO  222/275] step= 7,274,496 | wr=0.381 ante=6.51 len=214 | pg=-0.0010 vf=0.0201 wb=0.195 ev=0.789 agn=0.89 cgn=0.37 aux=0.052 sil=0.976(7076) ent=0.320 kl=0.0136 | 1,241 sps (r=8.66s o=17.74s) | 104.8m
+[PPO  225/275] step= 7,372,800 | wr=0.391 ante=6.58 len=218 | pg=-0.0007 vf=0.0192 wb=0.132 ev=0.811 agn=0.83 cgn=0.27 aux=0.044 sil=0.941(7165) ent=0.319 kl=0.0114 | 1,255 sps (r=8.36s o=17.75s) | 106.1m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.3809 (195/512, CI=[0.3398, 0.4237]) mean_ante=6.42 trunc=0
+[PPO  228/275] step= 7,471,104 | wr=0.404 ante=6.62 len=220 | pg=+0.0001 vf=0.0212 wb=0.211 ev=0.791 agn=1.02 cgn=0.40 aux=0.050 sil=0.938(7272) ent=0.316 kl=0.0120 | 1,243 sps (r=8.61s o=17.75s) | 108.0m
+[PPO  231/275] step= 7,569,408 | wr=0.416 ante=6.57 len=218 | pg=+0.0001 vf=0.0223 wb=0.251 ev=0.749 agn=0.91 cgn=0.30 aux=0.053 sil=0.880(7370) ent=0.302 kl=0.0131 | 1,266 sps (r=8.15s o=17.73s) | 109.3m
+[PPO  234/275] step= 7,667,712 | wr=0.383 ante=6.51 len=216 | pg=-0.0002 vf=0.0218 wb=0.234 ev=0.792 agn=0.83 cgn=0.36 aux=0.059 sil=0.861(7466) ent=0.302 kl=0.0123 | 1,250 sps (r=8.47s o=17.73s) | 110.6m
+[PPO  237/275] step= 7,766,016 | wr=0.406 ante=6.60 len=217 | pg=+0.0014 vf=0.0256 wb=0.332 ev=0.735 agn=0.88 cgn=0.46 aux=0.070 sil=0.907(7559) ent=0.296 kl=0.0134 | 1,287 sps (r=7.73s o=17.74s) | 111.9m
+[PPO  240/275] step= 7,864,320 | wr=0.430 ante=6.57 len=216 | pg=+0.0002 vf=0.0218 wb=0.196 ev=0.780 agn=0.83 cgn=0.35 aux=0.053 sil=0.898(7651) ent=0.290 kl=0.0111 | 1,239 sps (r=8.69s o=17.75s) | 113.2m
+  >>> [DEV-512 @ 7,864,320] greedy wr=0.3750 (192/512, CI=[0.3341, 0.4177]) mean_ante=6.38 trunc=0
+[PPO  243/275] step= 7,962,624 | wr=0.391 ante=6.55 len=213 | pg=+0.0001 vf=0.0232 wb=0.299 ev=0.797 agn=0.89 cgn=0.38 aux=0.060 sil=0.866(7745) ent=0.306 kl=0.0126 | 1,261 sps (r=8.26s o=17.73s) | 115.0m
+[PPO  246/275] step= 8,060,928 | wr=0.336 ante=6.46 len=209 | pg=-0.0003 vf=0.0223 wb=0.290 ev=0.788 agn=0.87 cgn=0.33 aux=0.063 sil=0.860(7840) ent=0.305 kl=0.0141 | 1,248 sps (r=8.53s o=17.74s) | 116.3m
+[PPO  249/275] step= 8,159,232 | wr=0.369 ante=6.60 len=219 | pg=+0.0003 vf=0.0230 wb=0.247 ev=0.762 agn=0.92 cgn=0.35 aux=0.062 sil=0.889(7937) ent=0.285 kl=0.0144 | 1,253 sps (r=8.42s o=17.73s) | 117.6m
+[PPO  252/275] step= 8,257,536 | wr=0.365 ante=6.46 len=212 | pg=+0.0009 vf=0.0211 wb=0.208 ev=0.787 agn=1.28 cgn=0.41 aux=0.051 sil=0.969(8010) ent=0.283 kl=0.0148 | 1,244 sps (r=8.61s o=17.75s) | 118.9m
+[PPO  255/275] step= 8,355,840 | wr=0.385 ante=6.54 len=214 | pg=-0.0002 vf=0.0195 wb=0.180 ev=0.813 agn=0.95 cgn=0.27 aux=0.051 sil=0.968(8101) ent=0.291 kl=0.0127 | 1,267 sps (r=8.13s o=17.73s) | 120.3m
+  >>> [DEV-512 @ 8,355,840] greedy wr=0.4004 (205/512, CI=[0.3588, 0.4434]) mean_ante=6.46 trunc=0
+  >>> Saved new best.pt (dev wr=0.4004, ante=6.46)
+Hit time budget 120.3m >= 120.0m; saving & finishing.
+[Stake 3 Green R2 DONE in 120.9m] val-512: best=0.4004(A6.46) latest=0.4004(A6.46) -> picked=best wr=0.4004 (205/512, CI=[0.3588, 0.4434]) ante=6.46
+  >>> Next-round continuation cursor: latest (no_improve_streak=1)
+
+--- [Stake 3 Green Round 3 (explore, v3=True, from=train_cur, streak=1)] cur_val=0.4199 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=True cap=120.0m steps=9,000,000 seeds=866,000,000+ ---
+[optim] Restored Actor & Critic AdamW state cleanly.
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO    1/275] step=    32,768 | wr=0.000 ante=2.95 len=72 | pg=+0.0041 vf=0.0218 wb=0.001 ev=0.691 agn=0.66 cgn=0.53 aux=0.054 sil=0.000(0) ent=0.285 kl=0.0474 | 1,349 sps (r=8.06s o=16.23s) | 0.4m
+[PPO    3/275] step=    98,304 | wr=0.355 ante=5.84 len=188 | pg=+0.0034 vf=0.0214 wb=0.165 ev=0.749 agn=0.92 cgn=0.77 aux=0.064 sil=0.946(64) ent=0.301 kl=0.0571 | 1,264 sps (r=8.24s o=17.69s) | 1.3m
+[PPO    6/275] step=   196,608 | wr=0.393 ante=6.56 len=217 | pg=+0.0035 vf=0.0189 wb=0.170 ev=0.769 agn=0.87 cgn=0.40 aux=0.061 sil=0.971(167) ent=0.317 kl=0.3313 | 1,250 sps (r=8.51s o=17.69s) | 2.6m
+[PPO    9/275] step=   294,912 | wr=0.412 ante=6.74 len=218 | pg=+0.0019 vf=0.0203 wb=0.135 ev=0.746 agn=0.84 cgn=0.55 aux=0.054 sil=0.969(237) ent=0.326 kl=0.0392 | 1,264 sps (r=8.23s o=17.70s) | 3.9m
+[PPO   12/275] step=   393,216 | wr=0.348 ante=6.44 len=210 | pg=+0.0027 vf=0.0204 wb=0.183 ev=0.769 agn=0.89 cgn=0.53 aux=0.056 sil=0.970(345) ent=0.326 kl=0.0439 | 1,241 sps (r=8.69s o=17.72s) | 5.3m
+[PPO   15/275] step=   491,520 | wr=0.354 ante=6.25 len=202 | pg=+0.0017 vf=0.0199 wb=0.146 ev=0.761 agn=0.81 cgn=0.44 aux=0.060 sil=0.999(442) ent=0.339 kl=0.0347 | 1,234 sps (r=8.84s o=17.71s) | 6.6m
+  >>> [DEV-512 @ 491,520] greedy wr=0.3848 (197/512, CI=[0.3436, 0.4276]) mean_ante=6.43 trunc=0
+  >>> Saved new best.pt (dev wr=0.3848, ante=6.43)
+[PPO   18/275] step=   589,824 | wr=0.348 ante=6.20 len=201 | pg=+0.0000 vf=0.0193 wb=0.165 ev=0.778 agn=0.68 cgn=0.40 aux=0.053 sil=1.025(532) ent=0.353 kl=0.0299 | 1,268 sps (r=8.16s o=17.69s) | 8.4m
+[PPO   21/275] step=   688,128 | wr=0.398 ante=6.34 len=203 | pg=+0.0013 vf=0.0185 wb=0.126 ev=0.815 agn=0.74 cgn=0.39 aux=0.058 sil=0.979(641) ent=0.344 kl=0.0305 | 1,238 sps (r=8.71s o=17.75s) | 9.7m
+[PPO   24/275] step=   786,432 | wr=0.361 ante=6.29 len=203 | pg=-0.0008 vf=0.0210 wb=0.154 ev=0.759 agn=0.68 cgn=0.44 aux=0.059 sil=0.985(733) ent=0.346 kl=0.0314 | 1,259 sps (r=8.29s o=17.74s) | 11.0m
+[PPO   27/275] step=   884,736 | wr=0.443 ante=6.66 len=220 | pg=+0.0000 vf=0.0170 wb=0.111 ev=0.808 agn=0.66 cgn=0.40 aux=0.058 sil=0.835(850) ent=0.354 kl=0.0317 | 1,225 sps (r=9.02s o=17.73s) | 12.4m
+[PPO   30/275] step=   983,040 | wr=0.400 ante=6.55 len=216 | pg=-0.0004 vf=0.0232 wb=0.158 ev=0.734 agn=0.67 cgn=0.38 aux=0.075 sil=0.857(931) ent=0.379 kl=0.0298 | 1,215 sps (r=9.14s o=17.83s) | 13.7m
+  >>> [DEV-512 @ 983,040] greedy wr=0.3633 (186/512, CI=[0.3228, 0.4058]) mean_ante=6.29 trunc=0
+[PPO   33/275] step= 1,081,344 | wr=0.383 ante=6.38 len=210 | pg=+0.0012 vf=0.0190 wb=0.089 ev=0.773 agn=0.87 cgn=0.29 aux=0.069 sil=0.896(1044) ent=0.396 kl=0.0245 | 1,232 sps (r=8.77s o=17.83s) | 15.6m
+[PPO   36/275] step= 1,179,648 | wr=0.346 ante=6.33 len=206 | pg=+0.0001 vf=0.0219 wb=0.185 ev=0.750 agn=0.71 cgn=0.45 aux=0.070 sil=0.886(1147) ent=0.430 kl=0.0260 | 1,220 sps (r=9.00s o=17.85s) | 16.9m
+[PPO   39/275] step= 1,277,952 | wr=0.357 ante=6.35 len=204 | pg=+0.0013 vf=0.0166 wb=0.099 ev=0.787 agn=0.82 cgn=0.35 aux=0.064 sil=0.906(1256) ent=0.410 kl=0.0232 | 1,241 sps (r=8.62s o=17.80s) | 18.2m
+[PPO   42/275] step= 1,376,256 | wr=0.336 ante=6.29 len=206 | pg=-0.0019 vf=0.0185 wb=0.081 ev=0.784 agn=0.64 cgn=0.33 aux=0.064 sil=0.884(1355) ent=0.428 kl=0.0309 | 1,221 sps (r=9.06s o=17.79s) | 19.6m
+[PPO   45/275] step= 1,474,560 | wr=0.373 ante=6.34 len=208 | pg=-0.0019 vf=0.0182 wb=0.134 ev=0.784 agn=0.61 cgn=0.38 aux=0.069 sil=0.933(1468) ent=0.409 kl=0.0207 | 1,258 sps (r=8.30s o=17.76s) | 20.9m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.4062 (208/512, CI=[0.3646, 0.4493]) mean_ante=6.57 trunc=0
+  >>> Saved new best.pt (dev wr=0.4062, ante=6.57)
+[PPO   48/275] step= 1,572,864 | wr=0.367 ante=6.30 len=206 | pg=-0.0018 vf=0.0202 wb=0.136 ev=0.770 agn=0.65 cgn=0.35 aux=0.063 sil=0.887(1577) ent=0.433 kl=0.0214 | 1,265 sps (r=8.15s o=17.75s) | 22.7m
+[PPO   51/275] step= 1,671,168 | wr=0.348 ante=6.32 len=207 | pg=-0.0017 vf=0.0199 wb=0.135 ev=0.779 agn=0.62 cgn=0.38 aux=0.060 sil=0.875(1690) ent=0.415 kl=0.0218 | 1,244 sps (r=8.58s o=17.76s) | 24.0m
+[PPO   54/275] step= 1,769,472 | wr=0.318 ante=6.29 len=204 | pg=-0.0023 vf=0.0230 wb=0.202 ev=0.754 agn=0.57 cgn=0.40 aux=0.066 sil=0.908(1787) ent=0.428 kl=0.0207 | 1,235 sps (r=8.77s o=17.76s) | 25.3m
+[PPO   57/275] step= 1,867,776 | wr=0.340 ante=6.35 len=206 | pg=+0.0009 vf=0.0240 wb=0.206 ev=0.709 agn=1.29 cgn=0.41 aux=0.068 sil=0.862(1902) ent=0.399 kl=0.0230 | 1,254 sps (r=8.39s o=17.73s) | 26.7m
+[PPO   60/275] step= 1,966,080 | wr=0.348 ante=6.41 len=205 | pg=-0.0010 vf=0.0181 wb=0.154 ev=0.809 agn=0.73 cgn=0.31 aux=0.053 sil=0.853(2011) ent=0.417 kl=0.0297 | 1,230 sps (r=8.82s o=17.83s) | 28.0m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.3887 (199/512, CI=[0.3474, 0.4316]) mean_ante=6.56 trunc=0
+[PPO   63/275] step= 2,064,384 | wr=0.402 ante=6.53 len=209 | pg=-0.0006 vf=0.0210 wb=0.219 ev=0.769 agn=0.85 cgn=0.43 aux=0.062 sil=0.839(2110) ent=0.413 kl=0.0213 | 1,248 sps (r=8.49s o=17.78s) | 29.9m
+[PPO   66/275] step= 2,162,688 | wr=0.387 ante=6.56 len=211 | pg=-0.0020 vf=0.0213 wb=0.199 ev=0.752 agn=0.60 cgn=0.41 aux=0.061 sil=0.872(2241) ent=0.432 kl=0.0227 | 1,225 sps (r=8.92s o=17.82s) | 31.2m
+[PPO   69/275] step= 2,260,992 | wr=0.398 ante=6.55 len=209 | pg=-0.0002 vf=0.0190 wb=0.145 ev=0.768 agn=0.70 cgn=0.43 aux=0.049 sil=0.886(2335) ent=0.435 kl=0.0222 | 1,237 sps (r=8.66s o=17.83s) | 32.5m
+[PPO   72/275] step= 2,359,296 | wr=0.404 ante=6.50 len=208 | pg=-0.0013 vf=0.0226 wb=0.245 ev=0.726 agn=0.67 cgn=0.55 aux=0.055 sil=0.930(2426) ent=0.405 kl=0.0225 | 1,258 sps (r=8.25s o=17.79s) | 33.8m
+[PPO   75/275] step= 2,457,600 | wr=0.379 ante=6.61 len=211 | pg=-0.0008 vf=0.0192 wb=0.182 ev=0.784 agn=0.67 cgn=0.34 aux=0.057 sil=0.948(2531) ent=0.415 kl=0.0206 | 1,249 sps (r=8.44s o=17.80s) | 35.2m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.59 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.387 ante=6.63 len=211 | pg=-0.0018 vf=0.0224 wb=0.176 ev=0.744 agn=0.66 cgn=0.43 aux=0.060 sil=0.948(2638) ent=0.404 kl=0.0197 | 1,232 sps (r=8.80s o=17.79s) | 37.1m
+[PPO   81/275] step= 2,654,208 | wr=0.395 ante=6.61 len=210 | pg=-0.0011 vf=0.0199 wb=0.150 ev=0.766 agn=0.67 cgn=0.39 aux=0.049 sil=0.861(2743) ent=0.393 kl=0.0210 | 1,237 sps (r=8.69s o=17.79s) | 38.4m
+[PPO   84/275] step= 2,752,512 | wr=0.396 ante=6.57 len=212 | pg=-0.0011 vf=0.0209 wb=0.158 ev=0.777 agn=0.67 cgn=0.32 aux=0.065 sil=0.897(2839) ent=0.416 kl=0.0203 | 1,230 sps (r=8.84s o=17.80s) | 39.7m
+[PPO   87/275] step= 2,850,816 | wr=0.355 ante=6.62 len=216 | pg=-0.0019 vf=0.0188 wb=0.195 ev=0.763 agn=0.72 cgn=0.30 aux=0.057 sil=0.909(2925) ent=0.401 kl=0.0235 | 1,221 sps (r=9.04s o=17.80s) | 41.1m
+[PPO   90/275] step= 2,949,120 | wr=0.334 ante=6.51 len=211 | pg=+0.0001 vf=0.0193 wb=0.165 ev=0.773 agn=1.28 cgn=0.32 aux=0.060 sil=0.917(3009) ent=0.426 kl=0.0233 | 1,236 sps (r=8.71s o=17.80s) | 42.4m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.3535 (181/512, CI=[0.3133, 0.3959]) mean_ante=6.48 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.336 ante=6.39 len=204 | pg=-0.0019 vf=0.0177 wb=0.121 ev=0.801 agn=0.67 cgn=0.28 aux=0.057 sil=0.931(3127) ent=0.422 kl=0.0211 | 1,234 sps (r=8.76s o=17.80s) | 44.2m
+[PPO   96/275] step= 3,145,728 | wr=0.338 ante=6.33 len=203 | pg=+0.0007 vf=0.0199 wb=0.119 ev=0.770 agn=1.25 cgn=0.33 aux=0.062 sil=0.869(3230) ent=0.427 kl=0.0226 | 1,247 sps (r=8.48s o=17.81s) | 45.6m
+[PPO   99/275] step= 3,244,032 | wr=0.357 ante=6.38 len=203 | pg=-0.0017 vf=0.0173 wb=0.119 ev=0.802 agn=0.69 cgn=0.24 aux=0.055 sil=0.895(3313) ent=0.414 kl=0.0197 | 1,248 sps (r=8.46s o=17.80s) | 46.9m
+[PPO  102/275] step= 3,342,336 | wr=0.371 ante=6.37 len=207 | pg=-0.0021 vf=0.0205 wb=0.144 ev=0.771 agn=0.67 cgn=0.35 aux=0.057 sil=0.865(3414) ent=0.416 kl=0.0218 | 1,225 sps (r=8.94s o=17.80s) | 48.2m
+[PPO  105/275] step= 3,440,640 | wr=0.336 ante=6.39 len=208 | pg=-0.0016 vf=0.0207 wb=0.140 ev=0.781 agn=0.70 cgn=0.42 aux=0.054 sil=0.921(3492) ent=0.409 kl=0.0196 | 1,229 sps (r=8.86s o=17.81s) | 49.5m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.3809 (195/512, CI=[0.3398, 0.4237]) mean_ante=6.51 trunc=0
+[PPO  108/275] step= 3,538,944 | wr=0.346 ante=6.46 len=212 | pg=-0.0016 vf=0.0191 wb=0.123 ev=0.788 agn=0.71 cgn=0.33 aux=0.057 sil=0.902(3578) ent=0.391 kl=0.0212 | 1,231 sps (r=8.84s o=17.79s) | 51.4m
+[PPO  111/275] step= 3,637,248 | wr=0.389 ante=6.55 len=217 | pg=-0.0010 vf=0.0201 wb=0.173 ev=0.761 agn=0.77 cgn=0.46 aux=0.051 sil=0.897(3687) ent=0.378 kl=0.0205 | 1,228 sps (r=8.90s o=17.79s) | 52.8m
+[PPO  114/275] step= 3,735,552 | wr=0.334 ante=6.52 len=216 | pg=-0.0013 vf=0.0220 wb=0.194 ev=0.763 agn=0.70 cgn=0.34 aux=0.059 sil=0.882(3772) ent=0.399 kl=0.0191 | 1,265 sps (r=8.10s o=17.81s) | 54.1m
+[PPO  117/275] step= 3,833,856 | wr=0.361 ante=6.55 len=216 | pg=-0.0021 vf=0.0180 wb=0.152 ev=0.802 agn=0.67 cgn=0.32 aux=0.053 sil=0.899(3858) ent=0.400 kl=0.0176 | 1,219 sps (r=9.08s o=17.80s) | 55.4m
+[PPO  120/275] step= 3,932,160 | wr=0.379 ante=6.55 len=211 | pg=-0.0011 vf=0.0204 wb=0.227 ev=0.746 agn=0.76 cgn=0.46 aux=0.052 sil=0.913(3969) ent=0.390 kl=0.0210 | 1,256 sps (r=8.29s o=17.80s) | 56.7m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.3789 (194/512, CI=[0.3379, 0.4217]) mean_ante=6.49 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.354 ante=6.53 len=208 | pg=-0.0013 vf=0.0227 wb=0.242 ev=0.752 agn=0.68 cgn=0.46 aux=0.062 sil=0.967(4052) ent=0.403 kl=0.0206 | 1,226 sps (r=8.92s o=17.81s) | 58.6m
+[PPO  126/275] step= 4,128,768 | wr=0.365 ante=6.45 len=207 | pg=-0.0021 vf=0.0237 wb=0.274 ev=0.763 agn=0.68 cgn=0.45 aux=0.060 sil=0.991(4150) ent=0.394 kl=0.0160 | 1,250 sps (r=8.43s o=17.79s) | 59.9m
+[PPO  129/275] step= 4,227,072 | wr=0.332 ante=6.42 len=203 | pg=-0.0010 vf=0.0221 wb=0.228 ev=0.741 agn=0.74 cgn=0.33 aux=0.061 sil=0.923(4233) ent=0.384 kl=0.0188 | 1,248 sps (r=8.44s o=17.81s) | 61.2m
+[PPO  132/275] step= 4,325,376 | wr=0.363 ante=6.60 len=211 | pg=-0.0017 vf=0.0182 wb=0.138 ev=0.810 agn=0.82 cgn=0.31 aux=0.067 sil=0.839(4336) ent=0.394 kl=0.0178 | 1,246 sps (r=8.49s o=17.80s) | 62.5m
+[PPO  135/275] step= 4,423,680 | wr=0.340 ante=6.55 len=209 | pg=-0.0024 vf=0.0198 wb=0.203 ev=0.769 agn=0.67 cgn=0.29 aux=0.058 sil=0.804(4451) ent=0.396 kl=0.0189 | 1,246 sps (r=8.47s o=17.82s) | 63.9m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.3965 (203/512, CI=[0.355, 0.4395]) mean_ante=6.51 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.332 ante=6.59 len=212 | pg=-0.0009 vf=0.0189 wb=0.253 ev=0.797 agn=0.76 cgn=0.32 aux=0.060 sil=0.924(4530) ent=0.368 kl=0.0199 | 1,242 sps (r=8.56s o=17.81s) | 65.7m
+[PPO  141/275] step= 4,620,288 | wr=0.336 ante=6.53 len=212 | pg=-0.0018 vf=0.0203 wb=0.201 ev=0.779 agn=0.68 cgn=0.35 aux=0.054 sil=0.929(4617) ent=0.387 kl=0.0170 | 1,272 sps (r=7.94s o=17.82s) | 67.1m
+[PPO  144/275] step= 4,718,592 | wr=0.334 ante=6.53 len=213 | pg=-0.0021 vf=0.0195 wb=0.199 ev=0.781 agn=0.69 cgn=0.28 aux=0.052 sil=0.919(4719) ent=0.376 kl=0.0156 | 1,226 sps (r=8.90s o=17.83s) | 68.4m
+[PPO  147/275] step= 4,816,896 | wr=0.389 ante=6.67 len=215 | pg=-0.0006 vf=0.0170 wb=0.189 ev=0.820 agn=0.77 cgn=0.27 aux=0.057 sil=0.860(4825) ent=0.360 kl=0.0150 | 1,225 sps (r=8.93s o=17.81s) | 69.7m
+[PPO  150/275] step= 4,915,200 | wr=0.395 ante=6.69 len=216 | pg=-0.0006 vf=0.0184 wb=0.197 ev=0.789 agn=0.79 cgn=0.30 aux=0.056 sil=0.862(4922) ent=0.358 kl=0.0192 | 1,232 sps (r=8.74s o=17.85s) | 71.1m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.61 trunc=0
+[PPO  153/275] step= 5,013,504 | wr=0.408 ante=6.61 len=216 | pg=-0.0009 vf=0.0188 wb=0.211 ev=0.777 agn=0.78 cgn=0.35 aux=0.045 sil=0.807(5028) ent=0.359 kl=0.0205 | 1,242 sps (r=8.55s o=17.84s) | 72.9m
+[PPO  156/275] step= 5,111,808 | wr=0.395 ante=6.71 len=218 | pg=-0.0016 vf=0.0190 wb=0.222 ev=0.770 agn=0.72 cgn=0.44 aux=0.045 sil=0.865(5122) ent=0.348 kl=0.0156 | 1,224 sps (r=8.91s o=17.85s) | 74.2m
+[PPO  159/275] step= 5,210,112 | wr=0.396 ante=6.72 len=222 | pg=-0.0016 vf=0.0212 wb=0.230 ev=0.751 agn=0.72 cgn=0.34 aux=0.049 sil=0.898(5225) ent=0.351 kl=0.0158 | 1,247 sps (r=8.44s o=17.84s) | 75.6m
+[PPO  162/275] step= 5,308,416 | wr=0.383 ante=6.49 len=212 | pg=-0.0003 vf=0.0195 wb=0.184 ev=0.783 agn=0.78 cgn=0.30 aux=0.055 sil=0.911(5301) ent=0.359 kl=0.0167 | 1,225 sps (r=8.90s o=17.85s) | 76.9m
+[PPO  165/275] step= 5,406,720 | wr=0.432 ante=6.69 len=220 | pg=-0.0010 vf=0.0186 wb=0.190 ev=0.782 agn=0.75 cgn=0.33 aux=0.047 sil=0.911(5393) ent=0.359 kl=0.0147 | 1,260 sps (r=8.14s o=17.87s) | 78.2m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.3984 (204/512, CI=[0.3569, 0.4414]) mean_ante=6.46 trunc=0
+[PPO  168/275] step= 5,505,024 | wr=0.406 ante=6.70 len=215 | pg=+0.0002 vf=0.0210 wb=0.177 ev=0.780 agn=0.90 cgn=0.25 aux=0.053 sil=0.892(5477) ent=0.345 kl=0.0161 | 1,227 sps (r=8.86s o=17.84s) | 80.1m
+[PPO  171/275] step= 5,603,328 | wr=0.445 ante=6.71 len=216 | pg=-0.0013 vf=0.0209 wb=0.221 ev=0.758 agn=0.70 cgn=0.32 aux=0.049 sil=0.793(5577) ent=0.342 kl=0.0146 | 1,265 sps (r=8.09s o=17.81s) | 81.4m
+[PPO  174/275] step= 5,701,632 | wr=0.434 ante=6.70 len=212 | pg=-0.0005 vf=0.0233 wb=0.215 ev=0.755 agn=0.75 cgn=0.39 aux=0.062 sil=0.849(5691) ent=0.360 kl=0.0143 | 1,256 sps (r=8.33s o=17.77s) | 82.7m
+[PPO  177/275] step= 5,799,936 | wr=0.365 ante=6.46 len=207 | pg=-0.0018 vf=0.0209 wb=0.201 ev=0.780 agn=0.72 cgn=0.29 aux=0.054 sil=0.891(5789) ent=0.348 kl=0.1126 | 1,269 sps (r=8.09s o=17.72s) | 84.0m
+[PPO  180/275] step= 5,898,240 | wr=0.385 ante=6.52 len=208 | pg=-0.0004 vf=0.0207 wb=0.226 ev=0.788 agn=0.73 cgn=0.38 aux=0.064 sil=0.841(5894) ent=0.342 kl=0.0127 | 1,266 sps (r=8.20s o=17.68s) | 85.3m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.4316 (221/512, CI=[0.3894, 0.4749]) mean_ante=6.54 trunc=0
+  >>> Saved new best.pt (dev wr=0.4316, ante=6.54)
+[PPO  183/275] step= 5,996,544 | wr=0.396 ante=6.37 len=203 | pg=-0.0018 vf=0.0212 wb=0.227 ev=0.781 agn=0.68 cgn=0.47 aux=0.053 sil=0.883(5997) ent=0.340 kl=0.0159 | 1,259 sps (r=8.37s o=17.66s) | 87.2m
+[PPO  186/275] step= 6,094,848 | wr=0.455 ante=6.62 len=211 | pg=-0.0014 vf=0.0227 wb=0.315 ev=0.734 agn=0.74 cgn=0.40 aux=0.058 sil=0.835(6115) ent=0.339 kl=0.0138 | 1,255 sps (r=8.44s o=17.66s) | 88.5m
+[PPO  189/275] step= 6,193,152 | wr=0.449 ante=6.73 len=219 | pg=-0.0014 vf=0.0220 wb=0.201 ev=0.779 agn=0.75 cgn=0.39 aux=0.053 sil=0.827(6223) ent=0.336 kl=0.0146 | 1,254 sps (r=8.45s o=17.68s) | 89.8m
+[PPO  192/275] step= 6,291,456 | wr=0.451 ante=6.68 len=216 | pg=-0.0016 vf=0.0236 wb=0.296 ev=0.736 agn=0.68 cgn=0.34 aux=0.055 sil=0.827(6325) ent=0.342 kl=0.0172 | 1,268 sps (r=8.18s o=17.67s) | 91.1m
+[PPO  195/275] step= 6,389,760 | wr=0.434 ante=6.54 len=210 | pg=-0.0010 vf=0.0260 wb=0.264 ev=0.719 agn=0.77 cgn=0.37 aux=0.063 sil=0.865(6426) ent=0.335 kl=0.0117 | 1,262 sps (r=8.23s o=17.74s) | 92.4m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.4004 (205/512, CI=[0.3588, 0.4434]) mean_ante=6.44 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.430 ante=6.58 len=215 | pg=-0.0007 vf=0.0210 wb=0.236 ev=0.737 agn=0.80 cgn=0.35 aux=0.054 sil=0.830(6534) ent=0.340 kl=0.0147 | 1,249 sps (r=8.44s o=17.81s) | 94.2m
+[PPO  201/275] step= 6,586,368 | wr=0.430 ante=6.76 len=221 | pg=-0.0011 vf=0.0217 wb=0.230 ev=0.736 agn=0.92 cgn=0.38 aux=0.053 sil=0.817(6638) ent=0.342 kl=0.0114 | 1,229 sps (r=8.89s o=17.77s) | 95.6m
+[PPO  204/275] step= 6,684,672 | wr=0.402 ante=6.63 len=218 | pg=-0.0010 vf=0.0233 wb=0.292 ev=0.728 agn=0.79 cgn=0.32 aux=0.058 sil=0.877(6732) ent=0.342 kl=0.0127 | 1,262 sps (r=8.23s o=17.74s) | 96.9m
+[PPO  207/275] step= 6,782,976 | wr=0.404 ante=6.54 len=214 | pg=-0.0015 vf=0.0197 wb=0.228 ev=0.783 agn=0.77 cgn=0.27 aux=0.055 sil=0.886(6828) ent=0.342 kl=0.0123 | 1,217 sps (r=9.19s o=17.74s) | 98.2m
+[PPO  210/275] step= 6,881,280 | wr=0.406 ante=6.64 len=219 | pg=-0.0004 vf=0.0209 wb=0.223 ev=0.752 agn=0.85 cgn=0.33 aux=0.055 sil=0.904(6936) ent=0.338 kl=0.0118 | 1,231 sps (r=8.88s o=17.73s) | 99.5m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.50 trunc=0
+[PPO  213/275] step= 6,979,584 | wr=0.389 ante=6.65 len=219 | pg=-0.0014 vf=0.0211 wb=0.252 ev=0.744 agn=0.81 cgn=0.30 aux=0.050 sil=0.939(7037) ent=0.335 kl=0.0111 | 1,221 sps (r=9.11s o=17.73s) | 101.4m
+[PPO  216/275] step= 7,077,888 | wr=0.412 ante=6.69 len=222 | pg=-0.0007 vf=0.0196 wb=0.204 ev=0.780 agn=0.91 cgn=0.30 aux=0.060 sil=0.899(7129) ent=0.335 kl=0.0128 | 1,244 sps (r=8.60s o=17.73s) | 102.7m
+[PPO  219/275] step= 7,176,192 | wr=0.398 ante=6.51 len=214 | pg=-0.0014 vf=0.0219 wb=0.307 ev=0.745 agn=0.78 cgn=0.35 aux=0.050 sil=0.844(7242) ent=0.331 kl=0.0126 | 1,229 sps (r=8.94s o=17.72s) | 104.1m
+[PPO  222/275] step= 7,274,496 | wr=0.383 ante=6.51 len=213 | pg=-0.0017 vf=0.0241 wb=0.223 ev=0.740 agn=0.81 cgn=0.28 aux=0.062 sil=0.904(7327) ent=0.336 kl=0.0100 | 1,238 sps (r=8.74s o=17.72s) | 105.4m
+[PPO  225/275] step= 7,372,800 | wr=0.426 ante=6.50 len=213 | pg=-0.0011 vf=0.0216 wb=0.270 ev=0.743 agn=0.84 cgn=0.30 aux=0.058 sil=0.911(7436) ent=0.337 kl=0.0113 | 1,234 sps (r=8.80s o=17.75s) | 106.7m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.4004 (205/512, CI=[0.3588, 0.4434]) mean_ante=6.47 trunc=0
+[PPO  228/275] step= 7,471,104 | wr=0.426 ante=6.52 len=213 | pg=-0.0012 vf=0.0212 wb=0.193 ev=0.773 agn=0.77 cgn=0.28 aux=0.058 sil=0.888(7553) ent=0.317 kl=0.0108 | 1,250 sps (r=8.45s o=17.75s) | 108.6m
+[PPO  231/275] step= 7,569,408 | wr=0.416 ante=6.54 len=211 | pg=+0.0002 vf=0.0201 wb=0.208 ev=0.768 agn=0.86 cgn=0.34 aux=0.056 sil=0.876(7649) ent=0.314 kl=0.0126 | 1,220 sps (r=9.10s o=17.76s) | 109.9m
+[PPO  234/275] step= 7,667,712 | wr=0.396 ante=6.56 len=215 | pg=-0.0006 vf=0.0228 wb=0.196 ev=0.760 agn=0.83 cgn=0.27 aux=0.056 sil=0.799(7761) ent=0.339 kl=0.0113 | 1,236 sps (r=8.77s o=17.74s) | 111.3m
+[PPO  237/275] step= 7,766,016 | wr=0.395 ante=6.48 len=210 | pg=-0.0013 vf=0.0231 wb=0.160 ev=0.760 agn=0.82 cgn=0.30 aux=0.059 sil=0.781(7853) ent=0.328 kl=0.0155 | 1,240 sps (r=8.68s o=17.75s) | 112.6m
+[PPO  240/275] step= 7,864,320 | wr=0.438 ante=6.65 len=215 | pg=-0.0002 vf=0.0222 wb=0.290 ev=0.768 agn=0.91 cgn=0.32 aux=0.056 sil=0.861(7958) ent=0.314 kl=0.0108 | 1,213 sps (r=9.24s o=17.77s) | 113.9m
+  >>> [DEV-512 @ 7,864,320] greedy wr=0.3828 (196/512, CI=[0.3417, 0.4256]) mean_ante=6.46 trunc=0
+[PPO  243/275] step= 7,962,624 | wr=0.439 ante=6.67 len=217 | pg=-0.0006 vf=0.0215 wb=0.199 ev=0.769 agn=0.92 cgn=0.28 aux=0.060 sil=0.833(8068) ent=0.329 kl=0.0115 | 1,236 sps (r=8.77s o=17.74s) | 115.8m
+[PPO  246/275] step= 8,060,928 | wr=0.398 ante=6.51 len=213 | pg=-0.0005 vf=0.0200 wb=0.254 ev=0.796 agn=1.00 cgn=0.34 aux=0.054 sil=0.862(8180) ent=0.324 kl=0.0112 | 1,230 sps (r=8.85s o=17.80s) | 117.1m
+[PPO  249/275] step= 8,159,232 | wr=0.420 ante=6.61 len=215 | pg=-0.0005 vf=0.0239 wb=0.285 ev=0.773 agn=1.00 cgn=0.32 aux=0.051 sil=0.872(8286) ent=0.317 kl=0.0107 | 1,251 sps (r=8.39s o=17.81s) | 118.4m
+[PPO  252/275] step= 8,257,536 | wr=0.402 ante=6.53 len=209 | pg=-0.0004 vf=0.0245 wb=0.231 ev=0.759 agn=0.88 cgn=0.38 aux=0.062 sil=0.842(8397) ent=0.307 kl=0.0105 | 1,230 sps (r=8.81s o=17.84s) | 119.8m
+Hit time budget 120.2m >= 120.0m; saving & finishing.
+[Stake 3 Green R3 DONE in 120.3m] val-512: best=0.4316(A6.54) latest=0.3965(A6.46) -> picked=best wr=0.4316 (221/512, CI=[0.3894, 0.4749]) ante=6.54
+  >>> Updated Stake 3 best_val.pt + stake3_green_best.pt (wr=0.4316, ante=6.54, from=best)
+  >>> Next-round continuation cursor: rollback_best (no_improve_streak=0)
+
+--- [Stake 3 Green Round 4 (explore, v3=True, from=train_cur, streak=0)] cur_val=0.4316 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=True cap=120.0m steps=9,000,000 seeds=868,000,000+ ---
+[optim] Restored Actor & Critic AdamW state cleanly.
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO    1/275] step=    32,768 | wr=0.000 ante=3.12 len=70 | pg=+0.0030 vf=0.0148 wb=0.003 ev=0.774 agn=0.67 cgn=0.21 aux=0.040 sil=0.000(0) ent=0.346 kl=0.0284 | 1,359 sps (r=7.81s o=16.31s) | 0.4m
+[PPO    3/275] step=    98,304 | wr=0.248 ante=6.09 len=193 | pg=+0.0016 vf=0.0174 wb=0.140 ev=0.789 agn=0.68 cgn=0.32 aux=0.053 sil=0.933(49) ent=0.369 kl=0.0274 | 1,286 sps (r=7.69s o=17.78s) | 1.3m
+[PPO    6/275] step=   196,608 | wr=0.369 ante=6.40 len=209 | pg=+0.0021 vf=0.0175 wb=0.167 ev=0.781 agn=0.90 cgn=0.48 aux=0.053 sil=0.895(157) ent=0.373 kl=0.0346 | 1,229 sps (r=8.85s o=17.81s) | 2.6m
+[PPO    9/275] step=   294,912 | wr=0.443 ante=6.58 len=210 | pg=-0.0008 vf=0.0171 wb=0.114 ev=0.759 agn=0.65 cgn=0.41 aux=0.048 sil=0.897(246) ent=0.365 kl=0.0334 | 1,243 sps (r=8.56s o=17.81s) | 4.0m
+[PPO   12/275] step=   393,216 | wr=0.441 ante=6.56 len=213 | pg=+0.0003 vf=0.0211 wb=0.107 ev=0.774 agn=0.72 cgn=0.37 aux=0.053 sil=0.827(379) ent=0.394 kl=0.0231 | 1,229 sps (r=8.84s o=17.81s) | 5.3m
+[PPO   15/275] step=   491,520 | wr=0.363 ante=6.37 len=200 | pg=+0.0000 vf=0.0193 wb=0.117 ev=0.793 agn=0.68 cgn=0.29 aux=0.056 sil=1.000(492) ent=0.407 kl=0.0281 | 1,243 sps (r=8.55s o=17.81s) | 6.6m
+  >>> [DEV-512 @ 491,520] greedy wr=0.3828 (196/512, CI=[0.3417, 0.4256]) mean_ante=6.50 trunc=0
+  >>> Saved new best.pt (dev wr=0.3828, ante=6.50)
+[PPO   18/275] step=   589,824 | wr=0.336 ante=6.21 len=198 | pg=+0.0017 vf=0.0183 wb=0.137 ev=0.814 agn=0.78 cgn=0.30 aux=0.052 sil=0.989(616) ent=0.394 kl=0.0488 | 1,236 sps (r=8.70s o=17.81s) | 8.5m
+[PPO   21/275] step=   688,128 | wr=0.352 ante=6.44 len=204 | pg=+0.0005 vf=0.0167 wb=0.132 ev=0.832 agn=1.05 cgn=0.36 aux=0.044 sil=0.915(729) ent=0.392 kl=0.0293 | 1,233 sps (r=8.77s o=17.81s) | 9.8m
+[PPO   24/275] step=   786,432 | wr=0.393 ante=6.42 len=206 | pg=-0.0005 vf=0.0208 wb=0.152 ev=0.757 agn=0.74 cgn=0.37 aux=0.053 sil=0.885(838) ent=0.371 kl=0.0280 | 1,227 sps (r=8.90s o=17.81s) | 11.1m
+[PPO   27/275] step=   884,736 | wr=0.412 ante=6.42 len=210 | pg=-0.0009 vf=0.0198 wb=0.195 ev=0.775 agn=0.72 cgn=0.42 aux=0.046 sil=0.844(944) ent=0.355 kl=0.0301 | 1,235 sps (r=8.71s o=17.83s) | 12.5m
+[PPO   30/275] step=   983,040 | wr=0.400 ante=6.41 len=209 | pg=+0.0000 vf=0.0206 wb=0.126 ev=0.766 agn=0.72 cgn=0.32 aux=0.056 sil=0.795(1058) ent=0.366 kl=0.0260 | 1,226 sps (r=8.91s o=17.82s) | 13.8m
+  >>> [DEV-512 @ 983,040] greedy wr=0.3867 (198/512, CI=[0.3455, 0.4296]) mean_ante=6.43 trunc=0
+  >>> Saved new best.pt (dev wr=0.3867, ante=6.43)
+[PPO   33/275] step= 1,081,344 | wr=0.359 ante=6.46 len=207 | pg=-0.0016 vf=0.0195 wb=0.126 ev=0.778 agn=0.58 cgn=0.31 aux=0.058 sil=0.881(1132) ent=0.386 kl=0.0235 | 1,223 sps (r=8.97s o=17.82s) | 15.7m
+[PPO   36/275] step= 1,179,648 | wr=0.408 ante=6.61 len=210 | pg=-0.0015 vf=0.0199 wb=0.135 ev=0.790 agn=0.58 cgn=0.34 aux=0.064 sil=0.925(1225) ent=0.406 kl=0.0232 | 1,223 sps (r=8.96s o=17.84s) | 17.0m
+[PPO   39/275] step= 1,277,952 | wr=0.414 ante=6.66 len=213 | pg=-0.0014 vf=0.0166 wb=0.081 ev=0.833 agn=0.67 cgn=0.37 aux=0.046 sil=0.878(1346) ent=0.422 kl=0.0199 | 1,241 sps (r=8.58s o=17.82s) | 18.4m
+[PPO   42/275] step= 1,376,256 | wr=0.395 ante=6.50 len=205 | pg=+0.0003 vf=0.0195 wb=0.092 ev=0.788 agn=0.81 cgn=0.33 aux=0.065 sil=0.849(1441) ent=0.448 kl=0.0225 | 1,218 sps (r=9.06s o=17.84s) | 19.7m
+[PPO   45/275] step= 1,474,560 | wr=0.338 ante=6.36 len=202 | pg=-0.0029 vf=0.0216 wb=0.189 ev=0.744 agn=0.60 cgn=0.40 aux=0.065 sil=0.930(1541) ent=0.448 kl=0.0202 | 1,249 sps (r=8.41s o=17.83s) | 21.0m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.3828 (196/512, CI=[0.3417, 0.4256]) mean_ante=6.46 trunc=0
+[PPO   48/275] step= 1,572,864 | wr=0.330 ante=6.45 len=207 | pg=-0.0022 vf=0.0214 wb=0.173 ev=0.722 agn=0.60 cgn=0.39 aux=0.062 sil=1.007(1640) ent=0.435 kl=0.0192 | 1,244 sps (r=8.52s o=17.82s) | 22.9m
+[PPO   51/275] step= 1,671,168 | wr=0.375 ante=6.49 len=207 | pg=-0.0007 vf=0.0174 wb=0.151 ev=0.795 agn=0.84 cgn=0.29 aux=0.045 sil=0.887(1738) ent=0.418 kl=0.0204 | 1,244 sps (r=8.54s o=17.81s) | 24.2m
+[PPO   54/275] step= 1,769,472 | wr=0.385 ante=6.63 len=214 | pg=-0.0015 vf=0.0191 wb=0.176 ev=0.771 agn=0.68 cgn=0.32 aux=0.054 sil=0.932(1817) ent=0.431 kl=0.0224 | 1,228 sps (r=8.87s o=17.82s) | 25.6m
+[PPO   57/275] step= 1,867,776 | wr=0.375 ante=6.66 len=215 | pg=-0.0016 vf=0.0212 wb=0.187 ev=0.773 agn=0.62 cgn=0.46 aux=0.061 sil=0.840(1929) ent=0.438 kl=0.0226 | 1,219 sps (r=9.03s o=17.85s) | 26.9m
+[PPO   60/275] step= 1,966,080 | wr=0.354 ante=6.45 len=207 | pg=-0.0018 vf=0.0213 wb=0.157 ev=0.756 agn=0.62 cgn=0.28 aux=0.066 sil=0.793(2028) ent=0.441 kl=0.0197 | 1,231 sps (r=8.78s o=17.84s) | 28.2m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.3887 (199/512, CI=[0.3474, 0.4316]) mean_ante=6.47 trunc=0
+  >>> Saved new best.pt (dev wr=0.3887, ante=6.47)
+[PPO   63/275] step= 2,064,384 | wr=0.332 ante=6.29 len=201 | pg=+0.0035 vf=0.0224 wb=0.257 ev=0.753 agn=1.29 cgn=0.45 aux=0.065 sil=0.891(2134) ent=0.439 kl=0.0266 | 1,211 sps (r=9.23s o=17.84s) | 30.1m
+[PPO   66/275] step= 2,162,688 | wr=0.344 ante=6.49 len=211 | pg=-0.0010 vf=0.0190 wb=0.172 ev=0.791 agn=0.70 cgn=0.35 aux=0.054 sil=0.959(2226) ent=0.412 kl=0.0233 | 1,223 sps (r=8.94s o=17.84s) | 31.5m
+[PPO   69/275] step= 2,260,992 | wr=0.348 ante=6.43 len=205 | pg=-0.0010 vf=0.0196 wb=0.174 ev=0.790 agn=0.81 cgn=0.29 aux=0.063 sil=0.872(2326) ent=0.433 kl=0.0211 | 1,240 sps (r=8.57s o=17.85s) | 32.8m
+[PPO   72/275] step= 2,359,296 | wr=0.357 ante=6.32 len=198 | pg=-0.0020 vf=0.0190 wb=0.148 ev=0.787 agn=0.78 cgn=0.41 aux=0.054 sil=0.822(2445) ent=0.449 kl=0.0212 | 1,221 sps (r=9.03s o=17.82s) | 34.1m
+[PPO   75/275] step= 2,457,600 | wr=0.391 ante=6.47 len=202 | pg=-0.0016 vf=0.0210 wb=0.161 ev=0.786 agn=0.67 cgn=0.32 aux=0.058 sil=0.898(2568) ent=0.474 kl=0.0189 | 1,246 sps (r=8.44s o=17.85s) | 35.5m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3711 (190/512, CI=[0.3304, 0.4138]) mean_ante=6.50 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.350 ante=6.44 len=201 | pg=-0.0018 vf=0.0183 wb=0.130 ev=0.806 agn=0.62 cgn=0.36 aux=0.054 sil=0.901(2663) ent=0.432 kl=0.0233 | 1,242 sps (r=8.57s o=17.81s) | 37.4m
+[PPO   81/275] step= 2,654,208 | wr=0.369 ante=6.46 len=205 | pg=-0.0014 vf=0.0197 wb=0.171 ev=0.766 agn=0.67 cgn=0.28 aux=0.055 sil=0.893(2770) ent=0.422 kl=0.0226 | 1,243 sps (r=8.52s o=17.84s) | 38.7m
+[PPO   84/275] step= 2,752,512 | wr=0.369 ante=6.54 len=205 | pg=-0.0017 vf=0.0199 wb=0.163 ev=0.798 agn=0.71 cgn=0.30 aux=0.058 sil=0.855(2880) ent=0.415 kl=0.0247 | 1,246 sps (r=8.46s o=17.85s) | 40.0m
+[PPO   87/275] step= 2,850,816 | wr=0.332 ante=6.43 len=200 | pg=-0.0019 vf=0.0209 wb=0.160 ev=0.797 agn=0.70 cgn=0.26 aux=0.063 sil=0.875(2977) ent=0.428 kl=0.0231 | 1,231 sps (r=8.78s o=17.83s) | 41.3m
+[PPO   90/275] step= 2,949,120 | wr=0.377 ante=6.54 len=204 | pg=-0.0008 vf=0.0214 wb=0.173 ev=0.769 agn=0.81 cgn=0.36 aux=0.051 sil=0.925(3082) ent=0.407 kl=0.0224 | 1,238 sps (r=8.66s o=17.82s) | 42.6m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.3848 (197/512, CI=[0.3436, 0.4276]) mean_ante=6.45 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.408 ante=6.62 len=211 | pg=-0.0012 vf=0.0212 wb=0.213 ev=0.769 agn=0.71 cgn=0.40 aux=0.056 sil=0.920(3183) ent=0.402 kl=0.0226 | 1,230 sps (r=8.85s o=17.80s) | 44.5m
+[PPO   96/275] step= 3,145,728 | wr=0.400 ante=6.54 len=207 | pg=-0.0007 vf=0.0248 wb=0.346 ev=0.727 agn=0.74 cgn=0.46 aux=0.074 sil=0.835(3291) ent=0.415 kl=0.0259 | 1,224 sps (r=8.95s o=17.83s) | 45.9m
+[PPO   99/275] step= 3,244,032 | wr=0.387 ante=6.54 len=205 | pg=-0.0009 vf=0.0201 wb=0.137 ev=0.777 agn=0.87 cgn=0.35 aux=0.063 sil=0.900(3409) ent=0.426 kl=0.0219 | 1,250 sps (r=8.38s o=17.84s) | 47.2m
+[PPO  102/275] step= 3,342,336 | wr=0.408 ante=6.61 len=206 | pg=-0.0020 vf=0.0214 wb=0.215 ev=0.757 agn=0.71 cgn=0.34 aux=0.065 sil=0.874(3516) ent=0.416 kl=0.0195 | 1,220 sps (r=9.03s o=17.83s) | 48.5m
+[PPO  105/275] step= 3,440,640 | wr=0.330 ante=6.39 len=198 | pg=-0.0010 vf=0.0206 wb=0.159 ev=0.788 agn=0.76 cgn=0.29 aux=0.055 sil=0.936(3625) ent=0.419 kl=0.0210 | 1,244 sps (r=8.50s o=17.85s) | 49.8m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.4043 (207/512, CI=[0.3627, 0.4474]) mean_ante=6.58 trunc=0
+  >>> Saved new best.pt (dev wr=0.4043, ante=6.58)
+[PPO  108/275] step= 3,538,944 | wr=0.357 ante=6.39 len=196 | pg=-0.0004 vf=0.0243 wb=0.200 ev=0.729 agn=0.74 cgn=0.37 aux=0.064 sil=0.982(3724) ent=0.403 kl=0.0240 | 1,232 sps (r=8.76s o=17.84s) | 51.7m
+[PPO  111/275] step= 3,637,248 | wr=0.359 ante=6.47 len=204 | pg=-0.0012 vf=0.0231 wb=0.198 ev=0.754 agn=0.77 cgn=0.29 aux=0.065 sil=0.948(3819) ent=0.413 kl=0.0198 | 1,231 sps (r=8.79s o=17.83s) | 53.0m
+[PPO  114/275] step= 3,735,552 | wr=0.357 ante=6.33 len=196 | pg=+0.0009 vf=0.0205 wb=0.128 ev=0.798 agn=0.89 cgn=0.32 aux=0.062 sil=0.951(3914) ent=0.402 kl=0.0250 | 1,223 sps (r=8.92s o=17.87s) | 54.4m
+[PPO  117/275] step= 3,833,856 | wr=0.326 ante=6.41 len=198 | pg=-0.0011 vf=0.0225 wb=0.251 ev=0.742 agn=0.79 cgn=0.38 aux=0.062 sil=0.981(4011) ent=0.394 kl=0.0244 | 1,229 sps (r=8.82s o=17.84s) | 55.7m
+[PPO  120/275] step= 3,932,160 | wr=0.369 ante=6.62 len=207 | pg=-0.0009 vf=0.0207 wb=0.207 ev=0.770 agn=0.80 cgn=0.35 aux=0.066 sil=0.920(4103) ent=0.390 kl=0.0241 | 1,233 sps (r=8.73s o=17.85s) | 57.0m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.4043 (207/512, CI=[0.3627, 0.4474]) mean_ante=6.52 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.379 ante=6.55 len=202 | pg=-0.0003 vf=0.0195 wb=0.144 ev=0.822 agn=0.76 cgn=0.34 aux=0.055 sil=0.895(4218) ent=0.391 kl=0.0220 | 1,247 sps (r=8.46s o=17.82s) | 58.9m
+[PPO  126/275] step= 4,128,768 | wr=0.350 ante=6.50 len=201 | pg=-0.0011 vf=0.0211 wb=0.220 ev=0.792 agn=0.75 cgn=0.32 aux=0.047 sil=0.978(4305) ent=0.394 kl=0.0213 | 1,241 sps (r=8.57s o=17.83s) | 60.2m
+[PPO  129/275] step= 4,227,072 | wr=0.346 ante=6.59 len=206 | pg=-0.0005 vf=0.0209 wb=0.143 ev=0.785 agn=0.95 cgn=0.27 aux=0.058 sil=0.939(4401) ent=0.424 kl=0.0202 | 1,232 sps (r=8.77s o=17.83s) | 61.6m
+[PPO  132/275] step= 4,325,376 | wr=0.338 ante=6.55 len=206 | pg=-0.0015 vf=0.0205 wb=0.186 ev=0.794 agn=0.75 cgn=0.32 aux=0.057 sil=0.988(4498) ent=0.398 kl=0.0209 | 1,226 sps (r=8.90s o=17.84s) | 62.9m
+[PPO  135/275] step= 4,423,680 | wr=0.330 ante=6.45 len=203 | pg=+0.0002 vf=0.0227 wb=0.184 ev=0.759 agn=1.09 cgn=0.35 aux=0.059 sil=0.905(4596) ent=0.381 kl=0.0224 | 1,244 sps (r=8.51s o=17.84s) | 64.2m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.3652 (187/512, CI=[0.3247, 0.4078]) mean_ante=6.52 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.395 ante=6.40 len=199 | pg=-0.0006 vf=0.0204 wb=0.206 ev=0.767 agn=0.73 cgn=0.31 aux=0.058 sil=0.937(4709) ent=0.363 kl=0.0215 | 1,215 sps (r=9.16s o=17.82s) | 66.1m
+[PPO  141/275] step= 4,620,288 | wr=0.393 ante=6.61 len=208 | pg=-0.0003 vf=0.0203 wb=0.146 ev=0.780 agn=0.75 cgn=0.29 aux=0.053 sil=0.942(4805) ent=0.378 kl=0.0245 | 1,232 sps (r=8.78s o=17.81s) | 67.4m
+[PPO  144/275] step= 4,718,592 | wr=0.348 ante=6.38 len=199 | pg=-0.0006 vf=0.0206 wb=0.183 ev=0.773 agn=0.76 cgn=0.30 aux=0.060 sil=0.940(4900) ent=0.360 kl=0.0232 | 1,242 sps (r=8.56s o=17.82s) | 68.7m
+[PPO  147/275] step= 4,816,896 | wr=0.387 ante=6.46 len=201 | pg=-0.0014 vf=0.0236 wb=0.250 ev=0.727 agn=0.71 cgn=0.40 aux=0.065 sil=0.965(4997) ent=0.362 kl=0.0195 | 1,237 sps (r=8.67s o=17.82s) | 70.1m
+[PPO  150/275] step= 4,915,200 | wr=0.395 ante=6.53 len=203 | pg=+0.0003 vf=0.0228 wb=0.220 ev=0.762 agn=0.77 cgn=0.39 aux=0.071 sil=0.917(5112) ent=0.353 kl=0.0215 | 1,229 sps (r=8.83s o=17.83s) | 71.4m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.4121 (211/512, CI=[0.3703, 0.4552]) mean_ante=6.57 trunc=0
+  >>> Saved new best.pt (dev wr=0.4121, ante=6.57)
+[PPO  153/275] step= 5,013,504 | wr=0.371 ante=6.47 len=200 | pg=-0.0005 vf=0.0209 wb=0.173 ev=0.794 agn=0.85 cgn=0.27 aux=0.065 sil=0.943(5230) ent=0.355 kl=0.0171 | 1,233 sps (r=8.75s o=17.81s) | 73.3m
+[PPO  156/275] step= 5,111,808 | wr=0.404 ante=6.50 len=201 | pg=-0.0005 vf=0.0240 wb=0.202 ev=0.726 agn=0.81 cgn=0.36 aux=0.067 sil=0.957(5331) ent=0.366 kl=0.0185 | 1,241 sps (r=8.59s o=17.83s) | 74.6m
+[PPO  159/275] step= 5,210,112 | wr=0.355 ante=6.39 len=199 | pg=-0.0001 vf=0.0199 wb=0.182 ev=0.772 agn=0.81 cgn=0.34 aux=0.056 sil=0.976(5431) ent=0.350 kl=0.0209 | 1,245 sps (r=8.49s o=17.82s) | 75.9m
+[PPO  162/275] step= 5,308,416 | wr=0.373 ante=6.51 len=202 | pg=-0.0001 vf=0.0213 wb=0.242 ev=0.764 agn=0.86 cgn=0.29 aux=0.057 sil=0.973(5541) ent=0.339 kl=0.0184 | 1,269 sps (r=7.99s o=17.84s) | 77.2m
+[PPO  165/275] step= 5,406,720 | wr=0.383 ante=6.49 len=202 | pg=-0.0003 vf=0.0215 wb=0.219 ev=0.780 agn=0.73 cgn=0.31 aux=0.058 sil=0.951(5656) ent=0.344 kl=0.0200 | 1,243 sps (r=8.55s o=17.82s) | 78.5m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.4082 (209/512, CI=[0.3665, 0.4513]) mean_ante=6.50 trunc=0
+[PPO  168/275] step= 5,505,024 | wr=0.389 ante=6.50 len=205 | pg=-0.0009 vf=0.0217 wb=0.248 ev=0.755 agn=0.83 cgn=0.45 aux=0.060 sil=0.918(5757) ent=0.344 kl=0.0176 | 1,258 sps (r=8.23s o=17.81s) | 80.4m
+[PPO  171/275] step= 5,603,328 | wr=0.418 ante=6.53 len=203 | pg=+0.0001 vf=0.0225 wb=0.236 ev=0.760 agn=0.87 cgn=0.33 aux=0.060 sil=0.911(5854) ent=0.349 kl=0.0190 | 1,220 sps (r=9.03s o=17.83s) | 81.7m
+[PPO  174/275] step= 5,701,632 | wr=0.383 ante=6.48 len=205 | pg=-0.0004 vf=0.0234 wb=0.234 ev=0.757 agn=0.82 cgn=0.36 aux=0.064 sil=0.866(5953) ent=0.333 kl=0.0213 | 1,228 sps (r=8.84s o=17.84s) | 83.0m
+[PPO  177/275] step= 5,799,936 | wr=0.383 ante=6.51 len=205 | pg=-0.0004 vf=0.0227 wb=0.236 ev=0.768 agn=0.77 cgn=0.33 aux=0.061 sil=0.915(6050) ent=0.341 kl=0.0202 | 1,233 sps (r=8.75s o=17.83s) | 84.4m
+[PPO  180/275] step= 5,898,240 | wr=0.412 ante=6.69 len=209 | pg=-0.0003 vf=0.0184 wb=0.209 ev=0.792 agn=0.81 cgn=0.30 aux=0.048 sil=0.833(6148) ent=0.322 kl=0.0188 | 1,251 sps (r=8.41s o=17.79s) | 85.7m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.4238 (217/512, CI=[0.3817, 0.467]) mean_ante=6.49 trunc=0
+  >>> Saved new best.pt (dev wr=0.4238, ante=6.49)
+[PPO  183/275] step= 5,996,544 | wr=0.375 ante=6.60 len=205 | pg=+0.0013 vf=0.0230 wb=0.279 ev=0.769 agn=1.69 cgn=0.32 aux=0.055 sil=0.868(6253) ent=0.330 kl=0.0197 | 1,240 sps (r=8.62s o=17.80s) | 87.5m
+[PPO  186/275] step= 6,094,848 | wr=0.387 ante=6.56 len=202 | pg=-0.0001 vf=0.0236 wb=0.220 ev=0.745 agn=1.34 cgn=0.32 aux=0.064 sil=0.913(6349) ent=0.347 kl=0.0166 | 1,268 sps (r=8.02s o=17.83s) | 88.8m
+[PPO  189/275] step= 6,193,152 | wr=0.389 ante=6.57 len=203 | pg=+0.0012 vf=0.0207 wb=0.202 ev=0.777 agn=1.11 cgn=0.31 aux=0.062 sil=0.944(6455) ent=0.319 kl=0.0180 | 1,256 sps (r=8.34s o=17.75s) | 90.1m
+[PPO  192/275] step= 6,291,456 | wr=0.422 ante=6.67 len=204 | pg=-0.0003 vf=0.0208 wb=0.210 ev=0.767 agn=0.87 cgn=0.31 aux=0.057 sil=0.925(6543) ent=0.306 kl=0.0166 | 1,232 sps (r=8.84s o=17.76s) | 91.4m
+[PPO  195/275] step= 6,389,760 | wr=0.455 ante=6.83 len=212 | pg=-0.0007 vf=0.0216 wb=0.271 ev=0.768 agn=0.77 cgn=0.28 aux=0.063 sil=0.898(6661) ent=0.318 kl=0.0160 | 1,257 sps (r=8.26s o=17.81s) | 92.7m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.4082 (209/512, CI=[0.3665, 0.4513]) mean_ante=6.51 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.404 ante=6.65 len=209 | pg=+0.0005 vf=0.0218 wb=0.162 ev=0.781 agn=0.93 cgn=0.28 aux=0.056 sil=0.874(6763) ent=0.297 kl=0.0157 | 1,261 sps (r=8.26s o=17.73s) | 94.6m
+[PPO  201/275] step= 6,586,368 | wr=0.395 ante=6.65 len=209 | pg=-0.0001 vf=0.0249 wb=0.290 ev=0.755 agn=0.84 cgn=0.31 aux=0.058 sil=0.895(6842) ent=0.306 kl=0.0158 | 1,259 sps (r=8.34s o=17.68s) | 95.9m
+[PPO  204/275] step= 6,684,672 | wr=0.393 ante=6.53 len=205 | pg=-0.0003 vf=0.0239 wb=0.271 ev=0.734 agn=0.85 cgn=0.35 aux=0.060 sil=0.878(6947) ent=0.294 kl=0.0162 | 1,261 sps (r=8.31s o=17.67s) | 97.2m
+[PPO  207/275] step= 6,782,976 | wr=0.369 ante=6.44 len=201 | pg=-0.0001 vf=0.0259 wb=0.170 ev=0.750 agn=1.05 cgn=0.35 aux=0.062 sil=0.935(7050) ent=0.306 kl=0.0165 | 1,246 sps (r=8.63s o=17.67s) | 98.5m
+[PPO  210/275] step= 6,881,280 | wr=0.406 ante=6.45 len=201 | pg=+0.0001 vf=0.0249 wb=0.261 ev=0.734 agn=0.81 cgn=0.32 aux=0.060 sil=0.920(7167) ent=0.300 kl=0.0182 | 1,258 sps (r=8.31s o=17.73s) | 99.8m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.4102 (210/512, CI=[0.3684, 0.4533]) mean_ante=6.47 trunc=0
+[PPO  213/275] step= 6,979,584 | wr=0.398 ante=6.60 len=207 | pg=-0.0008 vf=0.0236 wb=0.334 ev=0.761 agn=0.85 cgn=0.35 aux=0.061 sil=0.956(7265) ent=0.301 kl=0.0137 | 1,253 sps (r=8.43s o=17.73s) | 101.6m
+[PPO  216/275] step= 7,077,888 | wr=0.434 ante=6.54 len=204 | pg=-0.0003 vf=0.0216 wb=0.234 ev=0.753 agn=0.86 cgn=0.26 aux=0.054 sil=0.941(7370) ent=0.289 kl=0.0161 | 1,240 sps (r=8.69s o=17.73s) | 102.9m
+[PPO  219/275] step= 7,176,192 | wr=0.426 ante=6.53 len=205 | pg=+0.0010 vf=0.0245 wb=0.226 ev=0.754 agn=0.96 cgn=0.32 aux=0.061 sil=0.897(7496) ent=0.296 kl=0.0142 | 1,245 sps (r=8.55s o=17.77s) | 104.2m
+[PPO  222/275] step= 7,274,496 | wr=0.396 ante=6.42 len=203 | pg=+0.0008 vf=0.0245 wb=0.238 ev=0.755 agn=0.92 cgn=0.28 aux=0.060 sil=0.848(7595) ent=0.307 kl=0.0159 | 1,246 sps (r=8.50s o=17.81s) | 105.6m
+[PPO  225/275] step= 7,372,800 | wr=0.428 ante=6.53 len=203 | pg=-0.0002 vf=0.0250 wb=0.229 ev=0.745 agn=0.82 cgn=0.28 aux=0.064 sil=0.882(7730) ent=0.297 kl=0.0136 | 1,239 sps (r=8.64s o=17.80s) | 106.9m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.4316 (221/512, CI=[0.3894, 0.4749]) mean_ante=6.57 trunc=0
+  >>> Saved new best.pt (dev wr=0.4316, ante=6.57)
+[PPO  228/275] step= 7,471,104 | wr=0.416 ante=6.63 len=206 | pg=-0.0007 vf=0.0227 wb=0.262 ev=0.778 agn=0.82 cgn=0.30 aux=0.065 sil=0.921(7833) ent=0.301 kl=0.0155 | 1,230 sps (r=8.79s o=17.84s) | 108.7m
+[PPO  231/275] step= 7,569,408 | wr=0.432 ante=6.61 len=205 | pg=+0.0003 vf=0.0218 wb=0.211 ev=0.790 agn=1.16 cgn=0.29 aux=0.055 sil=0.940(7937) ent=0.297 kl=0.0145 | 1,244 sps (r=8.51s o=17.83s) | 110.1m
+[PPO  234/275] step= 7,667,712 | wr=0.432 ante=6.64 len=207 | pg=+0.0000 vf=0.0209 wb=0.221 ev=0.789 agn=0.95 cgn=0.27 aux=0.052 sil=0.935(8043) ent=0.307 kl=0.0124 | 1,229 sps (r=8.85s o=17.81s) | 111.4m
+[PPO  237/275] step= 7,766,016 | wr=0.369 ante=6.39 len=198 | pg=+0.0011 vf=0.0217 wb=0.199 ev=0.804 agn=1.10 cgn=0.29 aux=0.059 sil=0.974(8161) ent=0.309 kl=0.0136 | 1,232 sps (r=8.76s o=17.84s) | 112.7m
+[PPO  240/275] step= 7,864,320 | wr=0.402 ante=6.71 len=209 | pg=+0.0003 vf=0.0252 wb=0.291 ev=0.741 agn=1.19 cgn=0.33 aux=0.059 sil=0.991(8258) ent=0.302 kl=0.0133 | 1,231 sps (r=8.79s o=17.82s) | 114.1m
+  >>> [DEV-512 @ 7,864,320] greedy wr=0.4199 (215/512, CI=[0.3779, 0.4631]) mean_ante=6.54 trunc=0
+[PPO  243/275] step= 7,962,624 | wr=0.418 ante=6.58 len=203 | pg=+0.0010 vf=0.0220 wb=0.237 ev=0.770 agn=1.13 cgn=0.27 aux=0.051 sil=1.013(8350) ent=0.295 kl=0.0150 | 1,237 sps (r=8.70s o=17.80s) | 115.9m
+[PPO  246/275] step= 8,060,928 | wr=0.395 ante=6.66 len=210 | pg=+0.0001 vf=0.0219 wb=0.187 ev=0.796 agn=0.94 cgn=0.34 aux=0.058 sil=0.989(8455) ent=0.285 kl=0.0131 | 1,228 sps (r=8.89s o=17.78s) | 117.3m
+[PPO  249/275] step= 8,159,232 | wr=0.406 ante=6.50 len=204 | pg=+0.0008 vf=0.0211 wb=0.171 ev=0.807 agn=0.99 cgn=0.25 aux=0.057 sil=0.970(8567) ent=0.302 kl=0.0148 | 1,253 sps (r=8.34s o=17.81s) | 118.6m
+[PPO  252/275] step= 8,257,536 | wr=0.391 ante=6.54 len=204 | pg=+0.0003 vf=0.0213 wb=0.282 ev=0.773 agn=1.09 cgn=0.39 aux=0.054 sil=0.983(8649) ent=0.282 kl=0.0156 | 1,216 sps (r=9.14s o=17.80s) | 119.9m
+Hit time budget 120.4m >= 120.0m; saving & finishing.
+[Stake 3 Green R4 DONE in 120.5m] val-512: best=0.4316(A6.57) latest=0.4121(A6.56) -> picked=best wr=0.4316 (221/512, CI=[0.3894, 0.4749]) ante=6.57
+  >>> Updated Stake 3 best_val.pt + stake3_green_best.pt (wr=0.4316, ante=6.57, from=best)
+  >>> Next-round continuation cursor: latest (no_improve_streak=0)
+
+--- [Stake 3 Green Round 5 (explore, v3=True, from=train_cur, streak=0)] cur_val=0.4316 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=True cap=120.0m steps=9,000,000 seeds=870,000,000+ ---
+[optim] Restored Actor & Critic AdamW state cleanly.
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO    1/275] step=    32,768 | wr=0.000 ante=3.30 len=80 | pg=+0.0042 vf=0.0175 wb=0.002 ev=0.757 agn=0.71 cgn=0.28 aux=0.041 sil=0.000(0) ent=0.295 kl=0.0507 | 1,368 sps (r=7.68s o=16.27s) | 0.4m
+[PPO    3/275] step=    98,304 | wr=0.361 ante=6.30 len=189 | pg=+0.0040 vf=0.0186 wb=0.238 ev=0.716 agn=0.85 cgn=0.40 aux=0.049 sil=1.143(49) ent=0.294 kl=0.0480 | 1,258 sps (r=8.35s o=17.70s) | 1.3m
+[PPO    6/275] step=   196,608 | wr=0.436 ante=6.84 len=209 | pg=+0.0022 vf=0.0182 wb=0.177 ev=0.769 agn=0.79 cgn=0.47 aux=0.046 sil=1.044(156) ent=0.290 kl=0.0452 | 1,242 sps (r=8.64s o=17.74s) | 2.6m
+[PPO    9/275] step=   294,912 | wr=0.424 ante=6.60 len=204 | pg=+0.0018 vf=0.0234 wb=0.200 ev=0.726 agn=0.84 cgn=0.43 aux=0.060 sil=0.980(250) ent=0.350 kl=0.0384 | 1,244 sps (r=8.62s o=17.73s) | 3.9m
+[PPO   12/275] step=   393,216 | wr=0.346 ante=6.32 len=196 | pg=+0.0004 vf=0.0204 wb=0.164 ev=0.746 agn=0.83 cgn=0.40 aux=0.063 sil=0.979(339) ent=0.338 kl=0.0365 | 1,253 sps (r=8.47s o=17.68s) | 5.2m
+[PPO   15/275] step=   491,520 | wr=0.418 ante=6.75 len=209 | pg=+0.0004 vf=0.0184 wb=0.133 ev=0.785 agn=0.75 cgn=0.32 aux=0.057 sil=0.950(459) ent=0.345 kl=0.0301 | 1,233 sps (r=8.85s o=17.71s) | 6.6m
+  >>> [DEV-512 @ 491,520] greedy wr=0.4258 (218/512, CI=[0.3837, 0.469]) mean_ante=6.54 trunc=0
+  >>> Saved new best.pt (dev wr=0.4258, ante=6.54)
+[PPO   18/275] step=   589,824 | wr=0.414 ante=6.61 len=205 | pg=+0.0004 vf=0.0217 wb=0.233 ev=0.733 agn=0.71 cgn=0.46 aux=0.057 sil=0.833(584) ent=0.362 kl=0.0413 | 1,250 sps (r=8.49s o=17.72s) | 8.4m
+[PPO   21/275] step=   688,128 | wr=0.416 ante=6.70 len=207 | pg=-0.0006 vf=0.0187 wb=0.132 ev=0.805 agn=0.74 cgn=0.29 aux=0.057 sil=0.897(698) ent=0.370 kl=0.0292 | 1,231 sps (r=8.88s o=17.74s) | 9.7m
+[PPO   24/275] step=   786,432 | wr=0.395 ante=6.68 len=210 | pg=+0.0000 vf=0.0196 wb=0.175 ev=0.793 agn=0.82 cgn=0.35 aux=0.056 sil=0.936(788) ent=0.371 kl=0.0318 | 1,244 sps (r=8.58s o=17.75s) | 11.0m
+[PPO   27/275] step=   884,736 | wr=0.426 ante=6.67 len=211 | pg=-0.0002 vf=0.0193 wb=0.204 ev=0.776 agn=0.75 cgn=0.34 aux=0.050 sil=0.847(897) ent=0.365 kl=0.0387 | 1,252 sps (r=8.41s o=17.75s) | 12.4m
+[PPO   30/275] step=   983,040 | wr=0.479 ante=6.68 len=210 | pg=-0.0003 vf=0.0208 wb=0.170 ev=0.759 agn=0.76 cgn=0.46 aux=0.049 sil=0.751(1033) ent=0.359 kl=0.0402 | 1,245 sps (r=8.56s o=17.77s) | 13.7m
+  >>> [DEV-512 @ 983,040] greedy wr=0.4180 (214/512, CI=[0.376, 0.4611]) mean_ante=6.55 trunc=0
+[PPO   33/275] step= 1,081,344 | wr=0.396 ante=6.44 len=201 | pg=-0.0005 vf=0.0237 wb=0.186 ev=0.756 agn=0.83 cgn=0.42 aux=0.055 sil=0.850(1142) ent=0.380 kl=0.0321 | 1,243 sps (r=8.62s o=17.74s) | 15.5m
+[PPO   36/275] step= 1,179,648 | wr=0.363 ante=6.48 len=205 | pg=-0.0011 vf=0.0183 wb=0.079 ev=0.811 agn=0.71 cgn=0.37 aux=0.056 sil=0.910(1239) ent=0.380 kl=0.0286 | 1,231 sps (r=8.87s o=17.74s) | 16.9m
+[PPO   39/275] step= 1,277,952 | wr=0.373 ante=6.48 len=204 | pg=+0.0008 vf=0.0211 wb=0.114 ev=0.775 agn=0.86 cgn=0.26 aux=0.057 sil=0.992(1356) ent=0.393 kl=0.0305 | 1,244 sps (r=8.58s o=17.76s) | 18.2m
+[PPO   42/275] step= 1,376,256 | wr=0.363 ante=6.45 len=204 | pg=+0.0005 vf=0.0198 wb=0.149 ev=0.800 agn=1.01 cgn=0.31 aux=0.056 sil=0.972(1441) ent=0.387 kl=0.0323 | 1,262 sps (r=8.22s o=17.75s) | 19.5m
+[PPO   45/275] step= 1,474,560 | wr=0.365 ante=6.33 len=197 | pg=-0.0009 vf=0.0226 wb=0.169 ev=0.765 agn=0.68 cgn=0.30 aux=0.071 sil=0.972(1548) ent=0.372 kl=0.0306 | 1,250 sps (r=8.46s o=17.76s) | 20.8m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.4180 (214/512, CI=[0.376, 0.4611]) mean_ante=6.46 trunc=0
+[PPO   48/275] step= 1,572,864 | wr=0.332 ante=6.26 len=195 | pg=-0.0021 vf=0.0183 wb=0.156 ev=0.783 agn=0.69 cgn=0.27 aux=0.057 sil=0.907(1660) ent=0.386 kl=0.0274 | 1,259 sps (r=8.25s o=17.78s) | 22.6m
+[PPO   51/275] step= 1,671,168 | wr=0.359 ante=6.45 len=199 | pg=+0.0009 vf=0.0218 wb=0.162 ev=0.750 agn=0.80 cgn=0.38 aux=0.061 sil=0.888(1753) ent=0.407 kl=0.0316 | 1,260 sps (r=8.24s o=17.77s) | 23.9m
+[PPO   54/275] step= 1,769,472 | wr=0.334 ante=6.38 len=197 | pg=-0.0010 vf=0.0189 wb=0.187 ev=0.758 agn=0.74 cgn=0.31 aux=0.054 sil=0.955(1858) ent=0.410 kl=0.0280 | 1,264 sps (r=8.11s o=17.81s) | 25.2m
+[PPO   57/275] step= 1,867,776 | wr=0.354 ante=6.24 len=192 | pg=+0.0012 vf=0.0192 wb=0.120 ev=0.784 agn=0.83 cgn=0.29 aux=0.061 sil=1.009(1978) ent=0.412 kl=0.0283 | 1,254 sps (r=8.33s o=17.81s) | 26.5m
+[PPO   60/275] step= 1,966,080 | wr=0.344 ante=6.35 len=192 | pg=-0.0018 vf=0.0195 wb=0.120 ev=0.775 agn=0.60 cgn=0.29 aux=0.059 sil=0.942(2090) ent=0.430 kl=0.0249 | 1,254 sps (r=8.30s o=17.82s) | 27.8m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.4238 (217/512, CI=[0.3817, 0.467]) mean_ante=6.49 trunc=0
+[PPO   63/275] step= 2,064,384 | wr=0.361 ante=6.55 len=199 | pg=-0.0006 vf=0.0189 wb=0.193 ev=0.782 agn=0.74 cgn=0.46 aux=0.047 sil=0.979(2187) ent=0.436 kl=0.0280 | 1,247 sps (r=8.48s o=17.81s) | 29.7m
+[PPO   66/275] step= 2,162,688 | wr=0.424 ante=6.66 len=201 | pg=-0.0004 vf=0.0197 wb=0.154 ev=0.786 agn=0.74 cgn=0.29 aux=0.052 sil=0.901(2294) ent=0.414 kl=0.0276 | 1,238 sps (r=8.64s o=17.83s) | 31.0m
+[PPO   69/275] step= 2,260,992 | wr=0.369 ante=6.47 len=193 | pg=-0.0004 vf=0.0215 wb=0.124 ev=0.787 agn=0.84 cgn=0.28 aux=0.060 sil=0.856(2372) ent=0.421 kl=0.0265 | 1,235 sps (r=8.72s o=17.81s) | 32.3m
+[PPO   72/275] step= 2,359,296 | wr=0.344 ante=6.33 len=191 | pg=+0.0004 vf=0.0208 wb=0.167 ev=0.763 agn=0.84 cgn=0.32 aux=0.062 sil=0.938(2459) ent=0.385 kl=0.0314 | 1,259 sps (r=8.21s o=17.82s) | 33.6m
+[PPO   75/275] step= 2,457,600 | wr=0.338 ante=6.46 len=200 | pg=+0.0044 vf=0.0210 wb=0.219 ev=0.780 agn=0.85 cgn=0.37 aux=0.059 sil=0.955(2565) ent=0.396 kl=0.0330 | 1,253 sps (r=8.33s o=17.83s) | 34.9m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3672 (188/512, CI=[0.3266, 0.4098]) mean_ante=6.39 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.359 ante=6.35 len=193 | pg=-0.0010 vf=0.0208 wb=0.106 ev=0.800 agn=0.71 cgn=0.25 aux=0.065 sil=0.951(2671) ent=0.393 kl=0.0269 | 1,244 sps (r=8.54s o=17.81s) | 36.7m
+[PPO   81/275] step= 2,654,208 | wr=0.312 ante=6.40 len=198 | pg=-0.0017 vf=0.0190 wb=0.138 ev=0.790 agn=0.75 cgn=0.35 aux=0.057 sil=0.932(2746) ent=0.387 kl=0.0307 | 1,267 sps (r=8.04s o=17.81s) | 38.1m
+[PPO   84/275] step= 2,752,512 | wr=0.336 ante=6.47 len=203 | pg=+0.0007 vf=0.0181 wb=0.122 ev=0.805 agn=0.94 cgn=0.28 aux=0.061 sil=0.967(2824) ent=0.386 kl=0.0310 | 1,254 sps (r=8.32s o=17.81s) | 39.4m
+[PPO   87/275] step= 2,850,816 | wr=0.314 ante=6.25 len=193 | pg=-0.0015 vf=0.0202 wb=0.113 ev=0.809 agn=0.71 cgn=0.33 aux=0.065 sil=0.958(2913) ent=0.390 kl=0.0235 | 1,250 sps (r=8.39s o=17.82s) | 40.7m
+[PPO   90/275] step= 2,949,120 | wr=0.344 ante=6.36 len=193 | pg=-0.0005 vf=0.0186 wb=0.145 ev=0.803 agn=0.77 cgn=0.32 aux=0.056 sil=0.971(3003) ent=0.387 kl=0.0242 | 1,241 sps (r=8.59s o=17.80s) | 42.0m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.4082 (209/512, CI=[0.3665, 0.4513]) mean_ante=6.39 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.369 ante=6.35 len=193 | pg=-0.0025 vf=0.0255 wb=0.218 ev=0.742 agn=0.64 cgn=0.42 aux=0.070 sil=0.984(3116) ent=0.407 kl=0.0225 | 1,252 sps (r=8.35s o=17.82s) | 43.8m
+[PPO   96/275] step= 3,145,728 | wr=0.359 ante=6.41 len=195 | pg=-0.0012 vf=0.0198 wb=0.096 ev=0.783 agn=0.78 cgn=0.24 aux=0.052 sil=0.970(3226) ent=0.382 kl=0.0231 | 1,248 sps (r=8.45s o=17.81s) | 45.2m
+[PPO   99/275] step= 3,244,032 | wr=0.369 ante=6.48 len=197 | pg=-0.0007 vf=0.0198 wb=0.162 ev=0.795 agn=0.79 cgn=0.32 aux=0.045 sil=0.898(3330) ent=0.396 kl=0.0264 | 1,232 sps (r=8.79s o=17.80s) | 46.5m
+[PPO  102/275] step= 3,342,336 | wr=0.369 ante=6.59 len=203 | pg=-0.0015 vf=0.0196 wb=0.192 ev=0.791 agn=0.81 cgn=0.37 aux=0.054 sil=0.881(3444) ent=0.401 kl=0.0206 | 1,251 sps (r=8.40s o=17.80s) | 47.8m
+[PPO  105/275] step= 3,440,640 | wr=0.342 ante=6.40 len=200 | pg=-0.0010 vf=0.0216 wb=0.135 ev=0.768 agn=0.78 cgn=0.32 aux=0.059 sil=0.876(3538) ent=0.416 kl=0.0197 | 1,253 sps (r=8.33s o=17.82s) | 49.1m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.3926 (201/512, CI=[0.3512, 0.4355]) mean_ante=6.42 trunc=0
+[PPO  108/275] step= 3,538,944 | wr=0.352 ante=6.28 len=194 | pg=-0.0016 vf=0.0222 wb=0.188 ev=0.772 agn=0.71 cgn=0.28 aux=0.062 sil=0.962(3627) ent=0.409 kl=0.0210 | 1,251 sps (r=8.40s o=17.79s) | 51.0m
+[PPO  111/275] step= 3,637,248 | wr=0.367 ante=6.37 len=202 | pg=-0.0013 vf=0.0210 wb=0.120 ev=0.775 agn=0.72 cgn=0.27 aux=0.057 sil=0.989(3720) ent=0.408 kl=0.0195 | 1,255 sps (r=8.30s o=17.81s) | 52.3m
+[PPO  114/275] step= 3,735,552 | wr=0.377 ante=6.32 len=200 | pg=+0.0004 vf=0.0218 wb=0.153 ev=0.771 agn=0.98 cgn=0.27 aux=0.056 sil=0.961(3831) ent=0.397 kl=0.0219 | 1,245 sps (r=8.52s o=17.81s) | 53.6m
+[PPO  117/275] step= 3,833,856 | wr=0.357 ante=6.37 len=202 | pg=-0.0020 vf=0.0230 wb=0.205 ev=0.722 agn=0.69 cgn=0.36 aux=0.061 sil=0.955(3914) ent=0.373 kl=0.0207 | 1,236 sps (r=8.69s o=17.82s) | 54.9m
+[PPO  120/275] step= 3,932,160 | wr=0.393 ante=6.54 len=207 | pg=-0.0006 vf=0.0217 wb=0.175 ev=0.750 agn=0.95 cgn=0.32 aux=0.055 sil=0.888(4009) ent=0.395 kl=0.0198 | 1,249 sps (r=8.43s o=17.81s) | 56.2m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.50 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.389 ante=6.45 len=203 | pg=+0.0004 vf=0.0221 wb=0.148 ev=0.765 agn=0.91 cgn=0.27 aux=0.056 sil=0.922(4107) ent=0.397 kl=0.0277 | 1,262 sps (r=8.18s o=17.79s) | 58.0m
+[PPO  126/275] step= 4,128,768 | wr=0.414 ante=6.59 len=208 | pg=-0.0007 vf=0.0194 wb=0.235 ev=0.781 agn=0.79 cgn=0.42 aux=0.053 sil=0.909(4210) ent=0.381 kl=0.0206 | 1,240 sps (r=8.64s o=17.79s) | 59.4m
+[PPO  129/275] step= 4,227,072 | wr=0.402 ante=6.35 len=199 | pg=-0.0004 vf=0.0224 wb=0.204 ev=0.756 agn=0.82 cgn=0.29 aux=0.063 sil=0.940(4313) ent=0.383 kl=0.0210 | 1,257 sps (r=8.25s o=17.82s) | 60.7m
+[PPO  132/275] step= 4,325,376 | wr=0.373 ante=6.33 len=198 | pg=-0.0008 vf=0.0216 wb=0.208 ev=0.761 agn=0.73 cgn=0.28 aux=0.061 sil=0.918(4417) ent=0.356 kl=0.0178 | 1,244 sps (r=8.52s o=17.82s) | 62.0m
+[PPO  135/275] step= 4,423,680 | wr=0.418 ante=6.49 len=204 | pg=-0.0007 vf=0.0213 wb=0.153 ev=0.776 agn=0.78 cgn=0.30 aux=0.065 sil=0.882(4533) ent=0.369 kl=0.0245 | 1,241 sps (r=8.58s o=17.82s) | 63.3m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.4160 (213/512, CI=[0.3741, 0.4592]) mean_ante=6.56 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.355 ante=6.48 len=204 | pg=-0.0011 vf=0.0203 wb=0.127 ev=0.789 agn=0.85 cgn=0.24 aux=0.060 sil=0.896(4636) ent=0.377 kl=0.0178 | 1,256 sps (r=8.29s o=17.81s) | 65.1m
+[PPO  141/275] step= 4,620,288 | wr=0.391 ante=6.42 len=202 | pg=-0.0014 vf=0.0176 wb=0.092 ev=0.829 agn=0.73 cgn=0.25 aux=0.045 sil=0.888(4751) ent=0.358 kl=0.0198 | 1,259 sps (r=8.21s o=17.82s) | 66.4m
+[PPO  144/275] step= 4,718,592 | wr=0.428 ante=6.64 len=211 | pg=-0.0008 vf=0.0191 wb=0.189 ev=0.771 agn=0.92 cgn=0.30 aux=0.045 sil=0.932(4858) ent=0.334 kl=0.0193 | 1,237 sps (r=8.68s o=17.80s) | 67.7m
+[PPO  147/275] step= 4,816,896 | wr=0.457 ante=6.80 len=215 | pg=+0.0006 vf=0.0197 wb=0.180 ev=0.770 agn=0.79 cgn=0.29 aux=0.051 sil=0.873(4968) ent=0.345 kl=0.0203 | 1,226 sps (r=8.90s o=17.82s) | 69.0m
+[PPO  150/275] step= 4,915,200 | wr=0.443 ante=6.81 len=216 | pg=-0.0010 vf=0.0229 wb=0.203 ev=0.735 agn=0.81 cgn=0.28 aux=0.048 sil=0.891(5077) ent=0.357 kl=0.0198 | 1,235 sps (r=8.70s o=17.84s) | 70.4m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.4004 (205/512, CI=[0.3588, 0.4434]) mean_ante=6.55 trunc=0
+[PPO  153/275] step= 5,013,504 | wr=0.432 ante=6.78 len=214 | pg=-0.0016 vf=0.0207 wb=0.209 ev=0.769 agn=0.71 cgn=0.32 aux=0.049 sil=0.909(5185) ent=0.340 kl=0.0192 | 1,244 sps (r=8.53s o=17.81s) | 72.2m
+[PPO  156/275] step= 5,111,808 | wr=0.436 ante=6.72 len=212 | pg=-0.0009 vf=0.0199 wb=0.198 ev=0.771 agn=0.84 cgn=0.31 aux=0.046 sil=0.922(5273) ent=0.339 kl=0.0170 | 1,256 sps (r=8.31s o=17.79s) | 73.5m
+[PPO  159/275] step= 5,210,112 | wr=0.404 ante=6.53 len=206 | pg=-0.0016 vf=0.0244 wb=0.214 ev=0.765 agn=0.78 cgn=0.32 aux=0.054 sil=0.902(5368) ent=0.373 kl=0.0189 | 1,239 sps (r=8.61s o=17.83s) | 74.9m
+[PPO  162/275] step= 5,308,416 | wr=0.412 ante=6.47 len=205 | pg=+0.0002 vf=0.0229 wb=0.268 ev=0.772 agn=0.89 cgn=0.33 aux=0.056 sil=0.925(5483) ent=0.348 kl=0.0167 | 1,250 sps (r=8.38s o=17.84s) | 76.2m
+[PPO  165/275] step= 5,406,720 | wr=0.373 ante=6.49 len=204 | pg=-0.0007 vf=0.0230 wb=0.196 ev=0.772 agn=0.78 cgn=0.24 aux=0.053 sil=0.918(5577) ent=0.359 kl=0.0178 | 1,228 sps (r=8.84s o=17.84s) | 77.5m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.4297 (220/512, CI=[0.3875, 0.4729]) mean_ante=6.56 trunc=0
+  >>> Saved new best.pt (dev wr=0.4297, ante=6.56)
+[PPO  168/275] step= 5,505,024 | wr=0.369 ante=6.48 len=202 | pg=-0.0003 vf=0.0250 wb=0.268 ev=0.747 agn=0.78 cgn=0.31 aux=0.064 sil=0.922(5687) ent=0.372 kl=0.0184 | 1,235 sps (r=8.72s o=17.82s) | 79.4m
+[PPO  171/275] step= 5,603,328 | wr=0.371 ante=6.50 len=201 | pg=-0.0004 vf=0.0216 wb=0.189 ev=0.769 agn=0.95 cgn=0.26 aux=0.057 sil=0.896(5783) ent=0.344 kl=0.0172 | 1,238 sps (r=8.64s o=17.83s) | 80.7m
+[PPO  174/275] step= 5,701,632 | wr=0.410 ante=6.54 len=204 | pg=-0.0013 vf=0.0250 wb=0.233 ev=0.742 agn=0.83 cgn=0.29 aux=0.059 sil=0.879(5898) ent=0.367 kl=0.0157 | 1,259 sps (r=8.22s o=17.80s) | 82.0m
+[PPO  177/275] step= 5,799,936 | wr=0.363 ante=6.39 len=199 | pg=+0.0000 vf=0.0246 wb=0.225 ev=0.754 agn=0.90 cgn=0.27 aux=0.065 sil=0.891(5995) ent=0.358 kl=0.0182 | 1,242 sps (r=8.56s o=17.82s) | 83.3m
+[PPO  180/275] step= 5,898,240 | wr=0.357 ante=6.38 len=197 | pg=-0.0009 vf=0.0225 wb=0.211 ev=0.764 agn=0.81 cgn=0.29 aux=0.060 sil=0.889(6097) ent=0.361 kl=0.0178 | 1,254 sps (r=8.34s o=17.80s) | 84.7m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.4219 (216/512, CI=[0.3798, 0.4651]) mean_ante=6.50 trunc=0
+[PPO  183/275] step= 5,996,544 | wr=0.320 ante=6.35 len=200 | pg=-0.0008 vf=0.0224 wb=0.264 ev=0.764 agn=0.88 cgn=0.26 aux=0.062 sil=0.874(6192) ent=0.367 kl=0.0142 | 1,246 sps (r=8.57s o=17.73s) | 86.5m
+[PPO  186/275] step= 6,094,848 | wr=0.342 ante=6.34 len=200 | pg=-0.0006 vf=0.0223 wb=0.204 ev=0.757 agn=0.96 cgn=0.26 aux=0.064 sil=0.910(6290) ent=0.362 kl=0.0202 | 1,259 sps (r=8.30s o=17.73s) | 87.8m
+[PPO  189/275] step= 6,193,152 | wr=0.377 ante=6.44 len=205 | pg=-0.0012 vf=0.0228 wb=0.237 ev=0.748 agn=0.86 cgn=0.29 aux=0.051 sil=0.945(6403) ent=0.344 kl=0.0174 | 1,261 sps (r=8.27s o=17.72s) | 89.1m
+[PPO  192/275] step= 6,291,456 | wr=0.404 ante=6.49 len=205 | pg=-0.0004 vf=0.0210 wb=0.186 ev=0.774 agn=0.98 cgn=0.25 aux=0.059 sil=0.888(6504) ent=0.339 kl=0.0143 | 1,257 sps (r=8.32s o=17.74s) | 90.4m
+[PPO  195/275] step= 6,389,760 | wr=0.418 ante=6.59 len=208 | pg=-0.0011 vf=0.0255 wb=0.256 ev=0.736 agn=0.81 cgn=0.32 aux=0.068 sil=0.895(6624) ent=0.345 kl=0.0152 | 1,239 sps (r=8.72s o=17.72s) | 91.7m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.3926 (201/512, CI=[0.3512, 0.4355]) mean_ante=6.54 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.389 ante=6.52 len=205 | pg=-0.0009 vf=0.0255 wb=0.252 ev=0.727 agn=0.91 cgn=0.25 aux=0.062 sil=0.939(6728) ent=0.341 kl=0.0146 | 1,261 sps (r=8.27s o=17.72s) | 93.6m
+[PPO  201/275] step= 6,586,368 | wr=0.426 ante=6.65 len=212 | pg=+0.0001 vf=0.0222 wb=0.273 ev=0.753 agn=0.96 cgn=0.35 aux=0.058 sil=0.920(6843) ent=0.333 kl=0.0191 | 1,239 sps (r=8.73s o=17.73s) | 94.9m
+[PPO  204/275] step= 6,684,672 | wr=0.377 ante=6.59 len=207 | pg=-0.0002 vf=0.0215 wb=0.242 ev=0.779 agn=1.65 cgn=0.27 aux=0.054 sil=0.917(6929) ent=0.331 kl=0.0150 | 1,274 sps (r=8.00s o=17.73s) | 96.2m
+[PPO  207/275] step= 6,782,976 | wr=0.393 ante=6.46 len=201 | pg=-0.0014 vf=0.0225 wb=0.236 ev=0.784 agn=0.85 cgn=0.25 aux=0.063 sil=0.905(7024) ent=0.329 kl=0.0133 | 1,249 sps (r=8.47s o=17.77s) | 97.5m
+[PPO  210/275] step= 6,881,280 | wr=0.402 ante=6.51 len=202 | pg=-0.0004 vf=0.0222 wb=0.238 ev=0.779 agn=0.89 cgn=0.26 aux=0.052 sil=0.898(7125) ent=0.327 kl=0.0143 | 1,252 sps (r=8.44s o=17.73s) | 98.8m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.4297 (220/512, CI=[0.3875, 0.4729]) mean_ante=6.58 trunc=0
+  >>> Saved new best.pt (dev wr=0.4297, ante=6.58)
+[PPO  213/275] step= 6,979,584 | wr=0.434 ante=6.67 len=211 | pg=-0.0015 vf=0.0217 wb=0.217 ev=0.777 agn=0.77 cgn=0.27 aux=0.060 sil=0.917(7230) ent=0.326 kl=0.0123 | 1,264 sps (r=8.21s o=17.71s) | 100.7m
+[PPO  216/275] step= 7,077,888 | wr=0.389 ante=6.59 len=208 | pg=-0.0009 vf=0.0231 wb=0.222 ev=0.780 agn=0.83 cgn=0.25 aux=0.061 sil=0.895(7310) ent=0.313 kl=0.0133 | 1,260 sps (r=8.26s o=17.74s) | 102.0m
+[PPO  219/275] step= 7,176,192 | wr=0.428 ante=6.57 len=207 | pg=-0.0003 vf=0.0194 wb=0.198 ev=0.808 agn=0.82 cgn=0.27 aux=0.045 sil=0.921(7411) ent=0.308 kl=0.0126 | 1,264 sps (r=8.27s o=17.66s) | 103.3m
+[PPO  222/275] step= 7,274,496 | wr=0.400 ante=6.47 len=207 | pg=-0.0011 vf=0.0251 wb=0.239 ev=0.743 agn=1.19 cgn=0.30 aux=0.067 sil=0.890(7507) ent=0.329 kl=0.0142 | 1,273 sps (r=8.09s o=17.65s) | 104.6m
+[PPO  225/275] step= 7,372,800 | wr=0.391 ante=6.55 len=208 | pg=-0.0010 vf=0.0222 wb=0.206 ev=0.789 agn=0.97 cgn=0.27 aux=0.061 sil=0.910(7608) ent=0.321 kl=0.0143 | 1,266 sps (r=8.23s o=17.65s) | 105.9m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.3945 (202/512, CI=[0.3531, 0.4375]) mean_ante=6.47 trunc=0
+[PPO  228/275] step= 7,471,104 | wr=0.408 ante=6.43 len=205 | pg=-0.0009 vf=0.0224 wb=0.219 ev=0.791 agn=0.94 cgn=0.33 aux=0.066 sil=0.947(7690) ent=0.320 kl=0.0119 | 1,274 sps (r=8.08s o=17.64s) | 107.7m
+[PPO  231/275] step= 7,569,408 | wr=0.365 ante=6.41 len=204 | pg=+0.0003 vf=0.0232 wb=0.218 ev=0.776 agn=1.06 cgn=0.24 aux=0.061 sil=0.962(7805) ent=0.324 kl=0.0133 | 1,258 sps (r=8.39s o=17.66s) | 109.0m
+[PPO  234/275] step= 7,667,712 | wr=0.363 ante=6.36 len=201 | pg=-0.0005 vf=0.0221 wb=0.220 ev=0.778 agn=1.00 cgn=0.29 aux=0.057 sil=0.970(7895) ent=0.333 kl=0.0153 | 1,271 sps (r=8.14s o=17.65s) | 110.2m
+[PPO  237/275] step= 7,766,016 | wr=0.350 ante=6.27 len=197 | pg=-0.0001 vf=0.0208 wb=0.148 ev=0.799 agn=1.05 cgn=0.27 aux=0.054 sil=0.924(7987) ent=0.322 kl=0.0131 | 1,254 sps (r=8.49s o=17.65s) | 111.5m
+[PPO  240/275] step= 7,864,320 | wr=0.402 ante=6.55 len=207 | pg=-0.0004 vf=0.0242 wb=0.254 ev=0.764 agn=1.00 cgn=0.31 aux=0.055 sil=0.931(8093) ent=0.315 kl=0.0175 | 1,258 sps (r=8.42s o=17.64s) | 112.8m
+  >>> [DEV-512 @ 7,864,320] greedy wr=0.4453 (228/512, CI=[0.4028, 0.4886]) mean_ante=6.54 trunc=0
+  >>> Saved new best.pt (dev wr=0.4453, ante=6.54)
+[PPO  243/275] step= 7,962,624 | wr=0.441 ante=6.67 len=211 | pg=+0.0009 vf=0.0208 wb=0.223 ev=0.784 agn=1.37 cgn=0.28 aux=0.050 sil=0.972(8190) ent=0.298 kl=0.0123 | 1,270 sps (r=8.15s o=17.64s) | 114.6m
+[PPO  246/275] step= 8,060,928 | wr=0.406 ante=6.65 len=212 | pg=-0.0005 vf=0.0227 wb=0.237 ev=0.778 agn=0.96 cgn=0.27 aux=0.052 sil=0.975(8283) ent=0.305 kl=0.0127 | 1,263 sps (r=8.30s o=17.65s) | 115.9m
+[PPO  249/275] step= 8,159,232 | wr=0.395 ante=6.57 len=210 | pg=-0.0004 vf=0.0217 wb=0.253 ev=0.793 agn=0.93 cgn=0.29 aux=0.050 sil=0.959(8387) ent=0.299 kl=0.0142 | 1,274 sps (r=8.07s o=17.64s) | 117.2m
+[PPO  252/275] step= 8,257,536 | wr=0.395 ante=6.53 len=209 | pg=-0.0002 vf=0.0205 wb=0.255 ev=0.790 agn=0.97 cgn=0.28 aux=0.057 sil=0.950(8472) ent=0.295 kl=0.0167 | 1,275 sps (r=8.03s o=17.66s) | 118.5m
+[PPO  255/275] step= 8,355,840 | wr=0.420 ante=6.66 len=212 | pg=-0.0002 vf=0.0241 wb=0.259 ev=0.751 agn=1.07 cgn=0.27 aux=0.057 sil=0.973(8566) ent=0.295 kl=0.0134 | 1,266 sps (r=8.22s o=17.66s) | 119.8m
+  >>> [DEV-512 @ 8,355,840] greedy wr=0.4297 (220/512, CI=[0.3875, 0.4729]) mean_ante=6.45 trunc=0
+Hit time budget 120.8m >= 120.0m; saving & finishing.
+[Stake 3 Green R5 DONE in 120.8m] val-512: best=0.4453(A6.54) latest=0.4297(A6.47) -> picked=best wr=0.4453 (228/512, CI=[0.4028, 0.4886]) ante=6.54
+  >>> Updated Stake 3 best_val.pt + stake3_green_best.pt (wr=0.4453, ante=6.54, from=best)
+  >>> Next-round continuation cursor: latest (no_improve_streak=0)
+
+--- [Stake 3 Green Round 6 (adapt, v3=True, from=train_cur, streak=0)] cur_val=0.4453 target=0.6000 gamma=0.999 win_r=40.0 T=128 scale=0.00->0.00 keep_opt=True cap=120.0m steps=9,000,000 seeds=872,000,000+ ---
+[optim] Restored Actor & Critic AdamW state cleanly.
+device=cuda amp=cuda-bf16 params=10,522,230 (actor=8,363,188 critic=2,159,042) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=12 T=128 batch=32,768 rs=0.025 vf=huber G=8 grpo=0.25 sil=0.012 scale=0.00->0.00 rep=0.12
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/train_cur.pt (weights_only=True, keep_optim=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 275 updates (target 9,000,000 steps, cap 120m) ===
+[PPO    1/275] step=    32,768 | wr=0.000 ante=3.07 len=80 | pg=+0.0068 vf=0.0207 wb=0.002 ev=0.662 agn=1.09 cgn=0.18 aux=0.043 sil=0.000(0) ent=0.286 kl=0.0578 | 1,361 sps (r=7.88s o=16.20s) | 0.4m
+[PPO    3/275] step=    98,304 | wr=0.391 ante=6.59 len=212 | pg=+0.0026 vf=0.0155 wb=0.181 ev=0.734 agn=1.04 cgn=0.40 aux=0.042 sil=0.980(71) ent=0.302 kl=0.0470 | 1,282 sps (r=7.94s o=17.62s) | 1.3m
+[PPO    6/275] step=   196,608 | wr=0.436 ante=6.55 len=215 | pg=+0.0032 vf=0.0210 wb=0.178 ev=0.767 agn=1.11 cgn=0.30 aux=0.062 sil=1.006(168) ent=0.313 kl=0.0325 | 1,247 sps (r=8.58s o=17.68s) | 2.6m
+[PPO    9/275] step=   294,912 | wr=0.350 ante=6.09 len=198 | pg=+0.0020 vf=0.0214 wb=0.118 ev=0.809 agn=0.91 cgn=0.28 aux=0.064 sil=0.957(260) ent=0.318 kl=0.0311 | 1,266 sps (r=8.22s o=17.67s) | 3.9m
+[PPO   12/275] step=   393,216 | wr=0.398 ante=6.26 len=200 | pg=+0.0008 vf=0.0217 wb=0.171 ev=0.784 agn=0.75 cgn=0.35 aux=0.056 sil=0.925(359) ent=0.338 kl=0.0285 | 1,238 sps (r=8.81s o=17.66s) | 5.2m
+[PPO   15/275] step=   491,520 | wr=0.439 ante=6.47 len=204 | pg=-0.0005 vf=0.0226 wb=0.196 ev=0.779 agn=0.74 cgn=0.34 aux=0.055 sil=0.921(491) ent=0.342 kl=0.0246 | 1,226 sps (r=9.07s o=17.66s) | 6.5m
+  >>> [DEV-512 @ 491,520] greedy wr=0.4082 (209/512, CI=[0.3665, 0.4513]) mean_ante=6.50 trunc=0
+  >>> Saved new best.pt (dev wr=0.4082, ante=6.50)
+[PPO   18/275] step=   589,824 | wr=0.387 ante=6.43 len=205 | pg=+0.0013 vf=0.0228 wb=0.145 ev=0.751 agn=0.80 cgn=0.35 aux=0.060 sil=0.901(602) ent=0.369 kl=0.0249 | 1,256 sps (r=8.43s o=17.67s) | 8.4m
+[PPO   21/275] step=   688,128 | wr=0.393 ante=6.40 len=202 | pg=-0.0005 vf=0.0198 wb=0.146 ev=0.784 agn=0.73 cgn=0.39 aux=0.057 sil=0.921(719) ent=0.365 kl=0.0237 | 1,273 sps (r=8.07s o=17.66s) | 9.7m
+[PPO   24/275] step=   786,432 | wr=0.361 ante=6.41 len=208 | pg=-0.0003 vf=0.0196 wb=0.169 ev=0.784 agn=0.71 cgn=0.29 aux=0.059 sil=0.903(816) ent=0.373 kl=0.0229 | 1,269 sps (r=8.13s o=17.69s) | 11.0m
+[PPO   27/275] step=   884,736 | wr=0.371 ante=6.57 len=212 | pg=+0.0011 vf=0.0211 wb=0.159 ev=0.759 agn=0.87 cgn=0.39 aux=0.055 sil=1.015(907) ent=0.354 kl=0.0301 | 1,255 sps (r=8.47s o=17.65s) | 12.3m
+[PPO   30/275] step=   983,040 | wr=0.402 ante=6.62 len=212 | pg=-0.0005 vf=0.0228 wb=0.215 ev=0.772 agn=0.87 cgn=0.30 aux=0.061 sil=0.956(1014) ent=0.377 kl=0.0260 | 1,255 sps (r=8.46s o=17.65s) | 13.6m
+  >>> [DEV-512 @ 983,040] greedy wr=0.3789 (194/512, CI=[0.3379, 0.4217]) mean_ante=6.47 trunc=0
+[PPO   33/275] step= 1,081,344 | wr=0.412 ante=6.53 len=204 | pg=-0.0006 vf=0.0219 wb=0.157 ev=0.763 agn=0.73 cgn=0.34 aux=0.054 sil=0.935(1110) ent=0.379 kl=0.0248 | 1,243 sps (r=8.70s o=17.66s) | 15.4m
+[PPO   36/275] step= 1,179,648 | wr=0.381 ante=6.41 len=201 | pg=-0.0010 vf=0.0242 wb=0.161 ev=0.733 agn=0.71 cgn=0.36 aux=0.067 sil=0.940(1213) ent=0.373 kl=0.0220 | 1,249 sps (r=8.57s o=17.67s) | 16.7m
+[PPO   39/275] step= 1,277,952 | wr=0.361 ante=6.17 len=191 | pg=-0.0001 vf=0.0226 wb=0.147 ev=0.737 agn=0.81 cgn=0.36 aux=0.067 sil=0.979(1341) ent=0.382 kl=0.0198 | 1,260 sps (r=8.36s o=17.66s) | 18.0m
+[PPO   42/275] step= 1,376,256 | wr=0.387 ante=6.28 len=193 | pg=-0.0003 vf=0.0207 wb=0.145 ev=0.779 agn=0.74 cgn=0.29 aux=0.052 sil=0.961(1448) ent=0.379 kl=0.0230 | 1,242 sps (r=8.70s o=17.68s) | 19.3m
+[PPO   45/275] step= 1,474,560 | wr=0.377 ante=6.30 len=197 | pg=-0.0008 vf=0.0196 wb=0.192 ev=0.795 agn=0.75 cgn=0.35 aux=0.059 sil=0.933(1553) ent=0.365 kl=0.0252 | 1,247 sps (r=8.60s o=17.67s) | 20.6m
+  >>> [DEV-512 @ 1,474,560] greedy wr=0.4043 (207/512, CI=[0.3627, 0.4474]) mean_ante=6.51 trunc=0
+[PPO   48/275] step= 1,572,864 | wr=0.402 ante=6.37 len=200 | pg=+0.0000 vf=0.0234 wb=0.206 ev=0.754 agn=0.74 cgn=0.40 aux=0.057 sil=0.982(1667) ent=0.349 kl=0.0247 | 1,250 sps (r=8.53s o=17.68s) | 22.5m
+[PPO   51/275] step= 1,671,168 | wr=0.406 ante=6.44 len=203 | pg=-0.0009 vf=0.0224 wb=0.134 ev=0.756 agn=0.70 cgn=0.35 aux=0.064 sil=0.886(1786) ent=0.353 kl=0.0223 | 1,243 sps (r=8.71s o=17.65s) | 23.8m
+[PPO   54/275] step= 1,769,472 | wr=0.395 ante=6.40 len=201 | pg=-0.0004 vf=0.0239 wb=0.203 ev=0.742 agn=0.73 cgn=0.33 aux=0.067 sil=0.975(1891) ent=0.350 kl=0.0235 | 1,263 sps (r=8.28s o=17.66s) | 25.1m
+[PPO   57/275] step= 1,867,776 | wr=0.396 ante=6.51 len=203 | pg=+0.0008 vf=0.0200 wb=0.113 ev=0.808 agn=0.78 cgn=0.31 aux=0.053 sil=1.034(1998) ent=0.361 kl=0.0257 | 1,239 sps (r=8.76s o=17.69s) | 26.4m
+[PPO   60/275] step= 1,966,080 | wr=0.371 ante=6.40 len=199 | pg=-0.0004 vf=0.0213 wb=0.195 ev=0.788 agn=0.69 cgn=0.34 aux=0.068 sil=0.965(2096) ent=0.359 kl=0.0232 | 1,271 sps (r=8.11s o=17.66s) | 27.7m
+  >>> [DEV-512 @ 1,966,080] greedy wr=0.4238 (217/512, CI=[0.3817, 0.467]) mean_ante=6.50 trunc=0
+  >>> Saved new best.pt (dev wr=0.4238, ante=6.50)
+[PPO   63/275] step= 2,064,384 | wr=0.334 ante=6.43 len=205 | pg=-0.0008 vf=0.0209 wb=0.192 ev=0.754 agn=0.82 cgn=0.28 aux=0.057 sil=0.944(2187) ent=0.360 kl=0.0238 | 1,258 sps (r=8.39s o=17.66s) | 29.5m
+[PPO   66/275] step= 2,162,688 | wr=0.379 ante=6.66 len=212 | pg=-0.0006 vf=0.0232 wb=0.212 ev=0.748 agn=0.85 cgn=0.36 aux=0.068 sil=0.928(2286) ent=0.348 kl=0.0208 | 1,251 sps (r=8.50s o=17.70s) | 30.9m
+[PPO   69/275] step= 2,260,992 | wr=0.385 ante=6.48 len=206 | pg=-0.0004 vf=0.0201 wb=0.159 ev=0.786 agn=0.69 cgn=0.34 aux=0.058 sil=0.881(2376) ent=0.365 kl=0.0185 | 1,243 sps (r=8.70s o=17.67s) | 32.2m
+[PPO   72/275] step= 2,359,296 | wr=0.385 ante=6.47 len=208 | pg=-0.0004 vf=0.0188 wb=0.171 ev=0.786 agn=0.85 cgn=0.29 aux=0.060 sil=0.910(2484) ent=0.347 kl=0.0204 | 1,244 sps (r=8.67s o=17.67s) | 33.5m
+[PPO   75/275] step= 2,457,600 | wr=0.398 ante=6.52 len=208 | pg=-0.0010 vf=0.0200 wb=0.189 ev=0.778 agn=0.83 cgn=0.27 aux=0.058 sil=0.921(2588) ent=0.341 kl=0.0216 | 1,256 sps (r=8.42s o=17.66s) | 34.8m
+  >>> [DEV-512 @ 2,457,600] greedy wr=0.3867 (198/512, CI=[0.3455, 0.4296]) mean_ante=6.43 trunc=0
+[PPO   78/275] step= 2,555,904 | wr=0.406 ante=6.40 len=203 | pg=-0.0017 vf=0.0219 wb=0.230 ev=0.781 agn=0.66 cgn=0.37 aux=0.054 sil=0.917(2684) ent=0.351 kl=0.0178 | 1,228 sps (r=8.96s o=17.72s) | 36.7m
+[PPO   81/275] step= 2,654,208 | wr=0.408 ante=6.57 len=206 | pg=-0.0015 vf=0.0209 wb=0.202 ev=0.796 agn=0.76 cgn=0.29 aux=0.060 sil=0.930(2805) ent=0.350 kl=0.0197 | 1,247 sps (r=8.60s o=17.68s) | 38.0m
+[PPO   84/275] step= 2,752,512 | wr=0.412 ante=6.60 len=208 | pg=-0.0007 vf=0.0230 wb=0.187 ev=0.773 agn=0.96 cgn=0.30 aux=0.055 sil=0.972(2913) ent=0.362 kl=0.0193 | 1,247 sps (r=8.61s o=17.66s) | 39.3m
+[PPO   87/275] step= 2,850,816 | wr=0.414 ante=6.52 len=205 | pg=-0.0005 vf=0.0227 wb=0.156 ev=0.769 agn=0.79 cgn=0.38 aux=0.055 sil=0.950(2993) ent=0.367 kl=0.0184 | 1,254 sps (r=8.44s o=17.68s) | 40.6m
+[PPO   90/275] step= 2,949,120 | wr=0.381 ante=6.40 len=201 | pg=+0.0004 vf=0.0215 wb=0.146 ev=0.766 agn=0.73 cgn=0.27 aux=0.057 sil=0.927(3085) ent=0.346 kl=0.0198 | 1,235 sps (r=8.85s o=17.67s) | 41.9m
+  >>> [DEV-512 @ 2,949,120] greedy wr=0.4004 (205/512, CI=[0.3588, 0.4434]) mean_ante=6.49 trunc=0
+[PPO   93/275] step= 3,047,424 | wr=0.432 ante=6.44 len=202 | pg=+0.0002 vf=0.0204 wb=0.166 ev=0.761 agn=0.79 cgn=0.31 aux=0.044 sil=0.935(3201) ent=0.339 kl=0.0236 | 1,252 sps (r=8.51s o=17.66s) | 43.7m
+[PPO   96/275] step= 3,145,728 | wr=0.455 ante=6.42 len=198 | pg=-0.0015 vf=0.0199 wb=0.126 ev=0.796 agn=0.71 cgn=0.30 aux=0.054 sil=0.920(3310) ent=0.351 kl=0.0174 | 1,287 sps (r=7.77s o=17.69s) | 45.0m
+[PPO   99/275] step= 3,244,032 | wr=0.379 ante=6.29 len=194 | pg=-0.0012 vf=0.0260 wb=0.210 ev=0.763 agn=0.70 cgn=0.36 aux=0.064 sil=0.954(3413) ent=0.357 kl=0.0236 | 1,255 sps (r=8.45s o=17.66s) | 46.3m
+[PPO  102/275] step= 3,342,336 | wr=0.416 ante=6.46 len=203 | pg=-0.0011 vf=0.0222 wb=0.189 ev=0.779 agn=0.67 cgn=0.29 aux=0.059 sil=0.934(3515) ent=0.356 kl=0.0190 | 1,268 sps (r=8.17s o=17.68s) | 47.6m
+[PPO  105/275] step= 3,440,640 | wr=0.402 ante=6.40 len=201 | pg=-0.0009 vf=0.0243 wb=0.230 ev=0.719 agn=0.74 cgn=0.35 aux=0.060 sil=0.891(3618) ent=0.330 kl=0.0188 | 1,256 sps (r=8.41s o=17.68s) | 48.9m
+  >>> [DEV-512 @ 3,440,640] greedy wr=0.4844 (248/512, CI=[0.4414, 0.5276]) mean_ante=6.67 trunc=0
+  >>> Saved new best.pt (dev wr=0.4844, ante=6.67)
+[PPO  108/275] step= 3,538,944 | wr=0.387 ante=6.39 len=202 | pg=-0.0004 vf=0.0202 wb=0.152 ev=0.789 agn=0.74 cgn=0.36 aux=0.057 sil=0.943(3727) ent=0.359 kl=0.0162 | 1,248 sps (r=8.58s o=17.67s) | 50.8m
+[PPO  111/275] step= 3,637,248 | wr=0.381 ante=6.35 len=201 | pg=-0.0010 vf=0.0256 wb=0.239 ev=0.728 agn=0.75 cgn=0.30 aux=0.073 sil=0.957(3838) ent=0.366 kl=0.0162 | 1,270 sps (r=8.13s o=17.68s) | 52.1m
+[PPO  114/275] step= 3,735,552 | wr=0.375 ante=6.34 len=200 | pg=-0.0010 vf=0.0235 wb=0.225 ev=0.724 agn=0.76 cgn=0.43 aux=0.057 sil=0.948(3941) ent=0.347 kl=0.0202 | 1,255 sps (r=8.41s o=17.69s) | 53.4m
+[PPO  117/275] step= 3,833,856 | wr=0.443 ante=6.58 len=208 | pg=-0.0009 vf=0.0220 wb=0.184 ev=0.767 agn=0.77 cgn=0.32 aux=0.055 sil=0.938(4044) ent=0.338 kl=0.0239 | 1,251 sps (r=8.54s o=17.66s) | 54.7m
+[PPO  120/275] step= 3,932,160 | wr=0.414 ante=6.57 len=208 | pg=-0.0006 vf=0.0247 wb=0.294 ev=0.726 agn=0.83 cgn=0.34 aux=0.060 sil=0.901(4146) ent=0.352 kl=0.0167 | 1,262 sps (r=8.29s o=17.68s) | 56.0m
+  >>> [DEV-512 @ 3,932,160] greedy wr=0.4180 (214/512, CI=[0.376, 0.4611]) mean_ante=6.55 trunc=0
+[PPO  123/275] step= 4,030,464 | wr=0.383 ante=6.42 len=203 | pg=-0.0009 vf=0.0228 wb=0.194 ev=0.741 agn=0.82 cgn=0.31 aux=0.061 sil=0.938(4244) ent=0.347 kl=0.0151 | 1,264 sps (r=8.23s o=17.69s) | 57.8m
+[PPO  126/275] step= 4,128,768 | wr=0.379 ante=6.42 len=203 | pg=+0.0002 vf=0.0229 wb=0.170 ev=0.756 agn=0.98 cgn=0.29 aux=0.072 sil=0.971(4347) ent=0.355 kl=0.0154 | 1,270 sps (r=8.14s o=17.66s) | 59.1m
+[PPO  129/275] step= 4,227,072 | wr=0.367 ante=6.24 len=197 | pg=-0.0002 vf=0.0224 wb=0.161 ev=0.790 agn=0.82 cgn=0.25 aux=0.066 sil=0.903(4449) ent=0.334 kl=0.0170 | 1,264 sps (r=8.24s o=17.69s) | 60.4m
+[PPO  132/275] step= 4,325,376 | wr=0.389 ante=6.38 len=200 | pg=+0.0007 vf=0.0220 wb=0.197 ev=0.762 agn=0.76 cgn=0.28 aux=0.065 sil=0.952(4534) ent=0.327 kl=0.0148 | 1,254 sps (r=8.44s o=17.69s) | 61.7m
+[PPO  135/275] step= 4,423,680 | wr=0.438 ante=6.55 len=209 | pg=-0.0002 vf=0.0200 wb=0.152 ev=0.783 agn=0.87 cgn=0.25 aux=0.056 sil=0.980(4631) ent=0.320 kl=0.0159 | 1,254 sps (r=8.45s o=17.68s) | 63.0m
+  >>> [DEV-512 @ 4,423,680] greedy wr=0.4199 (215/512, CI=[0.3779, 0.4631]) mean_ante=6.51 trunc=0
+[PPO  138/275] step= 4,521,984 | wr=0.393 ante=6.55 len=208 | pg=-0.0002 vf=0.0229 wb=0.155 ev=0.779 agn=0.95 cgn=0.26 aux=0.060 sil=0.952(4744) ent=0.328 kl=0.0145 | 1,274 sps (r=8.01s o=17.70s) | 64.8m
+[PPO  141/275] step= 4,620,288 | wr=0.412 ante=6.59 len=210 | pg=+0.0001 vf=0.0197 wb=0.165 ev=0.795 agn=0.88 cgn=0.29 aux=0.059 sil=0.937(4859) ent=0.309 kl=0.0153 | 1,264 sps (r=8.25s o=17.68s) | 66.1m
+[PPO  144/275] step= 4,718,592 | wr=0.447 ante=6.64 len=214 | pg=-0.0001 vf=0.0217 wb=0.186 ev=0.754 agn=0.76 cgn=0.35 aux=0.064 sil=0.954(4972) ent=0.304 kl=0.0201 | 1,258 sps (r=8.36s o=17.69s) | 67.4m
+[PPO  147/275] step= 4,816,896 | wr=0.424 ante=6.55 len=209 | pg=+0.0001 vf=0.0209 wb=0.217 ev=0.777 agn=0.77 cgn=0.28 aux=0.054 sil=0.983(5072) ent=0.313 kl=0.0158 | 1,247 sps (r=8.58s o=17.70s) | 68.7m
+[PPO  150/275] step= 4,915,200 | wr=0.412 ante=6.54 len=204 | pg=-0.0004 vf=0.0171 wb=0.158 ev=0.803 agn=0.78 cgn=0.48 aux=0.047 sil=0.988(5149) ent=0.310 kl=0.0158 | 1,265 sps (r=8.23s o=17.67s) | 70.0m
+  >>> [DEV-512 @ 4,915,200] greedy wr=0.4141 (212/512, CI=[0.3722, 0.4572]) mean_ante=6.61 trunc=0
+[PPO  153/275] step= 5,013,504 | wr=0.445 ante=6.54 len=209 | pg=-0.0000 vf=0.0231 wb=0.153 ev=0.740 agn=0.88 cgn=0.30 aux=0.058 sil=0.983(5246) ent=0.301 kl=0.0174 | 1,275 sps (r=8.05s o=17.66s) | 71.8m
+[PPO  156/275] step= 5,111,808 | wr=0.398 ante=6.33 len=200 | pg=-0.0001 vf=0.0226 wb=0.170 ev=0.772 agn=1.03 cgn=0.31 aux=0.051 sil=0.968(5336) ent=0.311 kl=0.0170 | 1,256 sps (r=8.40s o=17.69s) | 73.1m
+[PPO  159/275] step= 5,210,112 | wr=0.430 ante=6.44 len=204 | pg=-0.0011 vf=0.0211 wb=0.140 ev=0.784 agn=0.77 cgn=0.29 aux=0.051 sil=0.946(5415) ent=0.293 kl=0.0142 | 1,263 sps (r=8.26s o=17.68s) | 74.4m
+[PPO  162/275] step= 5,308,416 | wr=0.428 ante=6.59 len=209 | pg=-0.0006 vf=0.0234 wb=0.167 ev=0.788 agn=0.89 cgn=0.30 aux=0.060 sil=0.949(5515) ent=0.305 kl=0.0150 | 1,251 sps (r=8.51s o=17.68s) | 75.7m
+[PPO  165/275] step= 5,406,720 | wr=0.400 ante=6.36 len=203 | pg=+0.0022 vf=0.0229 wb=0.206 ev=0.769 agn=0.83 cgn=0.28 aux=0.058 sil=0.880(5622) ent=0.303 kl=0.0140 | 1,248 sps (r=8.57s o=17.68s) | 77.0m
+  >>> [DEV-512 @ 5,406,720] greedy wr=0.4258 (218/512, CI=[0.3837, 0.469]) mean_ante=6.55 trunc=0
+[PPO  168/275] step= 5,505,024 | wr=0.414 ante=6.39 len=204 | pg=-0.0006 vf=0.0247 wb=0.197 ev=0.754 agn=0.88 cgn=0.28 aux=0.059 sil=0.907(5741) ent=0.315 kl=0.0131 | 1,256 sps (r=8.44s o=17.66s) | 78.9m
+[PPO  171/275] step= 5,603,328 | wr=0.418 ante=6.43 len=205 | pg=+0.0006 vf=0.0235 wb=0.225 ev=0.781 agn=1.09 cgn=0.33 aux=0.064 sil=0.924(5850) ent=0.308 kl=0.0151 | 1,276 sps (r=7.99s o=17.69s) | 80.2m
+[PPO  174/275] step= 5,701,632 | wr=0.396 ante=6.44 len=202 | pg=-0.0003 vf=0.0229 wb=0.244 ev=0.775 agn=1.13 cgn=0.29 aux=0.060 sil=0.943(5951) ent=0.299 kl=0.0157 | 1,253 sps (r=8.45s o=17.70s) | 81.5m
+[PPO  177/275] step= 5,799,936 | wr=0.422 ante=6.72 len=216 | pg=-0.0001 vf=0.0222 wb=0.216 ev=0.786 agn=0.97 cgn=0.33 aux=0.052 sil=0.906(6046) ent=0.289 kl=0.0137 | 1,254 sps (r=8.44s o=17.69s) | 82.8m
+[PPO  180/275] step= 5,898,240 | wr=0.432 ante=6.56 len=206 | pg=-0.0001 vf=0.0235 wb=0.241 ev=0.783 agn=0.85 cgn=0.29 aux=0.057 sil=0.958(6133) ent=0.288 kl=0.0142 | 1,228 sps (r=9.02s o=17.67s) | 84.1m
+  >>> [DEV-512 @ 5,898,240] greedy wr=0.4277 (219/512, CI=[0.3856, 0.471]) mean_ante=6.58 trunc=0
+[PPO  183/275] step= 5,996,544 | wr=0.400 ante=6.58 len=204 | pg=+0.0002 vf=0.0187 wb=0.158 ev=0.812 agn=0.87 cgn=0.28 aux=0.054 sil=0.970(6212) ent=0.285 kl=0.0149 | 1,241 sps (r=8.73s o=17.68s) | 85.9m
+[PPO  186/275] step= 6,094,848 | wr=0.402 ante=6.60 len=208 | pg=+0.0003 vf=0.0232 wb=0.220 ev=0.789 agn=0.86 cgn=0.28 aux=0.060 sil=0.925(6299) ent=0.318 kl=0.0124 | 1,250 sps (r=8.54s o=17.67s) | 87.2m
+[PPO  189/275] step= 6,193,152 | wr=0.414 ante=6.57 len=205 | pg=+0.0001 vf=0.0212 wb=0.220 ev=0.798 agn=0.94 cgn=0.29 aux=0.051 sil=0.921(6392) ent=0.294 kl=0.0144 | 1,245 sps (r=8.62s o=17.70s) | 88.5m
+[PPO  192/275] step= 6,291,456 | wr=0.402 ante=6.56 len=208 | pg=+0.0000 vf=0.0246 wb=0.209 ev=0.759 agn=0.76 cgn=0.39 aux=0.066 sil=0.921(6490) ent=0.303 kl=0.0131 | 1,258 sps (r=8.36s o=17.68s) | 89.9m
+[PPO  195/275] step= 6,389,760 | wr=0.398 ante=6.60 len=211 | pg=+0.0007 vf=0.0213 wb=0.257 ev=0.777 agn=0.99 cgn=0.28 aux=0.051 sil=0.929(6582) ent=0.286 kl=0.0113 | 1,226 sps (r=9.05s o=17.68s) | 91.2m
+  >>> [DEV-512 @ 6,389,760] greedy wr=0.4297 (220/512, CI=[0.3875, 0.4729]) mean_ante=6.55 trunc=0
+[PPO  198/275] step= 6,488,064 | wr=0.418 ante=6.61 len=213 | pg=+0.0001 vf=0.0223 wb=0.292 ev=0.748 agn=0.88 cgn=0.34 aux=0.053 sil=0.930(6683) ent=0.290 kl=0.0118 | 1,250 sps (r=8.54s o=17.67s) | 93.0m
+[PPO  201/275] step= 6,586,368 | wr=0.383 ante=6.52 len=211 | pg=-0.0004 vf=0.0232 wb=0.183 ev=0.774 agn=0.89 cgn=0.32 aux=0.054 sil=0.965(6778) ent=0.286 kl=0.0128 | 1,260 sps (r=8.34s o=17.68s) | 94.3m
+[PPO  204/275] step= 6,684,672 | wr=0.410 ante=6.59 len=213 | pg=+0.0003 vf=0.0206 wb=0.154 ev=0.813 agn=0.89 cgn=0.24 aux=0.048 sil=1.015(6868) ent=0.274 kl=0.0130 | 1,254 sps (r=8.46s o=17.67s) | 95.6m
+[PPO  207/275] step= 6,782,976 | wr=0.414 ante=6.61 len=211 | pg=+0.0005 vf=0.0231 wb=0.292 ev=0.757 agn=1.08 cgn=0.34 aux=0.054 sil=0.957(6954) ent=0.272 kl=0.0116 | 1,263 sps (r=8.27s o=17.67s) | 97.0m
+[PPO  210/275] step= 6,881,280 | wr=0.391 ante=6.62 len=214 | pg=+0.0011 vf=0.0250 wb=0.294 ev=0.756 agn=1.04 cgn=0.31 aux=0.058 sil=0.872(7066) ent=0.296 kl=0.0123 | 1,260 sps (r=8.32s o=17.68s) | 98.3m
+  >>> [DEV-512 @ 6,881,280] greedy wr=0.4238 (217/512, CI=[0.3817, 0.467]) mean_ante=6.59 trunc=0
+[PPO  213/275] step= 6,979,584 | wr=0.400 ante=6.59 len=210 | pg=-0.0001 vf=0.0210 wb=0.283 ev=0.784 agn=0.83 cgn=0.33 aux=0.059 sil=0.911(7146) ent=0.290 kl=0.0092 | 1,252 sps (r=8.50s o=17.67s) | 100.1m
+[PPO  216/275] step= 7,077,888 | wr=0.375 ante=6.56 len=210 | pg=+0.0011 vf=0.0211 wb=0.239 ev=0.760 agn=1.15 cgn=0.31 aux=0.051 sil=0.977(7240) ent=0.275 kl=0.0107 | 1,261 sps (r=8.32s o=17.67s) | 101.4m
+[PPO  219/275] step= 7,176,192 | wr=0.396 ante=6.53 len=210 | pg=+0.0005 vf=0.0233 wb=0.246 ev=0.764 agn=1.13 cgn=0.27 aux=0.059 sil=0.984(7337) ent=0.271 kl=0.0130 | 1,252 sps (r=8.47s o=17.71s) | 102.7m
+[PPO  222/275] step= 7,274,496 | wr=0.391 ante=6.54 len=206 | pg=+0.0016 vf=0.0214 wb=0.177 ev=0.791 agn=2.02 cgn=0.25 aux=0.058 sil=0.942(7429) ent=0.282 kl=0.0114 | 1,260 sps (r=8.34s o=17.68s) | 104.0m
+[PPO  225/275] step= 7,372,800 | wr=0.430 ante=6.49 len=205 | pg=+0.0003 vf=0.0222 wb=0.208 ev=0.790 agn=0.96 cgn=0.28 aux=0.064 sil=0.891(7547) ent=0.275 kl=0.0099 | 1,248 sps (r=8.57s o=17.69s) | 105.3m
+  >>> [DEV-512 @ 7,372,800] greedy wr=0.4355 (223/512, CI=[0.3932, 0.4788]) mean_ante=6.51 trunc=0
+[PPO  228/275] step= 7,471,104 | wr=0.387 ante=6.42 len=202 | pg=+0.0000 vf=0.0230 wb=0.238 ev=0.770 agn=0.93 cgn=0.29 aux=0.053 sil=0.890(7634) ent=0.263 kl=0.0101 | 1,253 sps (r=8.47s o=17.67s) | 107.2m
+[PPO  231/275] step= 7,569,408 | wr=0.428 ante=6.50 len=206 | pg=+0.0000 vf=0.0268 wb=0.245 ev=0.737 agn=0.92 cgn=0.23 aux=0.065 sil=0.916(7741) ent=0.275 kl=0.0106 | 1,255 sps (r=8.42s o=17.69s) | 108.5m
+[PPO  234/275] step= 7,667,712 | wr=0.434 ante=6.49 len=204 | pg=-0.0004 vf=0.0223 wb=0.250 ev=0.765 agn=0.84 cgn=0.25 aux=0.053 sil=0.905(7833) ent=0.266 kl=0.0097 | 1,237 sps (r=8.82s o=17.68s) | 109.8m
+[PPO  237/275] step= 7,766,016 | wr=0.463 ante=6.73 len=213 | pg=-0.0002 vf=0.0219 wb=0.211 ev=0.757 agn=0.96 cgn=0.24 aux=0.055 sil=0.962(7925) ent=0.272 kl=0.0098 | 1,238 sps (r=8.78s o=17.69s) | 111.1m
+[PPO  240/275] step= 7,864,320 | wr=0.422 ante=6.71 len=213 | pg=-0.0007 vf=0.0233 wb=0.287 ev=0.765 agn=0.92 cgn=0.35 aux=0.052 sil=0.939(8018) ent=0.274 kl=0.0088 | 1,221 sps (r=9.16s o=17.68s) | 112.5m

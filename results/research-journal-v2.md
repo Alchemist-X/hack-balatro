@@ -1,6 +1,7 @@
 # Hack-Balatro RL Research Journal & Paper Artifact Index
 
-> Updated UTC: `2026-12-09T04:54:00Z` | Branch: `feat/macro-rl-white-stake` | Head before snapshot: `518d960`
+> **Superseded / Extended**: Full Wave 1–10 (`v1` → `v6.1`, `1.64B` macro steps, Stake 1–3 cleared, Stake 4 Black `58.89% val / 56.35% test`) chronicle now lives at [`docs/rl-exploration-journal-v1-to-v6.1.md`](../docs/rl-exploration-journal-v1-to-v6.1.md) with pretrained weights in [`checkpoints/README.md`](../checkpoints/README.md).
+> Historical snapshot below preserved (`2026-12-09`) with Wave 5–10 summary appended in Section 7.
 
 ## 1. Key Findings & Contributions (Paper Outline)
 
@@ -135,3 +136,19 @@ All 6 findings were implemented zero-diff in `v3.2` (`518d960`): `STATE_DIM 252 
 - `raw_metrics/stake_gauntlet/stake3_green/round4/metrics.jsonl`
 - `raw_metrics/stake_gauntlet/stake3_green_test1024.json`
 - `raw_metrics/stake_gauntlet/train_v2.log`
+
+---
+
+## 7. Wave 5–10 Summary (`v4.0` → `v6.1`, `2026-12-09` → `2026-12-15`)
+
+Full details, behavioral autopsies, failure post-mortems, and commit provenance are documented in [`docs/rl-exploration-journal-v1-to-v6.1.md`](../docs/rl-exploration-journal-v1-to-v6.1.md).
+
+| Wave | Version | Stake | Steps (`JSONL`) | Peak `val-1024` | Unbiased `test-1024` (`drag=1`) | Highlight |
+|---|---|---|---:|---:|---:|---|
+| W5 | `v4.0` (`b703e1d`) | 3 Green | `101.0M` | `53.22%` | `54.88%` | Per-phase entropy + `upcoming_boss_effect` fix + 12-bit hand cross-attn |
+| W6 | `v4.1` (`c2111ff`) | 3 Green | `36.9M` | `55.47%` | `58.50%` | Boss-trap/Needle/Pair/Director's Cut (`276/84`) + unbiased rare-macro IS |
+| W7 | `v4.2` (`8fbfad7`) | 3 Green | `85.1M` | `59.57%` | `59.47%` | Warm-adapt → polish cooling + 50/50 Soup |
+| W8 | `v4.3` (`f752a56`) | **3 → 4 Black** | `253.2M` | S3 **`60.45%`** / S4 `53.81%` | S3 **`61.13%`** / S4 `51.66%` | **CLEARED Stake 3 Green (`61.13%` test!)**; GPU `2×+` opt + G4 upgrade |
+| W9 | `v4.4`–`v4.5` (`dc7a8ec`..`d873f10`) | 4 Black | `410.5M` | `56.84%` | — | Closed-loop audit + Ante 5–8 hard seeds (`10,862` sps); exposed round-reset bug |
+| W10 (`r0–r2`) | `v4.6`–`v6.0` (`19f6a94`..`f34cf39`) | 4 Black | `288.6M` | `57.23%` (`comb=56.06%`) | — | Continuous single-session RL + `audit-512` Soup guard + `Macro-MC GRPO` + zero-diff `18.24M` expansion |
+| W10 (`r3`) | **`v6.1`** (`22eaacf`..`03ca6d4`) | 4 Black | `218.1M` | **`58.89%`** (`audit=54.69%`, `comb=57.49%`) | **`56.35%`** (`577/1024`, `+1.37 pp` drag) | Full `1.0.1o-FULL` legal action parity (`102` actions / `64` cands / `18.25M`) + Forced-Branch GRPO + Training-Time `Macro-EI` |

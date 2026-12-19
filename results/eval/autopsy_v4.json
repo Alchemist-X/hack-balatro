@@ -1,0 +1,817 @@
+{
+  "v40_s3_850k_512": {
+    "label": "v40_s3_850k_512",
+    "stake": 3,
+    "seed_offset": 850000,
+    "n": 512,
+    "temp": 0.0,
+    "wr": 0.498,
+    "wins": 255,
+    "trunc": 0,
+    "mean_ante": 6.859,
+    "cand_cap_hit_pct": 0.0,
+    "phase_ent": {
+      "PreBlind": 0.093,
+      "Blind": 0.432,
+      "Shop": 0.362,
+      "Pack": 0.31
+    },
+    "shop_leave_money": {
+      "danger": 37.7,
+      "safe": 46.8,
+      "a5_danger": 42.3,
+      "a5_safe": 77.2
+    },
+    "groups": {
+      "WIN": {
+        "n": 255,
+        "$": "100.1/90",
+        "max$": 126.9,
+        "empJ": 0.05,
+        "econ": 0.23,
+        "scale": 1.78,
+        "xm": 1.93,
+        "chip": 0.61,
+        "mlen": 58.1,
+        "glass": 0.73,
+        "steel": 1.12,
+        "seal": "4.33(B1.32/R1.17/P0.97)",
+        "tarot": 22.2,
+        "vouch": 2.15,
+        "dc%": 0.8,
+        "rr": 13.1,
+        "r0": 7.51,
+        "d0": 1.03,
+        "br": 0.0,
+        "skip": "1.77(A1:0.84/A2+:0.93)",
+        "repl": 5.65,
+        "bossD%": 100.0,
+        "sr_med": 1.131,
+        "sr_ge70%": 98.4
+      },
+      "EARLY_A1_4": {
+        "n": 61,
+        "$": "13.2/11",
+        "max$": 29.0,
+        "empJ": 1.03,
+        "econ": 1.11,
+        "scale": 0.85,
+        "xm": 0.66,
+        "chip": 0.69,
+        "mlen": 52.6,
+        "glass": 0.13,
+        "steel": 0.21,
+        "seal": "0.69(B0.23/R0.13/P0.16)",
+        "tarot": 5.0,
+        "vouch": 0.34,
+        "dc%": 0.0,
+        "rr": 3.0,
+        "r0": 0.0,
+        "d0": 0.25,
+        "br": 0.0,
+        "skip": "1.13(A1:0.85/A2+:0.28)",
+        "repl": 1.36,
+        "bossD%": 67.2,
+        "sr_med": 0.746,
+        "sr_ge70%": 60.7
+      },
+      "A5_LOSS": {
+        "n": 54,
+        "$": "25.4/19",
+        "max$": 62.3,
+        "empJ": 0.04,
+        "econ": 0.56,
+        "scale": 1.57,
+        "xm": 1.31,
+        "chip": 0.87,
+        "mlen": 53.6,
+        "glass": 0.35,
+        "steel": 0.57,
+        "seal": "1.31(B0.44/R0.35/P0.22)",
+        "tarot": 11.8,
+        "vouch": 1.19,
+        "dc%": 0.0,
+        "rr": 8.7,
+        "r0": 0.57,
+        "d0": 0.57,
+        "br": 0.0,
+        "skip": "1.54(A1:0.83/A2+:0.70)",
+        "repl": 4.59,
+        "bossD%": 70.4,
+        "sr_med": 0.807,
+        "sr_ge70%": 70.4
+      },
+      "LATE_A5_8": {
+        "n": 196,
+        "$": "24.7/10",
+        "max$": 80.2,
+        "empJ": 0.22,
+        "econ": 0.31,
+        "scale": 1.52,
+        "xm": 1.56,
+        "chip": 0.78,
+        "mlen": 55.0,
+        "glass": 0.65,
+        "steel": 0.91,
+        "seal": "2.48(B0.75/R0.71/P0.49)",
+        "tarot": 17.3,
+        "vouch": 1.73,
+        "dc%": 1.0,
+        "rr": 14.6,
+        "r0": 1.77,
+        "d0": 0.9,
+        "br": 0.0,
+        "skip": "1.59(A1:0.82/A2+:0.77)",
+        "repl": 6.7,
+        "bossD%": 77.6,
+        "sr_med": 0.762,
+        "sr_ge70%": 62.2
+      },
+      "VV_LOSS": {
+        "n": 24,
+        "$": "23.1/3",
+        "max$": 106.6,
+        "empJ": 0.83,
+        "econ": 0.29,
+        "scale": 1.54,
+        "xm": 2.0,
+        "chip": 0.75,
+        "mlen": 57.0,
+        "glass": 1.21,
+        "steel": 1.38,
+        "seal": "4.17(B1.25/R1.21/P0.79)",
+        "tarot": 24.2,
+        "vouch": 2.42,
+        "dc%": 0.0,
+        "rr": 21.8,
+        "r0": 3.92,
+        "d0": 1.54,
+        "br": 0.0,
+        "skip": "1.29(A1:0.58/A2+:0.71)",
+        "repl": 9.42,
+        "bossD%": 100.0,
+        "sr_med": 0.67,
+        "sr_ge70%": 45.8
+      }
+    },
+    "death_ante": {
+      "A1": 6,
+      "A2": 18,
+      "A3": 10,
+      "A4": 27,
+      "A5": 54,
+      "A6": 39,
+      "A7": 36,
+      "A8": 67
+    },
+    "boss_loss_rate": {
+      "VioletVessel": "24/59 (40.7%)",
+      "TheNeedle": "18/126 (14.3%)",
+      "TheWall": "16/137 (11.7%)",
+      "b0": "12/23 (52.2%)",
+      "TheMouth": "10/127 (7.9%)",
+      "TheEye": "10/107 (9.3%)",
+      "AmberAcorn": "10/51 (19.6%)",
+      "b22": "9/138 (6.5%)",
+      "TheFlint": "9/143 (6.3%)",
+      "TheWater": "9/137 (6.6%)",
+      "CrimsonHeart": "8/69 (11.6%)",
+      "b23": "6/131 (4.6%)"
+    },
+    "skip_forensics": {
+      "by_ante": {
+        "A1": "428/1092 (39.2%)",
+        "A2": "150/1073 (14.0%)",
+        "A3-4": "96/2031 (4.7%)",
+        "A5-8": "157/3149 (5.0%)"
+      },
+      "a1_investment": "62/72 (86.1%)",
+      "high_cash_tag": "254/786 (32.3%)",
+      "junk_tag": "342/4712 (7.3%)",
+      "wr_by_skip": {
+        "skip_0": "0.451 (n=71)",
+        "skip_a1_only": "0.455 (n=178)",
+        "skip_a2plus": "0.540 (n=263)"
+      }
+    },
+    "boss_reroll_forensics": {
+      "scary": "0/4 (0.0%)",
+      "safe": "0/4 (0.0%)",
+      "by_boss": {
+        "AmberAcorn": "0/1 (0.0%)",
+        "CeruleanBell": "0/5 (0.0%)",
+        "b5": "0/1 (0.0%)",
+        "b6": "0/1 (0.0%)"
+      }
+    },
+    "boss_play_forensics": {
+      "mouth_losses": 10,
+      "mouth_1st_play_disc_gt0_pct": 90.0,
+      "mouth_1st_play_is_mp_pct": 10.0,
+      "mouth_1st_play_hands": {
+        "4oaK": 5,
+        "FullHouse": 2,
+        "StrFlush": 2,
+        "Flush": 1
+      },
+      "mouth_zero_score_plays_mean": 2.4,
+      "needle_losses": 18,
+      "needle_disc_gt0_pct": 44.4,
+      "needle_disc_mean": 0.83,
+      "needle_sr_med": 0.656,
+      "eye_losses": 10,
+      "eye_zero_score_plays_mean": 0.2,
+      "eye_plays_mean": 4.3
+    },
+    "seal_cons_forensics": {
+      "lethal_keep_blue_seal": "585/679 (86.2%)",
+      "played_blue_seal_when_alt": "364/372",
+      "discarded_blue_seal_cnt": 196,
+      "discarded_purple_seal_uptake": "345/1089 (31.7%)",
+      "discarded_steel_cnt": 380,
+      "shop_full_cons_pct": 7.7,
+      "blind_full_cons_when_bs_pct": 3.9,
+      "repl_sell_scaling_pct": 14.1,
+      "repl_sell_copier_pct": 0.04
+    },
+    "action_uptake": {
+      "SelectBlind": "6517/7348 (88.7%)",
+      "SkipBlind": "831/7345 (11.3%)",
+      "RerollBoss": "0/8 (0.0%)",
+      "Play": "19903/35413 (56.2%)",
+      "Discard": "11702/32744 (35.7%)",
+      "UseCons": "8082/12354 (65.4%)",
+      "SellCons": "160/13300 (1.2%)",
+      "BuyShopCard": "5851/20533 (28.5%)",
+      "BuyVoucher": "908/30866 (2.9%)",
+      "BuyPack": "13009/29596 (44.0%)",
+      "PickPack": "13170/13325 (98.8%)",
+      "SkipPack": "530/14102 (3.8%)",
+      "RerollShop": "6382/42783 (14.9%)",
+      "NextRound": "9610/44074 (21.8%)",
+      "SellJoker": "83/45053 (0.2%)",
+      "AutoReorder": "1361/2139 (63.6%)",
+      "ReplaceJoker": "2838/31814 (8.9%)"
+    },
+    "pack_buy": {
+      "Buffoon": "1514/4665 (32.5%)",
+      "Celestial": "4113/10197 (40.3%)",
+      "Arcana": "4590/9468 (48.5%)",
+      "Spectral": "707/1547 (45.7%)",
+      "Standard": "2085/14847 (14.0%)"
+    },
+    "voucher_uptake": {
+      "any": "908/30866 (2.9%)",
+      "directors_cut": "4/2275 (0.2%)",
+      "econ_seed_clear": "141/4067 (3.5%)",
+      "grabber_waste": "178/2980 (6.0%)",
+      "handsize_antimatter_orb": "144/5948 (2.4%)",
+      "overstock_reroll": "203/2912 (7.0%)",
+      "telescope_obs": "59/1767 (3.3%)"
+    },
+    "replace_econ_to_xm": "239/2310 (10.3%)",
+    "std_pack_pick": {
+      "BlueSeal": "368/396 (92.9%)",
+      "Edition": "219/596 (36.7%)",
+      "Glass": "209/421 (49.6%)",
+      "Gold": "194/409 (47.4%)",
+      "GoldSeal": "226/377 (59.9%)",
+      "King": "267/560 (47.7%)",
+      "Lucky": "180/389 (46.3%)",
+      "PurpleSeal": "241/412 (58.5%)",
+      "RedSeal": "338/393 (86.0%)",
+      "Steel": "126/409 (30.8%)"
+    },
+    "cons_pack_pick": {
+      "Chariot_Steel": "135/843 (16.0%)",
+      "Death_Cryptid": "144/935 (15.4%)",
+      "DejaVu": "39/139 (28.1%)",
+      "EconTarot": "1591/2203 (72.2%)",
+      "Hanged_Immolate": "138/998 (13.8%)",
+      "Justice_Glass": "97/867 (11.2%)",
+      "MainPlanet": "1252/1914 (65.4%)",
+      "Medium": "61/123 (49.6%)",
+      "Merc_Pluto": "1847/2986 (61.9%)",
+      "Talisman": "35/132 (26.5%)",
+      "Trance": "47/143 (32.9%)"
+    },
+    "wr_by_xm_a5": {
+      "0": "0.529 (n=85)",
+      "1": "0.449 (n=98)",
+      "2": "0.577 (n=142)",
+      "3+": "0.667 (n=126)"
+    },
+    "wr_by_hand_a5": {
+      "HighCard": "0.778 (n=9)",
+      "Pair": "0.654 (n=228)",
+      "TwoPair": "0.500 (n=186)",
+      "Straight": "0.091 (n=11)",
+      "Flush": "0.308 (n=13)"
+    },
+    "pwin_cal": {
+      "A1": {
+        "n": 456,
+        "actual": 0.504,
+        "pred": 0.347,
+        "brier": 0.2749
+      },
+      "A2": {
+        "n": 506,
+        "actual": 0.504,
+        "pred": 0.434,
+        "brier": 0.2482
+      },
+      "A3": {
+        "n": 488,
+        "actual": 0.523,
+        "pred": 0.442,
+        "brier": 0.2462
+      },
+      "A4": {
+        "n": 478,
+        "actual": 0.533,
+        "pred": 0.475,
+        "brier": 0.2385
+      },
+      "A5": {
+        "n": 451,
+        "actual": 0.565,
+        "pred": 0.51,
+        "brier": 0.2223
+      },
+      "A6": {
+        "n": 398,
+        "actual": 0.641,
+        "pred": 0.613,
+        "brier": 0.1925
+      },
+      "A7": {
+        "n": 359,
+        "actual": 0.71,
+        "pred": 0.667,
+        "brier": 0.1922
+      },
+      "A8": {
+        "n": 323,
+        "actual": 0.789,
+        "pred": 0.744,
+        "brier": 0.1225
+      }
+    },
+    "dt_s": 42.6
+  },
+  "cross_stake_850k_256": {
+    "S1_White": {
+      "wr": 0.8633,
+      "wins": 221,
+      "n": 256,
+      "ante": 7.613,
+      "trunc": 0
+    },
+    "S2_Red": {
+      "wr": 0.8164,
+      "wins": 209,
+      "n": 256,
+      "ante": 7.484,
+      "trunc": 0
+    },
+    "S3_Green": {
+      "wr": 0.4844,
+      "wins": 124,
+      "n": 256,
+      "ante": 6.734,
+      "trunc": 0
+    },
+    "S4_Black": {
+      "wr": 0.3398,
+      "wins": 87,
+      "n": 256,
+      "ante": 6.469,
+      "trunc": 0
+    },
+    "S5_Blue": {
+      "wr": 0.2539,
+      "wins": 65,
+      "n": 256,
+      "ante": 5.777,
+      "trunc": 0
+    },
+    "S6_Purple": {
+      "wr": 0.0977,
+      "wins": 25,
+      "n": 256,
+      "ante": 5.254,
+      "trunc": 0
+    }
+  },
+  "temp_sweep_val820k_256": {
+    "T=0.0": {
+      "wr": 0.5586,
+      "wins": 143,
+      "n": 256,
+      "ante": 6.891,
+      "trunc": 0
+    },
+    "T=0.35": {
+      "wr": 0.5273,
+      "wins": 135,
+      "n": 256,
+      "ante": 6.895,
+      "trunc": 0
+    },
+    "T=0.7": {
+      "wr": 0.4766,
+      "wins": 122,
+      "n": 256,
+      "ante": 6.922,
+      "trunc": 0
+    },
+    "T=1.0": {
+      "wr": 0.4922,
+      "wins": 126,
+      "n": 256,
+      "ante": 6.836,
+      "trunc": 0
+    }
+  },
+  "pass8_s3_850k_t1.0": {
+    "n": 128,
+    "k": 8,
+    "temp": 1.0,
+    "sampled_wr": 0.4561,
+    "pass_at_k": 0.7578,
+    "pass_at_k_cnt": 97,
+    "zero_wins": 31,
+    "mixed": 80,
+    "all_wins": 17,
+    "hist": {
+      "0": 31,
+      "1": 12,
+      "2": 8,
+      "3": 11,
+      "4": 15,
+      "5": 10,
+      "6": 8,
+      "7": 16,
+      "8": 17
+    }
+  },
+  "v40_s6_850k_256": {
+    "label": "v40_s6_850k_256",
+    "stake": 6,
+    "seed_offset": 850000,
+    "n": 256,
+    "temp": 0.0,
+    "wr": 0.0977,
+    "wins": 25,
+    "trunc": 0,
+    "mean_ante": 5.254,
+    "cand_cap_hit_pct": 0.0,
+    "phase_ent": {
+      "PreBlind": 0.092,
+      "Blind": 0.497,
+      "Shop": 0.389,
+      "Pack": 0.344
+    },
+    "shop_leave_money": {
+      "danger": 36.0,
+      "safe": 34.7,
+      "a5_danger": 40.8,
+      "a5_safe": 80.3
+    },
+    "groups": {
+      "WIN": {
+        "n": 25,
+        "$": "110.8/110",
+        "max$": 134.0,
+        "empJ": 0.0,
+        "econ": 0.64,
+        "scale": 1.68,
+        "xm": 2.16,
+        "chip": 0.72,
+        "mlen": 60.1,
+        "glass": 0.52,
+        "steel": 1.2,
+        "seal": "6.40(B2.12/R1.32/P1.56)",
+        "tarot": 24.4,
+        "vouch": 2.2,
+        "dc%": 0.0,
+        "rr": 13.2,
+        "r0": 7.88,
+        "d0": 1.84,
+        "br": 0.0,
+        "skip": "1.64(A1:0.80/A2+:0.84)",
+        "repl": 4.52,
+        "bossD%": 100.0,
+        "sr_med": 1.116,
+        "sr_ge70%": 100.0
+      },
+      "EARLY_A1_4": {
+        "n": 70,
+        "$": "13.4/10",
+        "max$": 25.7,
+        "empJ": 1.73,
+        "econ": 1.11,
+        "scale": 0.76,
+        "xm": 0.47,
+        "chip": 0.51,
+        "mlen": 52.4,
+        "glass": 0.09,
+        "steel": 0.17,
+        "seal": "0.44(B0.14/R0.09/P0.11)",
+        "tarot": 3.4,
+        "vouch": 0.37,
+        "dc%": 0.0,
+        "rr": 2.6,
+        "r0": 0.06,
+        "d0": 0.09,
+        "br": 0.0,
+        "skip": "1.06(A1:0.81/A2+:0.24)",
+        "repl": 0.83,
+        "bossD%": 54.3,
+        "sr_med": 0.787,
+        "sr_ge70%": 64.3
+      },
+      "A5_LOSS": {
+        "n": 66,
+        "$": "18.5/14",
+        "max$": 62.7,
+        "empJ": 0.05,
+        "econ": 1.02,
+        "scale": 1.18,
+        "xm": 1.09,
+        "chip": 0.92,
+        "mlen": 53.2,
+        "glass": 0.52,
+        "steel": 0.5,
+        "seal": "1.41(B0.41/R0.33/P0.27)",
+        "tarot": 12.2,
+        "vouch": 1.18,
+        "dc%": 4.5,
+        "rr": 11.8,
+        "r0": 0.27,
+        "d0": 0.55,
+        "br": 0.0,
+        "skip": "1.50(A1:0.95/A2+:0.55)",
+        "repl": 3.64,
+        "bossD%": 62.1,
+        "sr_med": 0.747,
+        "sr_ge70%": 60.6
+      },
+      "LATE_A5_8": {
+        "n": 161,
+        "$": "30.7/17",
+        "max$": 78.9,
+        "empJ": 0.05,
+        "econ": 0.76,
+        "scale": 1.45,
+        "xm": 1.39,
+        "chip": 0.84,
+        "mlen": 55.0,
+        "glass": 0.61,
+        "steel": 0.72,
+        "seal": "2.58(B0.65/R0.71/P0.57)",
+        "tarot": 15.8,
+        "vouch": 1.66,
+        "dc%": 2.5,
+        "rr": 13.6,
+        "r0": 1.68,
+        "d0": 0.98,
+        "br": 0.0,
+        "skip": "1.49(A1:0.84/A2+:0.65)",
+        "repl": 3.9,
+        "bossD%": 63.4,
+        "sr_med": 0.734,
+        "sr_ge70%": 57.8
+      },
+      "VV_LOSS": {
+        "n": 6,
+        "$": "58.2/14",
+        "max$": 128.0,
+        "empJ": 0.0,
+        "econ": 0.5,
+        "scale": 1.83,
+        "xm": 2.0,
+        "chip": 1.0,
+        "mlen": 62.8,
+        "glass": 0.67,
+        "steel": 1.0,
+        "seal": "9.50(B2.50/R3.67/P1.67)",
+        "tarot": 19.5,
+        "vouch": 1.67,
+        "dc%": 0.0,
+        "rr": 12.8,
+        "r0": 6.5,
+        "d0": 2.5,
+        "br": 0.0,
+        "skip": "1.33(A1:0.33/A2+:1.00)",
+        "repl": 3.17,
+        "bossD%": 100.0,
+        "sr_med": 0.562,
+        "sr_ge70%": 16.7
+      }
+    },
+    "death_ante": {
+      "A1": 16,
+      "A2": 21,
+      "A3": 12,
+      "A4": 21,
+      "A5": 66,
+      "A6": 53,
+      "A7": 17,
+      "A8": 25
+    },
+    "boss_loss_rate": {
+      "b22": "14/62 (22.6%)",
+      "TheNeedle": "9/47 (19.1%)",
+      "CrimsonHeart": "9/11 (81.8%)",
+      "TheWall": "8/53 (15.1%)",
+      "TheEye": "8/39 (20.5%)",
+      "b16": "7/67 (10.4%)",
+      "TheMouth": "7/48 (14.6%)",
+      "b23": "6/51 (11.8%)",
+      "TheFlint": "6/56 (10.7%)",
+      "VioletVessel": "6/8 (75.0%)",
+      "b1": "5/73 (6.8%)",
+      "b13": "5/79 (6.3%)"
+    },
+    "skip_forensics": {
+      "by_ante": {
+        "A1": "213/532 (40.0%)",
+        "A2": "74/508 (14.6%)",
+        "A3-4": "38/890 (4.3%)",
+        "A5-8": "30/852 (3.5%)"
+      },
+      "a1_investment": "31/39 (79.5%)",
+      "high_cash_tag": "75/248 (30.2%)",
+      "junk_tag": "169/1828 (9.2%)",
+      "wr_by_skip": {
+        "skip_0": "0.070 (n=43)",
+        "skip_a1_only": "0.089 (n=112)",
+        "skip_a2plus": "0.119 (n=101)"
+      }
+    },
+    "boss_reroll_forensics": {
+      "scary": "0/0 (0.0%)",
+      "safe": "0/1 (0.0%)",
+      "by_boss": {
+        "TheWater": "0/1 (0.0%)"
+      }
+    },
+    "boss_play_forensics": {
+      "mouth_losses": 7,
+      "mouth_1st_play_disc_gt0_pct": 85.7,
+      "mouth_1st_play_is_mp_pct": 0.0,
+      "mouth_1st_play_hands": {
+        "4oaK": 4,
+        "StrFlush": 2,
+        "Straight": 1
+      },
+      "mouth_zero_score_plays_mean": 1.71,
+      "needle_losses": 9,
+      "needle_disc_gt0_pct": 22.2,
+      "needle_disc_mean": 0.56,
+      "needle_sr_med": 0.487,
+      "eye_losses": 8,
+      "eye_zero_score_plays_mean": 0.88,
+      "eye_plays_mean": 4.38
+    },
+    "seal_cons_forensics": {
+      "lethal_keep_blue_seal": "179/193 (92.7%)",
+      "played_blue_seal_when_alt": "155/155",
+      "discarded_blue_seal_cnt": 54,
+      "discarded_purple_seal_uptake": "136/383 (35.5%)",
+      "discarded_steel_cnt": 110,
+      "shop_full_cons_pct": 7.5,
+      "blind_full_cons_when_bs_pct": 5.1,
+      "repl_sell_scaling_pct": 12.6,
+      "repl_sell_copier_pct": 0.88
+    },
+    "action_uptake": {
+      "SelectBlind": "2427/2782 (87.2%)",
+      "SkipBlind": "355/2782 (12.8%)",
+      "RerollBoss": "0/1 (0.0%)",
+      "Play": "8480/14304 (59.3%)",
+      "Discard": "4344/12220 (35.5%)",
+      "UseCons": "2991/4563 (65.5%)",
+      "SellCons": "43/4592 (0.9%)",
+      "BuyShopCard": "2258/7709 (29.3%)",
+      "BuyVoucher": "348/10720 (3.2%)",
+      "BuyPack": "4495/10807 (41.6%)",
+      "PickPack": "4546/4592 (99.0%)",
+      "SkipPack": "204/4890 (4.2%)",
+      "RerollShop": "2706/15396 (17.6%)",
+      "NextRound": "3457/15912 (21.7%)",
+      "SellJoker": "4/15634 (0.0%)",
+      "AutoReorder": "431/698 (61.7%)",
+      "ReplaceJoker": "799/10847 (7.4%)"
+    },
+    "pack_buy": {
+      "Buffoon": "647/1536 (42.1%)",
+      "Celestial": "1340/3659 (36.6%)",
+      "Arcana": "1587/3412 (46.5%)",
+      "Spectral": "253/579 (43.7%)",
+      "Standard": "668/5610 (11.9%)"
+    },
+    "voucher_uptake": {
+      "any": "348/10720 (3.2%)",
+      "directors_cut": "4/811 (0.5%)",
+      "econ_seed_clear": "60/1422 (4.2%)",
+      "grabber_waste": "66/1080 (6.1%)",
+      "handsize_antimatter_orb": "52/2042 (2.5%)",
+      "overstock_reroll": "82/1068 (7.7%)",
+      "telescope_obs": "22/642 (3.4%)"
+    },
+    "replace_econ_to_xm": "65/514 (12.6%)",
+    "std_pack_pick": {
+      "BlueSeal": "111/121 (91.7%)",
+      "Edition": "77/202 (38.1%)",
+      "Glass": "69/146 (47.3%)",
+      "Gold": "57/132 (43.2%)",
+      "GoldSeal": "93/140 (66.4%)",
+      "King": "88/173 (50.9%)",
+      "Lucky": "37/112 (33.0%)",
+      "PurpleSeal": "93/148 (62.8%)",
+      "RedSeal": "110/129 (85.3%)",
+      "Steel": "31/126 (24.6%)"
+    },
+    "cons_pack_pick": {
+      "Chariot_Steel": "52/308 (16.9%)",
+      "Death_Cryptid": "50/328 (15.2%)",
+      "DejaVu": "9/43 (20.9%)",
+      "EconTarot": "562/787 (71.4%)",
+      "Hanged_Immolate": "48/324 (14.8%)",
+      "Justice_Glass": "29/290 (10.0%)",
+      "MainPlanet": "385/616 (62.5%)",
+      "Medium": "20/43 (46.5%)",
+      "Merc_Pluto": "579/971 (59.6%)",
+      "Talisman": "18/44 (40.9%)",
+      "Trance": "16/43 (37.2%)"
+    },
+    "wr_by_xm_a5": {
+      "0": "0.100 (n=30)",
+      "1": "0.043 (n=69)",
+      "2": "0.153 (n=59)",
+      "3+": "0.357 (n=28)"
+    },
+    "wr_by_hand_a5": {
+      "HighCard": "0.750 (n=4)",
+      "Pair": "0.195 (n=82)",
+      "TwoPair": "0.067 (n=89)",
+      "Straight": "0.000 (n=7)",
+      "Flush": "0.000 (n=4)"
+    },
+    "pwin_cal": {
+      "A1": {
+        "n": 223,
+        "actual": 0.103,
+        "pred": 0.208,
+        "brier": 0.1075
+      },
+      "A2": {
+        "n": 240,
+        "actual": 0.104,
+        "pred": 0.266,
+        "brier": 0.1319
+      },
+      "A3": {
+        "n": 219,
+        "actual": 0.114,
+        "pred": 0.259,
+        "brier": 0.1415
+      },
+      "A4": {
+        "n": 207,
+        "actual": 0.121,
+        "pred": 0.276,
+        "brier": 0.1583
+      },
+      "A5": {
+        "n": 186,
+        "actual": 0.134,
+        "pred": 0.277,
+        "brier": 0.1606
+      },
+      "A6": {
+        "n": 120,
+        "actual": 0.208,
+        "pred": 0.358,
+        "brier": 0.1737
+      },
+      "A7": {
+        "n": 68,
+        "actual": 0.368,
+        "pred": 0.49,
+        "brier": 0.2652
+      },
+      "A8": {
+        "n": 50,
+        "actual": 0.5,
+        "pred": 0.619,
+        "brier": 0.1403
+      }
+    },
+    "dt_s": 17.1
+  },
+  "total_s": 281.0
+}

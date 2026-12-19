@@ -38,7 +38,7 @@ def copy_if_exists(src: Path, rel_dst: str) -> str | None:
 def git_commits() -> list[dict]:
     try:
         out = subprocess.check_output(
-            ["git", "log", "-n", "12", "--pretty=format:%h|%cI|%s"],
+            ["git", "log", "-n", "40", "--pretty=format:%h|%cI|%s"],
             cwd=str(REPO),
             text=True,
         )
@@ -149,20 +149,22 @@ def main() -> None:
         "commits": git_commits(),
         "seed_isolation_protocol": {
             "bc_warmstart": "500,000+",
-            "dev_256": "800,000..800,255",
-            "val_512_gauntlet_gate": "800,000..800,511",
-            "test_1024_held_out": "900,000..901,023 (read-only, never used for early stopping or model selection)",
-            "v1_train_s1": "1+",
-            "v1_train_s2": "2,000,000+",
-            "v2_trackA_t4_s1": "3,000,000+",
-            "v2_trackA_l4_s1": "4,000,000+",
-            "v2_trackB_mps_s1": "1+ / 100,000+",
-            "stake_gauntlet_formula": "stake * 20,000,000 + round * 2,000,000",
+            "dev_512": "800,000..800,511",
+            "val_1024_gauntlet_gate": "820,000..821,023 (W1-W4 used val-512 at 800,000..800,511)",
+            "audit_512_anti_overfit": "850,000..850,511 (W9-W10 closed-loop audit & Soup anti-overfit guard)",
+            "test_1024_held_out": "900,000..901,023 (read-only, never used for early stopping, tuning, or Soup selection)",
+            "train_and_hard_seeds_and_macro_ei": ">= 1,000,000,000 (disjoint per stake/wave/round)",
         },
         "architecture_progression": [
-            {"version": "v1", "params": 4975154, "state_dim": 224, "cand_dim": 42, "d_model": 384, "heads": 6, "self_attn": 2, "joker_cross_attn": False, "notes": "Baseline candidate-set actor-critic"},
-            {"version": "v2.0", "params": 6773042, "state_dim": 224, "cand_dim": 42, "d_model": 384, "heads": 6, "self_attn": 3, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Added CandJokerCrossAttentionBlock + 3rd self-attn block with zero-init residual out projections"},
-            {"version": "v2.1", "params": 6787250, "state_dim": 252, "cand_dim": 48, "d_model": 384, "heads": 6, "self_attn": 3, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Appended +28 state / +6 candidate Stake 2-8 sticker dims (eternal, perishable_tally, rental, stake) masked on Amber Acorn"},
+            {"version": "v1", "params": 4975154, "state_dim": 224, "cand_dim": 42, "d_model": 384, "heads": 6, "self_attn": 2, "state_blocks": 2, "joker_cross_attn": False, "notes": "Baseline candidate-set actor-critic"},
+            {"version": "v2.0", "params": 6773042, "state_dim": 224, "cand_dim": 42, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Added CandJokerCrossAttentionBlock + 3rd self-attn block with zero-init residual out projections"},
+            {"version": "v2.1", "params": 6787250, "state_dim": 252, "cand_dim": 48, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Appended +28 state / +6 candidate Stake 2-8 sticker dims (eternal, perishable_tally, rental, stake) masked on Amber Acorn"},
+            {"version": "v3.1", "params": 10500000, "state_dim": 252, "cand_dim": 48, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Decoupled Critic trunk, Joker self-attn, Hand-card cross-attn, Dual-Critic BCE win_prob head, dense aux heads"},
+            {"version": "v3.2", "params": 10520000, "state_dim": 268, "cand_dim": 60, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Shop/Boss danger alarms, seal/Steel/Glass/Tarot/Spectral/RerollBoss/NextRound payloads"},
+            {"version": "v4.0", "params": 10540000, "state_dim": 276, "cand_dim": 78, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "12-bit hand selection cross-attn bias, upcoming_boss_effect fix, optimal Joker probe"},
+            {"version": "v4.1-v5.2", "params": 10540000, "state_dim": 276, "cand_dim": 84, "d_model": 384, "heads": 6, "self_attn": 3, "state_blocks": 2, "joker_cross_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Boss-trap/Needle/Pair/Director's Cut candidate features"},
+            {"version": "v6.0", "params": 18240000, "state_dim": 276, "cand_dim": 84, "d_model": 384, "heads": 6, "self_attn": 6, "state_blocks": 4, "joker_cross_attn": True, "mid_joker_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Deep plastic residual expansion (+2 state ResBlocks, +3 self-attn, mid-stack Joker self+cross-attn, Critic cand-ID MLP)"},
+            {"version": "v6.1", "params": 18250000, "state_dim": 276, "cand_dim": 92, "d_model": 384, "heads": 6, "self_attn": 6, "state_blocks": 4, "joker_cross_attn": True, "mid_joker_attn": True, "zero_diff_vs_prev": 0.0, "notes": "Full 1.0.1o-FULL legal action parity (ACTION_DIM=102, MAX_CANDS=64, Buy&Use, 8-slot SellConsumable, PreBlind/Pack/Blind actions)"},
         ],
         "hardware_and_amp_profiling": [
             {"machine": "Apple M5 Pro (14t, MPS fp32)", "model": "v2.0 6.77M", "roll_s": 3.12, "opt_s": 31.28, "sps": 473, "cu_per_hr": 0.0, "notes": "Before MPS bf16 & ref_lp cache"},

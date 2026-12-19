@@ -1,0 +1,789 @@
+=== [Stake 1->8 Gauntlet on L4 ncpu=12] START 2026-12-08T02:19:16Z ===
+NVIDIA L4, 23034 MiB, 580.82.07
+CPUS=12
+               total        used        free      shared  buff/cache   available
+Mem:            52Gi       1.7Gi        48Gi       2.5Mi       3.2Gi        51Gi
+Tue Dec  8 02:19:16 AM UTC 2026
+=== Installing rustup (minimal) ===
+info: downloading installer
+info: profile set to minimal
+info: default host tuple is x86_64-unknown-linux-gnu
+info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+info: default toolchain set to stable-x86_64-unknown-linux-gnu
+
+  stable-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+
+Rust is installed now. Great!
+
+To get started you may need to restart your current shell.
+This would reload your PATH environment variable to include
+Cargo's bin directory ($HOME/.cargo/bin).
+
+To configure your current shell, you need to source the
+corresponding env file under $HOME/.cargo.
+
+Consider running the right command for your shell (note the leading DOT):
+. "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+=== Building & testing balatro-vec (--release) ===
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.4
+  Downloaded itoa v1.0.17
+  Downloaded quote v1.0.45
+  Downloaded proc-macro2 v1.0.106
+  Downloaded rand_chacha v0.3.1
+  Downloaded zmij v1.0.21
+  Downloaded ppv-lite86 v0.2.21
+  Downloaded rand_core v0.6.4
+  Downloaded thiserror-impl v1.0.69
+  Downloaded unicode-ident v1.0.24
+  Downloaded thiserror v1.0.69
+  Downloaded getrandom v0.2.17
+  Downloaded serde_core v1.0.228
+  Downloaded serde_derive v1.0.228
+  Downloaded rand v0.8.5
+  Downloaded serde v1.0.228
+  Downloaded memchr v2.8.0
+  Downloaded serde_json v1.0.149
+  Downloaded syn v2.0.117
+  Downloaded zerocopy v0.8.42
+  Downloaded libc v0.2.183
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.45
+   Compiling unicode-ident v1.0.24
+   Compiling libc v0.2.183
+   Compiling serde_core v1.0.228
+   Compiling zerocopy v0.8.42
+   Compiling cfg-if v1.0.4
+   Compiling zmij v1.0.21
+   Compiling serde v1.0.228
+   Compiling thiserror v1.0.69
+   Compiling serde_json v1.0.149
+   Compiling memchr v2.8.0
+   Compiling itoa v1.0.17
+   Compiling syn v2.0.117
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling serde_derive v1.0.228
+   Compiling thiserror-impl v1.0.69
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.5
+   Compiling balatro-spec v0.1.0 (/content/hack-balatro/crates/balatro-spec)
+   Compiling balatro-engine v0.1.0 (/content/hack-balatro/crates/balatro-engine)
+   Compiling balatro-vec v0.1.0 (/content/hack-balatro/crates/balatro-vec)
+    Finished `release` profile [optimized] target(s) in 22.29s
+   Compiling balatro-spec v0.1.0 (/content/hack-balatro/crates/balatro-spec)
+   Compiling balatro-engine v0.1.0 (/content/hack-balatro/crates/balatro-engine)
+   Compiling balatro-vec v0.1.0 (/content/hack-balatro/crates/balatro-vec)
+warning: unused dependency `rand`
+ --> crates/balatro-engine/Cargo.toml:9:1
+  |
+9 | rand.workspace = true
+  | ^^^^
+  |
+  = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `rand`
+warning: `balatro-engine` (manifest) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 12.17s
+     Running unittests src/lib.rs (target/release/build/balatro-engine/d548171b4490b811/out/balatro_engine-d548171b4490b811)
+
+running 23 tests
+test hand_eval::tests::four_fingers_shortcut_and_smeared ... ok
+test hand_eval::tests::pair_scores_only_paired_cards_unless_splash_or_stone ... ok
+test hand_eval::tests::full_house_contains_three_two_pair_and_pair ... ok
+test lua_rng::tests::luajit_21_tw223_exact_vectors ... ok
+test lua_rng::tests::seed_u4cvjvie_matches_real_steam_client_round2 ... ok
+test tests_sim2real::master_deck_persists_across_blinds_and_mr_bones_saves ... ok
+test tests_sim2real::hand_size_over_8_never_collides_with_play_or_discard ... ok
+test tests_sim2real::f64_large_score_never_overflows_i32 ... ok
+test tests_sim2real::all_32_vouchers_and_nacho_tong_hands_bonus ... ok
+test tests_sim2real::blueprint_hanging_chad_raised_fist_and_gold_card_fidelity ... ok
+test tests_sim2real::real_client_observer_4wax5m4d_ante1_and_ante2_exact ... ok
+test tests_sim2real::arcana_pack_uses_cashout_deck_and_preserves_nr_rng ... ok
+test tests_sim2real::real_client_round2_u4cvjvie_exact_replay ... ok
+test tests_sim2real::economy_interest_reroll_and_coupon_no_exploit ... ok
+test tests_sim2real::vanilla_hand_sort_matches_real_round2_exact_slots_and_edge_cases ... ok
+test tests_sim2real::scoring_pair_excludes_kickers_and_joker_order_matters ... ok
+test tests_sim2real::order_sensitivity_and_zero_leak_hand_reordering ... ok
+test tests_sim2real::sim2real_v2_p0_p1_regressions ... ok
+test tests_sim2real::all_28_boss_blinds_implemented_and_no_panic ... ok
+test tests_sim2real::all_24_tags_have_zero_unimplemented_stubs ... ok
+test tests_sim2real::reset_in_place_and_random_rollouts_never_panic ... ok
+test tests_sim2real::preview_play_1000_random_state_fuzz_exact_parity ... ok
+test tests_sim2real::preview_and_fast_step_match_canonical_across_100_seeds ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running unittests src/lib.rs (target/release/build/balatro-spec/6aed81bc73534728/out/balatro_spec-6aed81bc73534728)
+
+running 1 test
+test tests::bundle_fixture_loads ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/balatro-vec/9cd1c892d07db7e0/out/balatro_vec-9cd1c892d07db7e0)
+
+running 2 tests
+test tests::threaded_vec_env_runs_cleanly_without_nans ... ok
+test tests::canonical_raw_step_parity_across_50_full_games ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.54s
+
+     Running unittests src/bin/eval_baseline.rs (target/release/build/balatro-vec/5d5bf97113313f4c/out/eval_baseline-5d5bf97113313f4c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests balatro_engine
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests balatro_spec
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests balatro_vec
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+=== STAKE GAUNTLET START device=cuda dims=(252,48) target=60.00% budget=355m ===
+
+============================================================
+=== STAKE 1/8: WHITE STAKE (rem=355.0m) ===
+============================================================
+[Stake 1 White INIT] val-512 greedy drag=1: wr=0.6211 (318/512, CI=[0.5783, 0.6621]) ante=6.97 trunc=0
+[Stake 1 White] Running unbiased test-1024 certificate...
+*** [STAKE 1 White TEST-1024] GREEDY drag=1: 0.6514 (667/1024, CI=[0.6217, 0.6799]) ante=7.19 | SAMPLED: 0.6133 | drag=0: 0.6406 ***
+>>> PROMOTED! Cleared Stake 1 (White) with val-512=0.6211 >= 0.6000!
+
+============================================================
+=== STAKE 2/8: RED STAKE (rem=352.6m) ===
+============================================================
+[Stake 2 Red INIT] val-512 greedy drag=1: wr=0.5098 (261/512, CI=[0.4666, 0.5528]) ante=6.63 trunc=0
+
+--- [Stake 2 Red Round 1 (adapt)] cur_val=0.5098 target=0.6000 cap=70.0m steps=7,000,000 seeds=42,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake2_red/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 428 updates (target 7,000,000 steps, cap 70m) ===
+[PPO    1/428] step=    16,384 | wr=0.000 ante=1.53 len=31 | pg=+0.0011 vf=5.466 ent=0.575 kl=0.0144 | 1,738 sps (r=2.32s o=7.11s) | 0.2m
+[PPO    5/428] step=    81,920 | wr=0.428 ante=6.10 len=147 | pg=-0.0009 vf=3.569 ent=0.683 kl=0.0114 | 1,652 sps (r=3.33s o=6.59s) | 0.8m
+[PPO   10/428] step=   163,840 | wr=0.488 ante=6.80 len=165 | pg=+0.0008 vf=5.446 ent=0.710 kl=0.0129 | 1,659 sps (r=3.28s o=6.59s) | 1.7m
+[PPO   15/428] step=   245,760 | wr=0.494 ante=6.62 len=161 | pg=+0.0015 vf=5.188 ent=0.688 kl=0.0163 | 1,609 sps (r=3.59s o=6.59s) | 2.5m
+[PPO   20/428] step=   327,680 | wr=0.473 ante=6.72 len=164 | pg=+0.0017 vf=4.740 ent=0.670 kl=0.0115 | 1,648 sps (r=3.35s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.5430 (139/256, CI=[0.4818, 0.6029]) mean_ante=6.77 trunc=0
+  >>> Saved new best.pt (dev wr=0.5430, ante=6.77)
+[PPO   25/428] step=   409,600 | wr=0.518 ante=6.85 len=167 | pg=+0.0010 vf=4.915 ent=0.672 kl=0.0143 | 1,647 sps (r=3.36s o=6.59s) | 4.3m
+[PPO   30/428] step=   491,520 | wr=0.525 ante=6.83 len=169 | pg=+0.0002 vf=5.353 ent=0.653 kl=0.0118 | 1,634 sps (r=3.43s o=6.59s) | 5.1m
+[PPO   35/428] step=   573,440 | wr=0.496 ante=6.84 len=166 | pg=+0.0000 vf=5.410 ent=0.654 kl=0.0166 | 1,671 sps (r=3.22s o=6.59s) | 5.9m
+[PPO   40/428] step=   655,360 | wr=0.484 ante=6.89 len=171 | pg=-0.0004 vf=4.833 ent=0.667 kl=0.0112 | 1,681 sps (r=3.16s o=6.59s) | 6.8m
+  >>> [DEV-256 @ 655,360] greedy wr=0.5039 (129/256, CI=[0.4431, 0.5646]) mean_ante=6.63 trunc=0
+[PPO   45/428] step=   737,280 | wr=0.514 ante=6.88 len=169 | pg=+0.0001 vf=5.317 ent=0.684 kl=0.0121 | 1,667 sps (r=3.24s o=6.59s) | 7.7m
+[PPO   50/428] step=   819,200 | wr=0.504 ante=6.75 len=164 | pg=+0.0010 vf=4.746 ent=0.686 kl=0.0105 | 1,653 sps (r=3.33s o=6.59s) | 8.6m
+[PPO   55/428] step=   901,120 | wr=0.504 ante=6.88 len=168 | pg=-0.0002 vf=4.231 ent=0.665 kl=0.0122 | 1,645 sps (r=3.37s o=6.59s) | 9.4m
+[PPO   60/428] step=   983,040 | wr=0.531 ante=6.81 len=163 | pg=+0.0003 vf=5.664 ent=0.659 kl=0.0118 | 1,657 sps (r=3.30s o=6.59s) | 10.2m
+  >>> [DEV-256 @ 983,040] greedy wr=0.4961 (127/256, CI=[0.4354, 0.5569]) mean_ante=6.68 trunc=0
+[PPO   65/428] step= 1,064,960 | wr=0.533 ante=6.83 len=167 | pg=+0.0014 vf=5.436 ent=0.622 kl=0.0137 | 1,666 sps (r=3.25s o=6.58s) | 11.2m
+[PPO   70/428] step= 1,146,880 | wr=0.479 ante=6.75 len=167 | pg=+0.0016 vf=3.880 ent=0.632 kl=0.0167 | 1,616 sps (r=3.55s o=6.59s) | 12.0m
+[PPO   75/428] step= 1,228,800 | wr=0.494 ante=6.89 len=169 | pg=+0.0021 vf=4.856 ent=0.628 kl=0.0156 | 1,636 sps (r=3.43s o=6.59s) | 12.9m
+[PPO   80/428] step= 1,310,720 | wr=0.521 ante=6.91 len=167 | pg=+0.0019 vf=4.673 ent=0.639 kl=0.0185 | 1,683 sps (r=3.15s o=6.59s) | 13.7m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.5391 (138/256, CI=[0.4779, 0.5991]) mean_ante=6.77 trunc=0
+[PPO   85/428] step= 1,392,640 | wr=0.531 ante=6.87 len=168 | pg=+0.0009 vf=4.835 ent=0.652 kl=0.0105 | 1,647 sps (r=3.36s o=6.59s) | 14.7m
+[PPO   90/428] step= 1,474,560 | wr=0.580 ante=7.10 len=175 | pg=+0.0009 vf=4.477 ent=0.638 kl=0.0139 | 1,656 sps (r=3.30s o=6.59s) | 15.5m
+[PPO   95/428] step= 1,556,480 | wr=0.525 ante=7.04 len=170 | pg=+0.0003 vf=5.284 ent=0.631 kl=0.0142 | 1,667 sps (r=3.24s o=6.59s) | 16.4m
+[PPO  100/428] step= 1,638,400 | wr=0.537 ante=6.73 len=161 | pg=-0.0001 vf=4.379 ent=0.625 kl=0.0138 | 1,657 sps (r=3.30s o=6.59s) | 17.2m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.5430 (139/256, CI=[0.4818, 0.6029]) mean_ante=6.70 trunc=0
+[PPO  105/428] step= 1,720,320 | wr=0.500 ante=6.88 len=167 | pg=+0.0031 vf=4.930 ent=0.640 kl=0.0145 | 1,678 sps (r=3.18s o=6.59s) | 18.2m
+[PPO  110/428] step= 1,802,240 | wr=0.533 ante=6.89 len=167 | pg=+0.0009 vf=5.280 ent=0.654 kl=0.0090 | 1,659 sps (r=3.29s o=6.59s) | 19.0m
+[PPO  115/428] step= 1,884,160 | wr=0.502 ante=6.79 len=166 | pg=+0.0031 vf=5.082 ent=0.652 kl=0.0133 | 1,664 sps (r=3.26s o=6.59s) | 19.8m
+[PPO  120/428] step= 1,966,080 | wr=0.533 ante=6.91 len=170 | pg=+0.0012 vf=5.151 ent=0.667 kl=0.0089 | 1,634 sps (r=3.44s o=6.59s) | 20.6m
+  >>> [DEV-256 @ 1,966,080] greedy wr=0.5469 (140/256, CI=[0.4857, 0.6067]) mean_ante=6.71 trunc=0
+  >>> Saved new best.pt (dev wr=0.5469, ante=6.71)
+[PPO  125/428] step= 2,048,000 | wr=0.537 ante=6.73 len=165 | pg=+0.0008 vf=4.354 ent=0.655 kl=0.0129 | 1,615 sps (r=3.56s o=6.58s) | 21.6m
+[PPO  130/428] step= 2,129,920 | wr=0.547 ante=6.90 len=170 | pg=+0.0015 vf=4.741 ent=0.638 kl=0.0140 | 1,629 sps (r=3.48s o=6.58s) | 22.5m
+[PPO  135/428] step= 2,211,840 | wr=0.559 ante=6.90 len=166 | pg=+0.0026 vf=5.343 ent=0.661 kl=0.0115 | 1,692 sps (r=3.10s o=6.59s) | 23.3m
+[PPO  140/428] step= 2,293,760 | wr=0.521 ante=6.96 len=169 | pg=+0.0006 vf=5.389 ent=0.674 kl=0.0092 | 1,662 sps (r=3.27s o=6.59s) | 24.1m
+  >>> [DEV-256 @ 2,293,760] greedy wr=0.5703 (146/256, CI=[0.5091, 0.6295]) mean_ante=6.82 trunc=0
+  >>> Saved new best.pt (dev wr=0.5703, ante=6.82)
+[PPO  145/428] step= 2,375,680 | wr=0.529 ante=6.94 len=171 | pg=+0.0012 vf=5.846 ent=0.721 kl=0.0089 | 1,659 sps (r=3.29s o=6.59s) | 25.1m
+[PPO  150/428] step= 2,457,600 | wr=0.461 ante=6.79 len=167 | pg=+0.0012 vf=4.456 ent=0.678 kl=0.0142 | 1,690 sps (r=3.11s o=6.59s) | 25.9m
+[PPO  155/428] step= 2,539,520 | wr=0.533 ante=6.96 len=171 | pg=+0.0016 vf=5.798 ent=0.706 kl=0.0104 | 1,676 sps (r=3.19s o=6.59s) | 26.8m
+[PPO  160/428] step= 2,621,440 | wr=0.516 ante=6.73 len=163 | pg=+0.0022 vf=5.505 ent=0.669 kl=0.0103 | 1,659 sps (r=3.29s o=6.59s) | 27.6m
+  >>> [DEV-256 @ 2,621,440] greedy wr=0.5234 (134/256, CI=[0.4624, 0.5838]) mean_ante=6.70 trunc=0
+[PPO  165/428] step= 2,703,360 | wr=0.520 ante=6.80 len=168 | pg=+0.0026 vf=5.849 ent=0.683 kl=0.0112 | 1,692 sps (r=3.09s o=6.59s) | 28.6m
+[PPO  170/428] step= 2,785,280 | wr=0.533 ante=6.83 len=169 | pg=+0.0009 vf=6.243 ent=0.694 kl=0.0143 | 1,667 sps (r=3.24s o=6.58s) | 29.4m
+[PPO  175/428] step= 2,867,200 | wr=0.541 ante=6.84 len=170 | pg=-0.0001 vf=3.889 ent=0.665 kl=0.0160 | 1,635 sps (r=3.44s o=6.58s) | 30.2m
+[PPO  180/428] step= 2,949,120 | wr=0.568 ante=6.96 len=172 | pg=-0.0001 vf=4.517 ent=0.648 kl=0.0110 | 1,653 sps (r=3.33s o=6.58s) | 31.0m
+  >>> [DEV-256 @ 2,949,120] greedy wr=0.5391 (138/256, CI=[0.4779, 0.5991]) mean_ante=6.91 trunc=0
+[PPO  185/428] step= 3,031,040 | wr=0.568 ante=6.96 len=170 | pg=+0.0010 vf=6.067 ent=0.636 kl=0.0095 | 1,670 sps (r=3.22s o=6.59s) | 32.0m
+[PPO  190/428] step= 3,112,960 | wr=0.535 ante=6.82 len=167 | pg=-0.0007 vf=5.578 ent=0.650 kl=0.0124 | 1,668 sps (r=3.23s o=6.59s) | 32.9m
+[PPO  195/428] step= 3,194,880 | wr=0.543 ante=6.94 len=171 | pg=+0.0008 vf=5.739 ent=0.635 kl=0.0076 | 1,643 sps (r=3.38s o=6.59s) | 33.7m
+[PPO  200/428] step= 3,276,800 | wr=0.543 ante=6.96 len=173 | pg=+0.0016 vf=6.003 ent=0.664 kl=0.0089 | 1,694 sps (r=3.08s o=6.59s) | 34.5m
+  >>> [DEV-256 @ 3,276,800] greedy wr=0.5898 (151/256, CI=[0.5287, 0.6483]) mean_ante=7.09 trunc=0
+  >>> Saved new best.pt (dev wr=0.5898, ante=7.09)
+[PPO  205/428] step= 3,358,720 | wr=0.586 ante=6.95 len=171 | pg=+0.0022 vf=5.673 ent=0.652 kl=0.0133 | 1,668 sps (r=3.24s o=6.59s) | 35.5m
+[PPO  210/428] step= 3,440,640 | wr=0.531 ante=6.95 len=171 | pg=+0.0008 vf=4.703 ent=0.652 kl=0.0094 | 1,648 sps (r=3.36s o=6.58s) | 36.3m
+[PPO  215/428] step= 3,522,560 | wr=0.570 ante=7.05 len=175 | pg=+0.0019 vf=4.821 ent=0.665 kl=0.0099 | 1,637 sps (r=3.42s o=6.59s) | 37.2m
+[PPO  220/428] step= 3,604,480 | wr=0.533 ante=6.94 len=171 | pg=+0.0012 vf=3.895 ent=0.645 kl=0.0096 | 1,609 sps (r=3.60s o=6.58s) | 38.0m
+  >>> [DEV-256 @ 3,604,480] greedy wr=0.5430 (139/256, CI=[0.4818, 0.6029]) mean_ante=6.85 trunc=0
+[PPO  225/428] step= 3,686,400 | wr=0.578 ante=7.14 len=177 | pg=+0.0006 vf=3.857 ent=0.614 kl=0.0113 | 1,627 sps (r=3.48s o=6.58s) | 39.0m
+[PPO  230/428] step= 3,768,320 | wr=0.566 ante=6.99 len=172 | pg=+0.0013 vf=4.775 ent=0.619 kl=0.0093 | 1,653 sps (r=3.33s o=6.59s) | 39.8m
+[PPO  235/428] step= 3,850,240 | wr=0.588 ante=7.16 len=175 | pg=+0.0012 vf=4.869 ent=0.597 kl=0.0092 | 1,648 sps (r=3.35s o=6.59s) | 40.7m
+[PPO  240/428] step= 3,932,160 | wr=0.582 ante=6.93 len=171 | pg=+0.0010 vf=4.176 ent=0.599 kl=0.0108 | 1,629 sps (r=3.47s o=6.59s) | 41.5m
+  >>> [DEV-256 @ 3,932,160] greedy wr=0.5977 (153/256, CI=[0.5366, 0.6559]) mean_ante=6.98 trunc=0
+  >>> Saved new best.pt (dev wr=0.5977, ante=6.98)
+[PPO  245/428] step= 4,014,080 | wr=0.555 ante=6.93 len=171 | pg=-0.0001 vf=4.281 ent=0.586 kl=0.0097 | 1,667 sps (r=3.24s o=6.59s) | 42.5m
+[PPO  250/428] step= 4,096,000 | wr=0.570 ante=7.04 len=173 | pg=+0.0014 vf=4.341 ent=0.591 kl=0.0132 | 1,650 sps (r=3.35s o=6.58s) | 43.4m
+[PPO  255/428] step= 4,177,920 | wr=0.600 ante=7.09 len=175 | pg=+0.0007 vf=4.491 ent=0.607 kl=0.0091 | 1,628 sps (r=3.48s o=6.59s) | 44.2m
+[PPO  260/428] step= 4,259,840 | wr=0.561 ante=7.02 len=174 | pg=+0.0005 vf=4.557 ent=0.587 kl=0.0097 | 1,624 sps (r=3.50s o=6.58s) | 45.0m
+  >>> [DEV-256 @ 4,259,840] greedy wr=0.5977 (153/256, CI=[0.5366, 0.6559]) mean_ante=6.91 trunc=0
+[PPO  265/428] step= 4,341,760 | wr=0.566 ante=7.11 len=171 | pg=+0.0014 vf=4.753 ent=0.586 kl=0.0081 | 1,644 sps (r=3.38s o=6.58s) | 46.0m
+[PPO  270/428] step= 4,423,680 | wr=0.602 ante=7.18 len=173 | pg=+0.0001 vf=3.685 ent=0.586 kl=0.0097 | 1,681 sps (r=3.16s o=6.59s) | 46.8m
+[PPO  275/428] step= 4,505,600 | wr=0.584 ante=7.02 len=171 | pg=+0.0014 vf=5.711 ent=0.623 kl=0.0072 | 1,609 sps (r=3.60s o=6.58s) | 47.7m
+[PPO  280/428] step= 4,587,520 | wr=0.586 ante=7.12 len=174 | pg=+0.0001 vf=3.224 ent=0.591 kl=0.0092 | 1,645 sps (r=3.37s o=6.59s) | 48.5m
+  >>> [DEV-256 @ 4,587,520] greedy wr=0.6016 (154/256, CI=[0.5405, 0.6596]) mean_ante=6.94 trunc=0
+  >>> Saved new best.pt (dev wr=0.6016, ante=6.94)
+[PPO  285/428] step= 4,669,440 | wr=0.543 ante=7.06 len=175 | pg=+0.0010 vf=5.481 ent=0.596 kl=0.0076 | 1,665 sps (r=3.26s o=6.58s) | 49.5m
+[PPO  290/428] step= 4,751,360 | wr=0.539 ante=6.97 len=170 | pg=-0.0008 vf=3.530 ent=0.578 kl=0.0100 | 1,644 sps (r=3.38s o=6.58s) | 50.3m
+[PPO  295/428] step= 4,833,280 | wr=0.590 ante=7.02 len=172 | pg=+0.0000 vf=5.007 ent=0.565 kl=0.0088 | 1,660 sps (r=3.28s o=6.59s) | 51.2m
+[PPO  300/428] step= 4,915,200 | wr=0.584 ante=7.01 len=173 | pg=+0.0016 vf=5.224 ent=0.567 kl=0.0056 | 1,634 sps (r=3.44s o=6.58s) | 52.0m
+  >>> [DEV-256 @ 4,915,200] greedy wr=0.5859 (150/256, CI=[0.5248, 0.6446]) mean_ante=6.87 trunc=0
+[PPO  305/428] step= 4,997,120 | wr=0.547 ante=7.04 len=174 | pg=+0.0014 vf=4.344 ent=0.564 kl=0.0068 | 1,645 sps (r=3.38s o=6.59s) | 53.0m
+[PPO  310/428] step= 5,079,040 | wr=0.650 ante=7.26 len=178 | pg=-0.0001 vf=3.932 ent=0.559 kl=0.0071 | 1,648 sps (r=3.36s o=6.58s) | 53.8m
+[PPO  315/428] step= 5,160,960 | wr=0.584 ante=7.04 len=172 | pg=+0.0010 vf=5.349 ent=0.553 kl=0.0067 | 1,632 sps (r=3.45s o=6.59s) | 54.6m
+[PPO  320/428] step= 5,242,880 | wr=0.594 ante=7.15 len=174 | pg=+0.0002 vf=3.814 ent=0.545 kl=0.0097 | 1,667 sps (r=3.24s o=6.59s) | 55.5m
+  >>> [DEV-256 @ 5,242,880] greedy wr=0.6211 (159/256, CI=[0.5603, 0.6783]) mean_ante=7.12 trunc=0
+  >>> Saved new best.pt (dev wr=0.6211, ante=7.12)
+[PPO  325/428] step= 5,324,800 | wr=0.619 ante=7.13 len=172 | pg=+0.0011 vf=4.029 ent=0.570 kl=0.0077 | 1,645 sps (r=3.37s o=6.59s) | 56.5m
+[PPO  330/428] step= 5,406,720 | wr=0.611 ante=7.04 len=172 | pg=+0.0003 vf=4.144 ent=0.561 kl=0.0073 | 1,640 sps (r=3.41s o=6.58s) | 57.3m
+[PPO  335/428] step= 5,488,640 | wr=0.598 ante=7.13 len=173 | pg=+0.0004 vf=4.556 ent=0.551 kl=0.0063 | 1,602 sps (r=3.65s o=6.58s) | 58.1m
+[PPO  340/428] step= 5,570,560 | wr=0.574 ante=7.20 len=177 | pg=+0.0009 vf=3.745 ent=0.550 kl=0.0070 | 1,652 sps (r=3.33s o=6.58s) | 59.0m
+  >>> [DEV-256 @ 5,570,560] greedy wr=0.5781 (148/256, CI=[0.5169, 0.637]) mean_ante=6.91 trunc=0
+[PPO  345/428] step= 5,652,480 | wr=0.580 ante=7.09 len=175 | pg=+0.0002 vf=4.055 ent=0.549 kl=0.0074 | 1,668 sps (r=3.24s o=6.59s) | 60.0m
+[PPO  350/428] step= 5,734,400 | wr=0.582 ante=7.11 len=176 | pg=+0.0005 vf=4.395 ent=0.529 kl=0.0065 | 1,666 sps (r=3.25s o=6.58s) | 60.8m
+[PPO  355/428] step= 5,816,320 | wr=0.584 ante=7.25 len=177 | pg=+0.0017 vf=3.917 ent=0.546 kl=0.0076 | 1,672 sps (r=3.21s o=6.59s) | 61.6m
+[PPO  360/428] step= 5,898,240 | wr=0.572 ante=7.11 len=174 | pg=+0.0005 vf=4.408 ent=0.557 kl=0.0064 | 1,648 sps (r=3.36s o=6.59s) | 62.5m
+  >>> [DEV-256 @ 5,898,240] greedy wr=0.6172 (158/256, CI=[0.5563, 0.6746]) mean_ante=6.94 trunc=0
+[PPO  365/428] step= 5,980,160 | wr=0.568 ante=7.00 len=174 | pg=+0.0002 vf=5.193 ent=0.556 kl=0.0065 | 1,650 sps (r=3.34s o=6.59s) | 63.5m
+[PPO  370/428] step= 6,062,080 | wr=0.533 ante=7.01 len=176 | pg=+0.0009 vf=5.736 ent=0.574 kl=0.0080 | 1,642 sps (r=3.40s o=6.58s) | 64.3m
+[PPO  375/428] step= 6,144,000 | wr=0.572 ante=7.02 len=174 | pg=+0.0007 vf=5.247 ent=0.565 kl=0.0062 | 1,621 sps (r=3.52s o=6.58s) | 65.1m
+[PPO  380/428] step= 6,225,920 | wr=0.574 ante=7.02 len=174 | pg=+0.0009 vf=4.302 ent=0.535 kl=0.0074 | 1,656 sps (r=3.31s o=6.59s) | 66.0m
+  >>> [DEV-256 @ 6,225,920] greedy wr=0.6367 (163/256, CI=[0.5762, 0.6932]) mean_ante=6.97 trunc=0
+  >>> Saved new best.pt (dev wr=0.6367, ante=6.97)
+Reached target dev win rate 0.6367 >= 0.6250; stopping early!
+[Stake 2 Red R1 DONE in 66.3m] val-512 greedy drag=1: wr=0.5977 (306/512, CI=[0.5546, 0.6393]) ante=7.03
+  >>> Updated Stake 2 best_val.pt (wr=0.5977, ante=7.03)
+
+--- [Stake 2 Red Round 2 (polish)] cur_val=0.5977 target=0.6000 cap=70.0m steps=7,000,000 seeds=44,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake2_red/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 428 updates (target 7,000,000 steps, cap 70m) ===
+[PPO    1/428] step=    16,384 | wr=0.000 ante=1.80 len=34 | pg=+0.0023 vf=4.805 ent=0.430 kl=0.0174 | 1,765 sps (r=2.41s o=6.87s) | 0.2m
+[PPO    5/428] step=    81,920 | wr=0.572 ante=6.63 len=159 | pg=+0.0021 vf=3.905 ent=0.511 kl=0.0092 | 1,650 sps (r=3.34s o=6.59s) | 0.8m
+[PPO   10/428] step=   163,840 | wr=0.611 ante=7.12 len=173 | pg=+0.0026 vf=5.833 ent=0.559 kl=0.0098 | 1,659 sps (r=3.29s o=6.59s) | 1.7m
+[PPO   15/428] step=   245,760 | wr=0.617 ante=7.14 len=176 | pg=+0.0023 vf=5.370 ent=0.536 kl=0.0110 | 1,671 sps (r=3.22s o=6.59s) | 2.5m
+[PPO   20/428] step=   327,680 | wr=0.590 ante=7.01 len=173 | pg=+0.0025 vf=6.820 ent=0.542 kl=0.0079 | 1,642 sps (r=3.39s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.6016 (154/256, CI=[0.5405, 0.6596]) mean_ante=6.85 trunc=0
+  >>> Saved new best.pt (dev wr=0.6016, ante=6.85)
+[PPO   25/428] step=   409,600 | wr=0.564 ante=7.05 len=176 | pg=+0.0017 vf=4.626 ent=0.521 kl=0.0088 | 1,634 sps (r=3.44s o=6.59s) | 4.3m
+[PPO   30/428] step=   491,520 | wr=0.633 ante=7.21 len=178 | pg=+0.0024 vf=4.095 ent=0.541 kl=0.0092 | 1,632 sps (r=3.45s o=6.59s) | 5.1m
+[PPO   35/428] step=   573,440 | wr=0.598 ante=7.04 len=176 | pg=+0.0015 vf=5.018 ent=0.546 kl=0.0094 | 1,657 sps (r=3.30s o=6.59s) | 6.0m
+[PPO   40/428] step=   655,360 | wr=0.604 ante=7.24 len=181 | pg=+0.0020 vf=5.335 ent=0.515 kl=0.0080 | 1,654 sps (r=3.32s o=6.58s) | 6.8m
+  >>> [DEV-256 @ 655,360] greedy wr=0.6172 (158/256, CI=[0.5563, 0.6746]) mean_ante=6.98 trunc=0
+  >>> Saved new best.pt (dev wr=0.6172, ante=6.98)
+[PPO   45/428] step=   737,280 | wr=0.584 ante=6.92 len=176 | pg=+0.0012 vf=4.962 ent=0.527 kl=0.0077 | 1,678 sps (r=3.17s o=6.59s) | 7.8m
+[PPO   50/428] step=   819,200 | wr=0.604 ante=7.07 len=177 | pg=+0.0018 vf=5.558 ent=0.521 kl=0.0080 | 1,648 sps (r=3.36s o=6.59s) | 8.6m
+[PPO   55/428] step=   901,120 | wr=0.617 ante=7.01 len=176 | pg=+0.0010 vf=6.247 ent=0.526 kl=0.0080 | 1,670 sps (r=3.22s o=6.59s) | 9.4m
+[PPO   60/428] step=   983,040 | wr=0.604 ante=7.02 len=178 | pg=+0.0027 vf=6.231 ent=0.547 kl=0.0078 | 1,655 sps (r=3.31s o=6.59s) | 10.3m
+  >>> [DEV-256 @ 983,040] greedy wr=0.5977 (153/256, CI=[0.5366, 0.6559]) mean_ante=6.79 trunc=0
+[PPO   65/428] step= 1,064,960 | wr=0.562 ante=6.92 len=177 | pg=+0.0018 vf=5.825 ent=0.540 kl=0.0070 | 1,646 sps (r=3.37s o=6.59s) | 11.3m
+[PPO   70/428] step= 1,146,880 | wr=0.602 ante=6.89 len=177 | pg=+0.0023 vf=5.800 ent=0.536 kl=0.0071 | 1,641 sps (r=3.40s o=6.59s) | 12.1m
+[PPO   75/428] step= 1,228,800 | wr=0.576 ante=6.82 len=176 | pg=+0.0020 vf=6.471 ent=0.567 kl=0.0056 | 1,654 sps (r=3.32s o=6.59s) | 12.9m
+[PPO   80/428] step= 1,310,720 | wr=0.604 ante=7.02 len=178 | pg=+0.0020 vf=6.139 ent=0.547 kl=0.0073 | 1,669 sps (r=3.23s o=6.59s) | 13.7m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.5859 (150/256, CI=[0.5248, 0.6446]) mean_ante=6.84 trunc=0
+[PPO   85/428] step= 1,392,640 | wr=0.580 ante=6.88 len=176 | pg=+0.0022 vf=6.637 ent=0.553 kl=0.0065 | 1,694 sps (r=3.09s o=6.59s) | 14.7m
+[PPO   90/428] step= 1,474,560 | wr=0.609 ante=7.09 len=182 | pg=+0.0016 vf=5.153 ent=0.550 kl=0.0081 | 1,664 sps (r=3.26s o=6.58s) | 15.6m
+[PPO   95/428] step= 1,556,480 | wr=0.617 ante=7.06 len=179 | pg=+0.0032 vf=5.203 ent=0.531 kl=0.0080 | 1,647 sps (r=3.36s o=6.59s) | 16.4m
+[PPO  100/428] step= 1,638,400 | wr=0.582 ante=7.05 len=177 | pg=+0.0011 vf=4.795 ent=0.539 kl=0.0094 | 1,657 sps (r=3.30s o=6.59s) | 17.2m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.6328 (162/256, CI=[0.5722, 0.6895]) mean_ante=6.92 trunc=0
+  >>> Saved new best.pt (dev wr=0.6328, ante=6.92)
+Reached target dev win rate 0.6328 >= 0.6250; stopping early!
+[Stake 2 Red R2 DONE in 17.5m] val-512 greedy drag=1: wr=0.6113 (313/512, CI=[0.5684, 0.6526]) ante=6.98
+  >>> Updated Stake 2 best_val.pt (wr=0.6113, ante=6.98)
+[Stake 2 Red] Running unbiased test-1024 certificate...
+*** [STAKE 2 Red TEST-1024] GREEDY drag=1: 0.6094 (624/1024, CI=[0.5791, 0.6388]) ante=7.05 | SAMPLED: 0.6201 | drag=0: 0.6094 ***
+>>> PROMOTED! Cleared Stake 2 (Red) with val-512=0.6113 >= 0.6000!
+
+============================================================
+=== STAKE 3/8: GREEN STAKE (rem=265.6m) ===
+============================================================
+[Stake 3 Green INIT] val-512 greedy drag=1: wr=0.2422 (124/512, CI=[0.2071, 0.2811]) ante=6.02 trunc=0
+
+--- [Stake 3 Green Round 1 (explore)] cur_val=0.2422 target=0.6000 cap=70.0m steps=7,000,000 seeds=62,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 428 updates (target 7,000,000 steps, cap 70m) ===
+[PPO    1/428] step=    16,384 | wr=0.000 ante=1.67 len=34 | pg=+0.0052 vf=6.339 ent=0.446 kl=0.0275 | 1,761 sps (r=2.42s o=6.88s) | 0.2m
+[PPO    5/428] step=    81,920 | wr=0.192 ante=5.68 len=145 | pg=+0.0044 vf=7.976 ent=0.552 kl=0.0197 | 1,676 sps (r=3.19s o=6.59s) | 0.8m
+[PPO   10/428] step=   163,840 | wr=0.229 ante=5.89 len=155 | pg=+0.0029 vf=7.960 ent=0.564 kl=0.0163 | 1,680 sps (r=3.16s o=6.59s) | 1.6m
+[PPO   15/428] step=   245,760 | wr=0.232 ante=5.77 len=155 | pg=+0.0008 vf=7.443 ent=0.578 kl=0.0170 | 1,712 sps (r=2.98s o=6.59s) | 2.4m
+[PPO   20/428] step=   327,680 | wr=0.250 ante=5.84 len=161 | pg=+0.0024 vf=6.241 ent=0.599 kl=0.0243 | 1,655 sps (r=3.31s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.2305 (59/256, CI=[0.1831, 0.2858]) mean_ante=5.89 trunc=0
+  >>> Saved new best.pt (dev wr=0.2305, ante=5.89)
+[PPO   25/428] step=   409,600 | wr=0.225 ante=5.87 len=163 | pg=+0.0061 vf=5.507 ent=0.622 kl=0.0301 | 1,684 sps (r=3.14s o=6.59s) | 4.2m
+[PPO   30/428] step=   491,520 | wr=0.164 ante=5.59 len=155 | pg=+0.0021 vf=5.446 ent=0.623 kl=0.0241 | 1,690 sps (r=3.11s o=6.59s) | 5.1m
+[PPO   35/428] step=   573,440 | wr=0.205 ante=5.83 len=166 | pg=+0.0044 vf=5.336 ent=0.641 kl=0.0274 | 1,672 sps (r=3.21s o=6.59s) | 5.9m
+[PPO   40/428] step=   655,360 | wr=0.182 ante=5.75 len=161 | pg=+0.0007 vf=5.229 ent=0.668 kl=0.0191 | 1,638 sps (r=3.42s o=6.59s) | 6.7m
+  >>> [DEV-256 @ 655,360] greedy wr=0.2188 (56/256, CI=[0.1725, 0.2733]) mean_ante=5.66 trunc=0
+[PPO   45/428] step=   737,280 | wr=0.174 ante=5.64 len=159 | pg=+0.0030 vf=4.722 ent=0.699 kl=0.0238 | 1,665 sps (r=3.25s o=6.59s) | 7.7m
+[PPO   50/428] step=   819,200 | wr=0.150 ante=5.42 len=155 | pg=+0.0019 vf=4.986 ent=0.713 kl=0.0224 | 1,684 sps (r=3.14s o=6.59s) | 8.5m
+[PPO   55/428] step=   901,120 | wr=0.172 ante=5.58 len=160 | pg=+0.0006 vf=5.132 ent=0.722 kl=0.0135 | 1,661 sps (r=3.28s o=6.59s) | 9.3m
+[PPO   60/428] step=   983,040 | wr=0.164 ante=5.55 len=160 | pg=+0.0010 vf=4.688 ent=0.731 kl=0.0186 | 1,650 sps (r=3.34s o=6.59s) | 10.1m
+  >>> [DEV-256 @ 983,040] greedy wr=0.2109 (54/256, CI=[0.1654, 0.265]) mean_ante=5.94 trunc=0
+[PPO   65/428] step= 1,064,960 | wr=0.203 ante=5.79 len=161 | pg=+0.0018 vf=3.980 ent=0.717 kl=0.0167 | 1,660 sps (r=3.28s o=6.59s) | 11.1m
+[PPO   70/428] step= 1,146,880 | wr=0.215 ante=5.90 len=161 | pg=+0.0012 vf=4.368 ent=0.670 kl=0.0177 | 1,649 sps (r=3.35s o=6.59s) | 11.9m
+[PPO   75/428] step= 1,228,800 | wr=0.238 ante=5.99 len=164 | pg=+0.0031 vf=4.316 ent=0.661 kl=0.0204 | 1,640 sps (r=3.40s o=6.59s) | 12.7m
+[PPO   80/428] step= 1,310,720 | wr=0.195 ante=5.90 len=163 | pg=+0.0003 vf=4.409 ent=0.616 kl=0.0238 | 1,692 sps (r=3.09s o=6.59s) | 13.5m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.2500 (64/256, CI=[0.2009, 0.3065]) mean_ante=6.02 trunc=0
+  >>> Saved new best.pt (dev wr=0.2500, ante=6.02)
+[PPO   85/428] step= 1,392,640 | wr=0.238 ante=5.97 len=161 | pg=+0.0007 vf=5.019 ent=0.652 kl=0.0207 | 1,691 sps (r=3.10s o=6.59s) | 14.5m
+[PPO   90/428] step= 1,474,560 | wr=0.199 ante=5.66 len=154 | pg=+0.0006 vf=4.145 ent=0.646 kl=0.0161 | 1,704 sps (r=3.03s o=6.59s) | 15.3m
+[PPO   95/428] step= 1,556,480 | wr=0.160 ante=5.82 len=158 | pg=+0.0018 vf=4.249 ent=0.633 kl=0.0189 | 1,673 sps (r=3.20s o=6.59s) | 16.1m
+[PPO  100/428] step= 1,638,400 | wr=0.195 ante=5.82 len=156 | pg=+0.0011 vf=3.899 ent=0.641 kl=0.0184 | 1,659 sps (r=3.29s o=6.59s) | 17.0m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.2188 (56/256, CI=[0.1725, 0.2733]) mean_ante=5.87 trunc=0
+[PPO  105/428] step= 1,720,320 | wr=0.207 ante=5.88 len=155 | pg=+0.0004 vf=4.328 ent=0.624 kl=0.0213 | 1,660 sps (r=3.28s o=6.59s) | 18.0m
+[PPO  110/428] step= 1,802,240 | wr=0.227 ante=5.95 len=159 | pg=+0.0004 vf=4.559 ent=0.662 kl=0.0170 | 1,682 sps (r=3.15s o=6.59s) | 18.8m
+[PPO  115/428] step= 1,884,160 | wr=0.229 ante=5.93 len=156 | pg=+0.0012 vf=5.459 ent=0.671 kl=0.0221 | 1,652 sps (r=3.33s o=6.59s) | 19.6m
+[PPO  120/428] step= 1,966,080 | wr=0.252 ante=6.10 len=161 | pg=+0.0016 vf=5.388 ent=0.692 kl=0.0210 | 1,655 sps (r=3.31s o=6.59s) | 20.4m
+  >>> [DEV-256 @ 1,966,080] greedy wr=0.2305 (59/256, CI=[0.1831, 0.2858]) mean_ante=5.83 trunc=0
+[PPO  125/428] step= 2,048,000 | wr=0.211 ante=5.75 len=150 | pg=+0.0017 vf=5.361 ent=0.719 kl=0.0171 | 1,681 sps (r=3.16s o=6.59s) | 21.4m
+[PPO  130/428] step= 2,129,920 | wr=0.207 ante=5.83 len=158 | pg=-0.0010 vf=4.559 ent=0.710 kl=0.0151 | 1,644 sps (r=3.38s o=6.59s) | 22.2m
+[PPO  135/428] step= 2,211,840 | wr=0.166 ante=5.63 len=149 | pg=+0.0010 vf=4.012 ent=0.662 kl=0.0189 | 1,625 sps (r=3.49s o=6.59s) | 23.1m
+[PPO  140/428] step= 2,293,760 | wr=0.195 ante=5.89 len=158 | pg=+0.0008 vf=4.953 ent=0.663 kl=0.0246 | 1,663 sps (r=3.26s o=6.59s) | 23.9m
+  >>> [DEV-256 @ 2,293,760] greedy wr=0.2266 (58/256, CI=[0.1795, 0.2817]) mean_ante=5.86 trunc=0
+[PPO  145/428] step= 2,375,680 | wr=0.215 ante=5.94 len=158 | pg=+0.0006 vf=3.969 ent=0.646 kl=0.0162 | 1,668 sps (r=3.23s o=6.59s) | 24.9m
+[PPO  150/428] step= 2,457,600 | wr=0.229 ante=6.03 len=158 | pg=+0.0006 vf=5.581 ent=0.668 kl=0.0162 | 1,687 sps (r=3.12s o=6.59s) | 25.7m
+[PPO  155/428] step= 2,539,520 | wr=0.189 ante=6.01 len=159 | pg=+0.0009 vf=4.644 ent=0.683 kl=0.0135 | 1,655 sps (r=3.31s o=6.59s) | 26.5m
+[PPO  160/428] step= 2,621,440 | wr=0.178 ante=5.91 len=159 | pg=+0.0006 vf=3.780 ent=0.663 kl=0.0166 | 1,660 sps (r=3.28s o=6.59s) | 27.4m
+  >>> [DEV-256 @ 2,621,440] greedy wr=0.2031 (52/256, CI=[0.1584, 0.2566]) mean_ante=5.90 trunc=0
+[PPO  165/428] step= 2,703,360 | wr=0.203 ante=5.92 len=156 | pg=+0.0004 vf=4.243 ent=0.682 kl=0.0147 | 1,667 sps (r=3.24s o=6.59s) | 28.4m
+[PPO  170/428] step= 2,785,280 | wr=0.254 ante=5.95 len=156 | pg=+0.0015 vf=4.501 ent=0.641 kl=0.0168 | 1,646 sps (r=3.37s o=6.58s) | 29.2m
+[PPO  175/428] step= 2,867,200 | wr=0.238 ante=6.07 len=162 | pg=+0.0014 vf=4.066 ent=0.626 kl=0.0144 | 1,642 sps (r=3.39s o=6.59s) | 30.0m
+[PPO  180/428] step= 2,949,120 | wr=0.219 ante=6.01 len=159 | pg=+0.0017 vf=4.672 ent=0.609 kl=0.0170 | 1,629 sps (r=3.47s o=6.59s) | 30.8m
+  >>> [DEV-256 @ 2,949,120] greedy wr=0.2305 (59/256, CI=[0.1831, 0.2858]) mean_ante=6.04 trunc=0
+[PPO  185/428] step= 3,031,040 | wr=0.238 ante=6.03 len=160 | pg=+0.0022 vf=4.758 ent=0.607 kl=0.0120 | 1,632 sps (r=3.45s o=6.59s) | 31.8m
+[PPO  190/428] step= 3,112,960 | wr=0.238 ante=5.96 len=157 | pg=+0.0019 vf=4.843 ent=0.613 kl=0.0177 | 1,636 sps (r=3.43s o=6.59s) | 32.7m
+[PPO  195/428] step= 3,194,880 | wr=0.264 ante=6.03 len=157 | pg=+0.0012 vf=5.225 ent=0.599 kl=0.0167 | 1,690 sps (r=3.11s o=6.59s) | 33.5m
+[PPO  200/428] step= 3,276,800 | wr=0.254 ante=6.03 len=161 | pg=+0.0016 vf=4.874 ent=0.616 kl=0.0144 | 1,672 sps (r=3.21s o=6.59s) | 34.3m
+  >>> [DEV-256 @ 3,276,800] greedy wr=0.2305 (59/256, CI=[0.1831, 0.2858]) mean_ante=6.00 trunc=0
+[PPO  205/428] step= 3,358,720 | wr=0.260 ante=6.10 len=161 | pg=-0.0002 vf=4.986 ent=0.605 kl=0.0121 | 1,650 sps (r=3.34s o=6.59s) | 35.3m
+[PPO  210/428] step= 3,440,640 | wr=0.250 ante=5.87 len=155 | pg=+0.0014 vf=4.635 ent=0.616 kl=0.0188 | 1,694 sps (r=3.08s o=6.59s) | 36.1m
+[PPO  215/428] step= 3,522,560 | wr=0.256 ante=5.97 len=155 | pg=+0.0006 vf=5.832 ent=0.646 kl=0.0125 | 1,673 sps (r=3.21s o=6.59s) | 36.9m
+[PPO  220/428] step= 3,604,480 | wr=0.201 ante=5.86 len=153 | pg=+0.0021 vf=5.046 ent=0.587 kl=0.0154 | 1,678 sps (r=3.18s o=6.59s) | 37.7m
+  >>> [DEV-256 @ 3,604,480] greedy wr=0.2578 (66/256, CI=[0.2081, 0.3147]) mean_ante=5.99 trunc=0
+  >>> Saved new best.pt (dev wr=0.2578, ante=5.99)
+[PPO  225/428] step= 3,686,400 | wr=0.221 ante=5.99 len=155 | pg=+0.0024 vf=5.804 ent=0.613 kl=0.0158 | 1,689 sps (r=3.12s o=6.59s) | 38.7m
+[PPO  230/428] step= 3,768,320 | wr=0.219 ante=5.89 len=151 | pg=+0.0022 vf=5.731 ent=0.612 kl=0.0162 | 1,718 sps (r=2.95s o=6.59s) | 39.5m
+[PPO  235/428] step= 3,850,240 | wr=0.230 ante=6.11 len=158 | pg=+0.0036 vf=5.090 ent=0.613 kl=0.0176 | 1,668 sps (r=3.24s o=6.59s) | 40.3m
+[PPO  240/428] step= 3,932,160 | wr=0.221 ante=6.07 len=154 | pg=+0.0009 vf=5.321 ent=0.585 kl=0.0123 | 1,690 sps (r=3.11s o=6.59s) | 41.2m
+  >>> [DEV-256 @ 3,932,160] greedy wr=0.2617 (67/256, CI=[0.2117, 0.3188]) mean_ante=6.12 trunc=0
+  >>> Saved new best.pt (dev wr=0.2617, ante=6.12)
+[PPO  245/428] step= 4,014,080 | wr=0.207 ante=5.91 len=151 | pg=+0.0022 vf=5.552 ent=0.579 kl=0.0155 | 1,681 sps (r=3.16s o=6.59s) | 42.1m
+[PPO  250/428] step= 4,096,000 | wr=0.221 ante=5.83 len=151 | pg=+0.0022 vf=5.031 ent=0.579 kl=0.0117 | 1,664 sps (r=3.26s o=6.59s) | 43.0m
+[PPO  255/428] step= 4,177,920 | wr=0.256 ante=6.03 len=157 | pg=+0.0013 vf=5.376 ent=0.550 kl=0.0154 | 1,682 sps (r=3.15s o=6.59s) | 43.8m
+[PPO  260/428] step= 4,259,840 | wr=0.248 ante=6.11 len=158 | pg=+0.0027 vf=6.119 ent=0.540 kl=0.0128 | 1,638 sps (r=3.42s o=6.59s) | 44.6m
+  >>> [DEV-256 @ 4,259,840] greedy wr=0.2344 (60/256, CI=[0.1866, 0.29]) mean_ante=5.94 trunc=0
+[PPO  265/428] step= 4,341,760 | wr=0.295 ante=6.25 len=160 | pg=+0.0027 vf=6.182 ent=0.535 kl=0.0147 | 1,633 sps (r=3.45s o=6.59s) | 45.6m
+[PPO  270/428] step= 4,423,680 | wr=0.266 ante=6.15 len=160 | pg=+0.0005 vf=5.480 ent=0.542 kl=0.0130 | 1,674 sps (r=3.20s o=6.59s) | 46.4m
+[PPO  275/428] step= 4,505,600 | wr=0.311 ante=6.20 len=161 | pg=+0.0005 vf=5.511 ent=0.540 kl=0.0123 | 1,684 sps (r=3.14s o=6.59s) | 47.2m
+[PPO  280/428] step= 4,587,520 | wr=0.262 ante=6.09 len=160 | pg=+0.0050 vf=6.968 ent=0.542 kl=0.0140 | 1,681 sps (r=3.16s o=6.59s) | 48.0m
+  >>> [DEV-256 @ 4,587,520] greedy wr=0.2383 (61/256, CI=[0.1902, 0.2941]) mean_ante=5.93 trunc=0
+[PPO  285/428] step= 4,669,440 | wr=0.268 ante=6.11 len=160 | pg=+0.0019 vf=5.551 ent=0.565 kl=0.0140 | 1,659 sps (r=3.29s o=6.59s) | 49.0m
+[PPO  290/428] step= 4,751,360 | wr=0.295 ante=6.17 len=163 | pg=+0.0011 vf=7.238 ent=0.572 kl=0.0127 | 1,695 sps (r=3.08s o=6.59s) | 49.8m
+[PPO  295/428] step= 4,833,280 | wr=0.291 ante=6.21 len=164 | pg=+0.0018 vf=5.868 ent=0.576 kl=0.0115 | 1,669 sps (r=3.23s o=6.59s) | 50.7m
+[PPO  300/428] step= 4,915,200 | wr=0.256 ante=6.05 len=162 | pg=+0.0022 vf=5.605 ent=0.556 kl=0.0113 | 1,652 sps (r=3.33s o=6.59s) | 51.5m
+  >>> [DEV-256 @ 4,915,200] greedy wr=0.2656 (68/256, CI=[0.2153, 0.3229]) mean_ante=5.94 trunc=0
+  >>> Saved new best.pt (dev wr=0.2656, ante=5.94)
+[PPO  305/428] step= 4,997,120 | wr=0.293 ante=6.10 len=163 | pg=+0.0015 vf=5.537 ent=0.553 kl=0.0113 | 1,660 sps (r=3.28s o=6.59s) | 52.5m
+[PPO  310/428] step= 5,079,040 | wr=0.258 ante=5.87 len=159 | pg=+0.0027 vf=5.594 ent=0.544 kl=0.0142 | 1,642 sps (r=3.39s o=6.59s) | 53.3m
+[PPO  315/428] step= 5,160,960 | wr=0.252 ante=6.01 len=161 | pg=+0.0019 vf=5.375 ent=0.543 kl=0.0119 | 1,688 sps (r=3.12s o=6.59s) | 54.1m
+[PPO  320/428] step= 5,242,880 | wr=0.266 ante=6.13 len=163 | pg=+0.0019 vf=5.682 ent=0.546 kl=0.0119 | 1,638 sps (r=3.41s o=6.59s) | 55.0m
+  >>> [DEV-256 @ 5,242,880] greedy wr=0.2734 (70/256, CI=[0.2225, 0.3311]) mean_ante=6.04 trunc=0
+  >>> Saved new best.pt (dev wr=0.2734, ante=6.04)
+[PPO  325/428] step= 5,324,800 | wr=0.277 ante=6.10 len=167 | pg=+0.0017 vf=5.687 ent=0.523 kl=0.0096 | 1,618 sps (r=3.54s o=6.59s) | 56.0m
+[PPO  330/428] step= 5,406,720 | wr=0.271 ante=6.33 len=173 | pg=+0.0017 vf=5.643 ent=0.534 kl=0.0109 | 1,650 sps (r=3.34s o=6.59s) | 56.8m
+[PPO  335/428] step= 5,488,640 | wr=0.270 ante=6.11 len=166 | pg=+0.0024 vf=5.375 ent=0.540 kl=0.0122 | 1,673 sps (r=3.21s o=6.59s) | 57.6m
+[PPO  340/428] step= 5,570,560 | wr=0.262 ante=6.17 len=167 | pg=+0.0019 vf=6.053 ent=0.522 kl=0.0104 | 1,665 sps (r=3.25s o=6.59s) | 58.4m
+  >>> [DEV-256 @ 5,570,560] greedy wr=0.2773 (71/256, CI=[0.2261, 0.3352]) mean_ante=6.20 trunc=0
+  >>> Saved new best.pt (dev wr=0.2773, ante=6.20)
+[PPO  345/428] step= 5,652,480 | wr=0.299 ante=6.21 len=169 | pg=+0.0029 vf=5.341 ent=0.548 kl=0.0109 | 1,665 sps (r=3.25s o=6.59s) | 59.4m
+[PPO  350/428] step= 5,734,400 | wr=0.281 ante=6.06 len=165 | pg=+0.0011 vf=6.024 ent=0.545 kl=0.0082 | 1,699 sps (r=3.05s o=6.59s) | 60.3m
+[PPO  355/428] step= 5,816,320 | wr=0.295 ante=6.20 len=170 | pg=+0.0018 vf=5.894 ent=0.550 kl=0.0085 | 1,685 sps (r=3.13s o=6.59s) | 61.1m
+[PPO  360/428] step= 5,898,240 | wr=0.312 ante=6.33 len=174 | pg=+0.0020 vf=5.977 ent=0.520 kl=0.0099 | 1,693 sps (r=3.09s o=6.59s) | 61.9m
+  >>> [DEV-256 @ 5,898,240] greedy wr=0.3125 (80/256, CI=[0.2588, 0.3717]) mean_ante=6.13 trunc=0
+  >>> Saved new best.pt (dev wr=0.3125, ante=6.13)
+[PPO  365/428] step= 5,980,160 | wr=0.326 ante=6.29 len=173 | pg=+0.0030 vf=5.536 ent=0.522 kl=0.0131 | 1,658 sps (r=3.29s o=6.59s) | 62.9m
+[PPO  370/428] step= 6,062,080 | wr=0.273 ante=6.19 len=168 | pg=+0.0020 vf=6.185 ent=0.510 kl=0.0093 | 1,686 sps (r=3.13s o=6.59s) | 63.7m
+[PPO  375/428] step= 6,144,000 | wr=0.324 ante=6.29 len=169 | pg=+0.0028 vf=6.691 ent=0.515 kl=0.0100 | 1,666 sps (r=3.25s o=6.59s) | 64.5m
+[PPO  380/428] step= 6,225,920 | wr=0.252 ante=6.17 len=166 | pg=+0.0013 vf=6.019 ent=0.519 kl=0.0084 | 1,659 sps (r=3.29s o=6.59s) | 65.3m
+  >>> [DEV-256 @ 6,225,920] greedy wr=0.3320 (85/256, CI=[0.2772, 0.3918]) mean_ante=6.19 trunc=0
+  >>> Saved new best.pt (dev wr=0.3320, ante=6.19)
+[PPO  385/428] step= 6,307,840 | wr=0.285 ante=6.26 len=169 | pg=+0.0022 vf=5.161 ent=0.494 kl=0.0111 | 1,637 sps (r=3.42s o=6.59s) | 66.3m
+[PPO  390/428] step= 6,389,760 | wr=0.266 ante=6.12 len=164 | pg=+0.0007 vf=5.645 ent=0.514 kl=0.0100 | 1,620 sps (r=3.53s o=6.59s) | 67.2m
+[PPO  395/428] step= 6,471,680 | wr=0.305 ante=6.25 len=168 | pg=+0.0006 vf=6.128 ent=0.495 kl=0.0096 | 1,628 sps (r=3.48s o=6.59s) | 68.0m
+[PPO  400/428] step= 6,553,600 | wr=0.273 ante=6.20 len=166 | pg=+0.0017 vf=5.968 ent=0.473 kl=0.0095 | 1,652 sps (r=3.32s o=6.59s) | 68.8m
+  >>> [DEV-256 @ 6,553,600] greedy wr=0.2969 (76/256, CI=[0.2442, 0.3555]) mean_ante=6.21 trunc=0
+[PPO  405/428] step= 6,635,520 | wr=0.271 ante=6.27 len=170 | pg=+0.0011 vf=5.192 ent=0.491 kl=0.0093 | 1,621 sps (r=3.52s o=6.59s) | 69.8m
+Hit time budget 70.2m >= 70.0m; saving & finishing.
+[Stake 3 Green R1 DONE in 70.2m] val-512 greedy drag=1: wr=0.3320 (170/512, CI=[0.2926, 0.3739]) ante=6.23
+  >>> Updated Stake 3 best_val.pt (wr=0.3320, ante=6.23)
+
+--- [Stake 3 Green Round 2 (explore)] cur_val=0.3320 target=0.6000 cap=70.0m steps=7,000,000 seeds=64,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 428 updates (target 7,000,000 steps, cap 70m) ===
+[PPO    1/428] step=    16,384 | wr=0.000 ante=1.83 len=37 | pg=+0.0076 vf=4.107 ent=0.459 kl=0.0407 | 1,779 sps (r=2.34s o=6.88s) | 0.2m
+[PPO    5/428] step=    81,920 | wr=0.268 ante=5.84 len=158 | pg=+0.0036 vf=4.350 ent=0.529 kl=0.0270 | 1,650 sps (r=3.34s o=6.59s) | 0.8m
+[PPO   10/428] step=   163,840 | wr=0.277 ante=6.03 len=165 | pg=+0.0020 vf=5.649 ent=0.584 kl=0.0184 | 1,668 sps (r=3.24s o=6.59s) | 1.6m
+[PPO   15/428] step=   245,760 | wr=0.273 ante=5.88 len=162 | pg=+0.0026 vf=4.655 ent=0.590 kl=0.0156 | 1,660 sps (r=3.28s o=6.59s) | 2.5m
+[PPO   20/428] step=   327,680 | wr=0.281 ante=6.14 len=168 | pg=+0.0013 vf=4.303 ent=0.573 kl=0.0198 | 1,649 sps (r=3.35s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.3008 (77/256, CI=[0.2479, 0.3596]) mean_ante=6.15 trunc=0
+  >>> Saved new best.pt (dev wr=0.3008, ante=6.15)
+[PPO   25/428] step=   409,600 | wr=0.287 ante=6.03 len=165 | pg=+0.0036 vf=6.225 ent=0.612 kl=0.0169 | 1,644 sps (r=3.38s o=6.59s) | 4.3m
+[PPO   30/428] step=   491,520 | wr=0.268 ante=6.09 len=168 | pg=+0.0022 vf=5.120 ent=0.619 kl=0.0204 | 1,662 sps (r=3.27s o=6.59s) | 5.1m
+[PPO   35/428] step=   573,440 | wr=0.289 ante=6.16 len=169 | pg=-0.0008 vf=4.774 ent=0.662 kl=0.0168 | 1,674 sps (r=3.20s o=6.59s) | 5.9m
+[PPO   40/428] step=   655,360 | wr=0.242 ante=6.06 len=166 | pg=-0.0003 vf=5.554 ent=0.639 kl=0.0130 | 1,647 sps (r=3.36s o=6.59s) | 6.8m
+  >>> [DEV-256 @ 655,360] greedy wr=0.3125 (80/256, CI=[0.2588, 0.3717]) mean_ante=6.27 trunc=0
+  >>> Saved new best.pt (dev wr=0.3125, ante=6.27)
+[PPO   45/428] step=   737,280 | wr=0.254 ante=6.15 len=165 | pg=+0.0005 vf=5.057 ent=0.682 kl=0.0238 | 1,641 sps (r=3.39s o=6.59s) | 7.8m
+[PPO   50/428] step=   819,200 | wr=0.213 ante=5.84 len=158 | pg=+0.0023 vf=5.963 ent=0.754 kl=0.0187 | 1,606 sps (r=3.61s o=6.59s) | 8.6m
+[PPO   55/428] step=   901,120 | wr=0.227 ante=5.99 len=162 | pg=+0.0029 vf=6.646 ent=0.713 kl=0.0219 | 1,641 sps (r=3.39s o=6.59s) | 9.4m
+[PPO   60/428] step=   983,040 | wr=0.174 ante=5.85 len=157 | pg=+0.0041 vf=5.357 ent=0.685 kl=0.0255 | 1,696 sps (r=3.07s o=6.59s) | 10.2m
+  >>> [DEV-256 @ 983,040] greedy wr=0.2695 (69/256, CI=[0.2189, 0.327]) mean_ante=5.80 trunc=0
+[PPO   65/428] step= 1,064,960 | wr=0.178 ante=5.59 len=149 | pg=+0.0022 vf=4.662 ent=0.658 kl=0.0206 | 1,663 sps (r=3.26s o=6.59s) | 11.2m
+[PPO   70/428] step= 1,146,880 | wr=0.178 ante=5.70 len=150 | pg=+0.0003 vf=4.369 ent=0.669 kl=0.0204 | 1,679 sps (r=3.17s o=6.59s) | 12.0m
+[PPO   75/428] step= 1,228,800 | wr=0.188 ante=5.64 len=147 | pg=+0.0012 vf=4.064 ent=0.668 kl=0.0208 | 1,662 sps (r=3.27s o=6.59s) | 12.9m
+[PPO   80/428] step= 1,310,720 | wr=0.213 ante=5.93 len=157 | pg=+0.0029 vf=4.353 ent=0.667 kl=0.0184 | 1,654 sps (r=3.32s o=6.59s) | 13.7m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.2188 (56/256, CI=[0.1725, 0.2733]) mean_ante=5.97 trunc=0
+[PPO   85/428] step= 1,392,640 | wr=0.215 ante=5.86 len=156 | pg=+0.0025 vf=4.642 ent=0.663 kl=0.0207 | 1,660 sps (r=3.28s o=6.59s) | 14.7m
+[PPO   90/428] step= 1,474,560 | wr=0.225 ante=6.01 len=160 | pg=+0.0013 vf=3.988 ent=0.643 kl=0.0168 | 1,673 sps (r=3.21s o=6.59s) | 15.5m
+[PPO   95/428] step= 1,556,480 | wr=0.184 ante=6.06 len=162 | pg=+0.0050 vf=4.294 ent=0.692 kl=0.0242 | 1,652 sps (r=3.33s o=6.59s) | 16.3m
+[PPO  100/428] step= 1,638,400 | wr=0.201 ante=5.99 len=160 | pg=+0.0019 vf=5.109 ent=0.670 kl=0.0172 | 1,658 sps (r=3.29s o=6.59s) | 17.1m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.2344 (60/256, CI=[0.1866, 0.29]) mean_ante=6.21 trunc=0
+[PPO  105/428] step= 1,720,320 | wr=0.223 ante=6.04 len=163 | pg=+0.0030 vf=4.508 ent=0.673 kl=0.0164 | 1,654 sps (r=3.31s o=6.59s) | 18.2m
+[PPO  110/428] step= 1,802,240 | wr=0.229 ante=6.07 len=164 | pg=+0.0027 vf=4.806 ent=0.663 kl=0.0169 | 1,646 sps (r=3.37s o=6.59s) | 19.0m
+[PPO  115/428] step= 1,884,160 | wr=0.238 ante=5.94 len=160 | pg=+0.0028 vf=6.121 ent=0.696 kl=0.0161 | 1,647 sps (r=3.36s o=6.59s) | 19.8m
+[PPO  120/428] step= 1,966,080 | wr=0.246 ante=5.95 len=160 | pg=+0.0023 vf=5.147 ent=0.682 kl=0.0196 | 1,687 sps (r=3.13s o=6.59s) | 20.6m
+  >>> [DEV-256 @ 1,966,080] greedy wr=0.2344 (60/256, CI=[0.1866, 0.29]) mean_ante=5.90 trunc=0
+[PPO  125/428] step= 2,048,000 | wr=0.221 ante=5.82 len=158 | pg=+0.0008 vf=5.461 ent=0.698 kl=0.0146 | 1,647 sps (r=3.36s o=6.59s) | 21.6m
+[PPO  130/428] step= 2,129,920 | wr=0.271 ante=6.20 len=169 | pg=+0.0025 vf=5.826 ent=0.704 kl=0.0111 | 1,698 sps (r=3.06s o=6.59s) | 22.4m
+[PPO  135/428] step= 2,211,840 | wr=0.199 ante=5.96 len=165 | pg=+0.0004 vf=4.330 ent=0.666 kl=0.0147 | 1,696 sps (r=3.07s o=6.59s) | 23.2m
+[PPO  140/428] step= 2,293,760 | wr=0.236 ante=6.12 len=168 | pg=+0.0023 vf=6.472 ent=0.669 kl=0.0130 | 1,674 sps (r=3.20s o=6.59s) | 24.1m
+  >>> [DEV-256 @ 2,293,760] greedy wr=0.2461 (63/256, CI=[0.1973, 0.3024]) mean_ante=5.91 trunc=0
+[PPO  145/428] step= 2,375,680 | wr=0.250 ante=5.94 len=159 | pg=+0.0027 vf=4.557 ent=0.619 kl=0.0175 | 1,686 sps (r=3.13s o=6.59s) | 25.0m
+[PPO  150/428] step= 2,457,600 | wr=0.230 ante=6.01 len=162 | pg=+0.0024 vf=5.494 ent=0.649 kl=0.0182 | 1,678 sps (r=3.18s o=6.59s) | 25.9m
+[PPO  155/428] step= 2,539,520 | wr=0.244 ante=5.90 len=157 | pg=+0.0016 vf=5.201 ent=0.585 kl=0.0147 | 1,658 sps (r=3.30s o=6.59s) | 26.7m
+[PPO  160/428] step= 2,621,440 | wr=0.227 ante=5.91 len=157 | pg=+0.0021 vf=5.673 ent=0.604 kl=0.0131 | 1,692 sps (r=3.10s o=6.59s) | 27.5m
+  >>> [DEV-256 @ 2,621,440] greedy wr=0.2266 (58/256, CI=[0.1795, 0.2817]) mean_ante=6.00 trunc=0
+[PPO  165/428] step= 2,703,360 | wr=0.289 ante=6.12 len=161 | pg=+0.0017 vf=5.457 ent=0.606 kl=0.0183 | 1,679 sps (r=3.17s o=6.59s) | 28.5m
+[PPO  170/428] step= 2,785,280 | wr=0.223 ante=5.87 len=156 | pg=+0.0021 vf=5.523 ent=0.589 kl=0.0165 | 1,664 sps (r=3.26s o=6.59s) | 29.3m
+[PPO  175/428] step= 2,867,200 | wr=0.246 ante=6.03 len=160 | pg=+0.0023 vf=4.992 ent=0.599 kl=0.0132 | 1,669 sps (r=3.22s o=6.59s) | 30.1m
+[PPO  180/428] step= 2,949,120 | wr=0.223 ante=5.91 len=158 | pg=+0.0014 vf=4.759 ent=0.596 kl=0.0120 | 1,630 sps (r=3.46s o=6.59s) | 31.0m
+  >>> [DEV-256 @ 2,949,120] greedy wr=0.2578 (66/256, CI=[0.2081, 0.3147]) mean_ante=5.91 trunc=0
+[PPO  185/428] step= 3,031,040 | wr=0.229 ante=5.95 len=161 | pg=+0.0044 vf=5.266 ent=0.594 kl=0.0161 | 1,654 sps (r=3.32s o=6.59s) | 31.9m
+[PPO  190/428] step= 3,112,960 | wr=0.230 ante=6.05 len=164 | pg=+0.0028 vf=5.804 ent=0.592 kl=0.0130 | 1,633 sps (r=3.45s o=6.59s) | 32.8m
+[PPO  195/428] step= 3,194,880 | wr=0.270 ante=6.12 len=165 | pg=+0.0016 vf=5.210 ent=0.583 kl=0.0129 | 1,652 sps (r=3.33s o=6.59s) | 33.6m
+[PPO  200/428] step= 3,276,800 | wr=0.232 ante=6.03 len=163 | pg=+0.0019 vf=4.366 ent=0.579 kl=0.0133 | 1,665 sps (r=3.25s o=6.59s) | 34.4m
+  >>> [DEV-256 @ 3,276,800] greedy wr=0.2617 (67/256, CI=[0.2117, 0.3188]) mean_ante=5.96 trunc=0
+[PPO  205/428] step= 3,358,720 | wr=0.266 ante=6.20 len=167 | pg=+0.0038 vf=5.549 ent=0.589 kl=0.0129 | 1,653 sps (r=3.33s o=6.59s) | 35.4m
+[PPO  210/428] step= 3,440,640 | wr=0.260 ante=6.12 len=165 | pg=+0.0022 vf=5.262 ent=0.570 kl=0.0127 | 1,681 sps (r=3.16s o=6.59s) | 36.2m
+[PPO  215/428] step= 3,522,560 | wr=0.244 ante=6.15 len=167 | pg=+0.0015 vf=4.344 ent=0.541 kl=0.0140 | 1,671 sps (r=3.22s o=6.59s) | 37.0m
+[PPO  220/428] step= 3,604,480 | wr=0.240 ante=6.13 len=168 | pg=+0.0026 vf=4.957 ent=0.567 kl=0.0121 | 1,683 sps (r=3.15s o=6.59s) | 37.8m
+  >>> [DEV-256 @ 3,604,480] greedy wr=0.2344 (60/256, CI=[0.1866, 0.29]) mean_ante=5.80 trunc=0
+[PPO  225/428] step= 3,686,400 | wr=0.287 ante=6.25 len=171 | pg=+0.0039 vf=5.267 ent=0.562 kl=0.0166 | 1,686 sps (r=3.13s o=6.59s) | 38.8m
+[PPO  230/428] step= 3,768,320 | wr=0.256 ante=6.05 len=166 | pg=+0.0033 vf=4.969 ent=0.535 kl=0.0215 | 1,675 sps (r=3.19s o=6.59s) | 39.6m
+[PPO  235/428] step= 3,850,240 | wr=0.262 ante=6.12 len=169 | pg=+0.0022 vf=4.699 ent=0.536 kl=0.0148 | 1,661 sps (r=3.28s o=6.59s) | 40.5m
+[PPO  240/428] step= 3,932,160 | wr=0.270 ante=6.12 len=167 | pg=+0.0016 vf=5.121 ent=0.544 kl=0.0131 | 1,650 sps (r=3.34s o=6.59s) | 41.3m
+  >>> [DEV-256 @ 3,932,160] greedy wr=0.2500 (64/256, CI=[0.2009, 0.3065]) mean_ante=6.06 trunc=0
+[PPO  245/428] step= 4,014,080 | wr=0.316 ante=6.22 len=170 | pg=+0.0023 vf=5.234 ent=0.528 kl=0.0178 | 1,672 sps (r=3.20s o=6.59s) | 42.3m
+[PPO  250/428] step= 4,096,000 | wr=0.271 ante=6.25 len=170 | pg=+0.0029 vf=5.534 ent=0.537 kl=0.0167 | 1,606 sps (r=3.62s o=6.59s) | 43.1m
+[PPO  255/428] step= 4,177,920 | wr=0.236 ante=6.08 len=163 | pg=+0.0030 vf=5.576 ent=0.511 kl=0.0192 | 1,592 sps (r=3.70s o=6.59s) | 43.9m
+[PPO  260/428] step= 4,259,840 | wr=0.293 ante=6.23 len=170 | pg=+0.0014 vf=4.715 ent=0.538 kl=0.0158 | 1,675 sps (r=3.20s o=6.59s) | 44.8m
+  >>> [DEV-256 @ 4,259,840] greedy wr=0.2539 (65/256, CI=[0.2045, 0.3106]) mean_ante=6.09 trunc=0
+[PPO  265/428] step= 4,341,760 | wr=0.246 ante=6.16 len=167 | pg=+0.0022 vf=5.436 ent=0.538 kl=0.0128 | 1,655 sps (r=3.31s o=6.59s) | 45.8m
+[PPO  270/428] step= 4,423,680 | wr=0.252 ante=6.09 len=163 | pg=+0.0018 vf=5.271 ent=0.511 kl=0.0131 | 1,647 sps (r=3.36s o=6.59s) | 46.6m
+[PPO  275/428] step= 4,505,600 | wr=0.256 ante=6.11 len=163 | pg=+0.0021 vf=4.778 ent=0.529 kl=0.0146 | 1,656 sps (r=3.31s o=6.59s) | 47.4m
+[PPO  280/428] step= 4,587,520 | wr=0.273 ante=6.26 len=169 | pg=+0.0032 vf=5.405 ent=0.511 kl=0.0131 | 1,677 sps (r=3.19s o=6.59s) | 48.2m
+  >>> [DEV-256 @ 4,587,520] greedy wr=0.2969 (76/256, CI=[0.2442, 0.3555]) mean_ante=6.19 trunc=0
+[PPO  285/428] step= 4,669,440 | wr=0.279 ante=6.25 len=167 | pg=+0.0018 vf=5.483 ent=0.532 kl=0.0153 | 1,672 sps (r=3.21s o=6.59s) | 49.3m
+[PPO  290/428] step= 4,751,360 | wr=0.258 ante=6.24 len=171 | pg=+0.0034 vf=5.780 ent=0.518 kl=0.0170 | 1,679 sps (r=3.17s o=6.59s) | 50.1m
+[PPO  295/428] step= 4,833,280 | wr=0.289 ante=6.11 len=167 | pg=+0.0025 vf=5.129 ent=0.525 kl=0.0141 | 1,633 sps (r=3.44s o=6.59s) | 50.9m
+[PPO  300/428] step= 4,915,200 | wr=0.299 ante=6.13 len=165 | pg=+0.0034 vf=5.197 ent=0.508 kl=0.0159 | 1,644 sps (r=3.38s o=6.59s) | 51.7m
+  >>> [DEV-256 @ 4,915,200] greedy wr=0.2812 (72/256, CI=[0.2297, 0.3392]) mean_ante=6.00 trunc=0
+[PPO  305/428] step= 4,997,120 | wr=0.279 ante=6.07 len=165 | pg=+0.0033 vf=5.903 ent=0.490 kl=0.0123 | 1,662 sps (r=3.27s o=6.59s) | 52.7m
+[PPO  310/428] step= 5,079,040 | wr=0.277 ante=6.11 len=166 | pg=+0.0032 vf=5.416 ent=0.492 kl=0.0138 | 1,624 sps (r=3.50s o=6.59s) | 53.5m
+[PPO  315/428] step= 5,160,960 | wr=0.299 ante=6.24 len=173 | pg=+0.0048 vf=4.467 ent=0.466 kl=0.0159 | 1,685 sps (r=3.14s o=6.59s) | 54.4m
+[PPO  320/428] step= 5,242,880 | wr=0.277 ante=6.18 len=169 | pg=+0.0026 vf=6.089 ent=0.495 kl=0.0138 | 1,651 sps (r=3.34s o=6.59s) | 55.2m
+  >>> [DEV-256 @ 5,242,880] greedy wr=0.3047 (78/256, CI=[0.2515, 0.3636]) mean_ante=6.12 trunc=0
+[PPO  325/428] step= 5,324,800 | wr=0.307 ante=6.09 len=167 | pg=+0.0019 vf=4.950 ent=0.490 kl=0.0164 | 1,658 sps (r=3.30s o=6.59s) | 56.2m
+[PPO  330/428] step= 5,406,720 | wr=0.287 ante=6.17 len=169 | pg=+0.0032 vf=4.509 ent=0.511 kl=0.0135 | 1,668 sps (r=3.24s o=6.59s) | 57.0m
+[PPO  335/428] step= 5,488,640 | wr=0.328 ante=6.40 len=174 | pg=+0.0036 vf=6.299 ent=0.512 kl=0.0138 | 1,677 sps (r=3.18s o=6.59s) | 57.8m
+[PPO  340/428] step= 5,570,560 | wr=0.277 ante=6.22 len=169 | pg=+0.0028 vf=6.048 ent=0.501 kl=0.0118 | 1,677 sps (r=3.18s o=6.59s) | 58.7m
+  >>> [DEV-256 @ 5,570,560] greedy wr=0.2930 (75/256, CI=[0.2406, 0.3515]) mean_ante=6.08 trunc=0
+[PPO  345/428] step= 5,652,480 | wr=0.291 ante=6.21 len=168 | pg=+0.0037 vf=5.677 ent=0.501 kl=0.0141 | 1,680 sps (r=3.16s o=6.59s) | 59.7m
+[PPO  350/428] step= 5,734,400 | wr=0.320 ante=6.27 len=171 | pg=+0.0028 vf=4.421 ent=0.473 kl=0.0125 | 1,623 sps (r=3.51s o=6.59s) | 60.5m
+[PPO  355/428] step= 5,816,320 | wr=0.307 ante=6.42 len=174 | pg=+0.0027 vf=5.618 ent=0.515 kl=0.0151 | 1,629 sps (r=3.47s o=6.59s) | 61.3m
+[PPO  360/428] step= 5,898,240 | wr=0.285 ante=6.25 len=170 | pg=+0.0026 vf=6.116 ent=0.503 kl=0.0133 | 1,646 sps (r=3.37s o=6.59s) | 62.1m
+  >>> [DEV-256 @ 5,898,240] greedy wr=0.3242 (83/256, CI=[0.2698, 0.3838]) mean_ante=6.44 trunc=0
+  >>> Saved new best.pt (dev wr=0.3242, ante=6.44)
+[PPO  365/428] step= 5,980,160 | wr=0.322 ante=6.43 len=176 | pg=+0.0043 vf=6.393 ent=0.503 kl=0.0153 | 1,670 sps (r=3.22s o=6.59s) | 63.1m
+[PPO  370/428] step= 6,062,080 | wr=0.281 ante=6.30 len=173 | pg=+0.0024 vf=4.448 ent=0.510 kl=0.0133 | 1,662 sps (r=3.27s o=6.59s) | 64.0m
+[PPO  375/428] step= 6,144,000 | wr=0.283 ante=6.20 len=172 | pg=+0.0039 vf=4.963 ent=0.501 kl=0.0130 | 1,666 sps (r=3.24s o=6.59s) | 64.8m
+[PPO  380/428] step= 6,225,920 | wr=0.258 ante=6.23 len=172 | pg=+0.0026 vf=5.622 ent=0.511 kl=0.0126 | 1,695 sps (r=3.08s o=6.59s) | 65.6m
+  >>> [DEV-256 @ 6,225,920] greedy wr=0.3203 (82/256, CI=[0.2662, 0.3798]) mean_ante=6.21 trunc=0
+[PPO  385/428] step= 6,307,840 | wr=0.305 ante=6.37 len=176 | pg=+0.0028 vf=5.114 ent=0.515 kl=0.0136 | 1,695 sps (r=3.08s o=6.59s) | 66.6m
+[PPO  390/428] step= 6,389,760 | wr=0.283 ante=6.16 len=171 | pg=+0.0047 vf=5.433 ent=0.493 kl=0.0141 | 1,663 sps (r=3.26s o=6.59s) | 67.5m
+[PPO  395/428] step= 6,471,680 | wr=0.305 ante=6.37 len=176 | pg=+0.0026 vf=5.399 ent=0.492 kl=0.0120 | 1,637 sps (r=3.42s o=6.59s) | 68.3m
+[PPO  400/428] step= 6,553,600 | wr=0.332 ante=6.30 len=173 | pg=+0.0042 vf=5.483 ent=0.479 kl=0.0157 | 1,596 sps (r=3.68s o=6.59s) | 69.1m
+  >>> [DEV-256 @ 6,553,600] greedy wr=0.3711 (95/256, CI=[0.3142, 0.4318]) mean_ante=6.46 trunc=0
+  >>> Saved new best.pt (dev wr=0.3711, ante=6.46)
+[PPO  405/428] step= 6,635,520 | wr=0.307 ante=6.32 len=176 | pg=+0.0020 vf=5.649 ent=0.491 kl=0.0117 | 1,631 sps (r=3.46s o=6.59s) | 70.1m
+Hit time budget 70.1m >= 70.0m; saving & finishing.
+[Stake 3 Green R2 DONE in 70.2m] val-512 greedy drag=1: wr=0.3555 (182/512, CI=[0.3152, 0.3979]) ante=6.57
+  >>> Updated Stake 3 best_val.pt (wr=0.3555, ante=6.57)
+
+--- [Stake 3 Green Round 3 (adapt)] cur_val=0.3555 target=0.6000 cap=70.0m steps=7,000,000 seeds=66,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 428 updates (target 7,000,000 steps, cap 70m) ===
+[PPO    1/428] step=    16,384 | wr=0.000 ante=1.58 len=31 | pg=+0.0091 vf=3.749 ent=0.447 kl=0.0431 | 1,783 sps (r=2.31s o=6.88s) | 0.2m
+[PPO    5/428] step=    81,920 | wr=0.247 ante=5.83 len=160 | pg=+0.0063 vf=4.621 ent=0.499 kl=0.0207 | 1,698 sps (r=3.06s o=6.59s) | 0.8m
+[PPO   10/428] step=   163,840 | wr=0.289 ante=6.12 len=172 | pg=+0.0051 vf=4.353 ent=0.531 kl=0.0182 | 1,655 sps (r=3.31s o=6.59s) | 1.6m
+[PPO   15/428] step=   245,760 | wr=0.273 ante=6.25 len=176 | pg=+0.0044 vf=5.560 ent=0.549 kl=0.0144 | 1,688 sps (r=3.12s o=6.59s) | 2.4m
+[PPO   20/428] step=   327,680 | wr=0.291 ante=6.23 len=174 | pg=+0.0041 vf=3.834 ent=0.544 kl=0.0207 | 1,650 sps (r=3.35s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.3359 (86/256, CI=[0.2809, 0.3958]) mean_ante=6.26 trunc=0
+  >>> Saved new best.pt (dev wr=0.3359, ante=6.26)
+[PPO   25/428] step=   409,600 | wr=0.330 ante=6.31 len=174 | pg=+0.0041 vf=4.918 ent=0.547 kl=0.0291 | 1,704 sps (r=3.03s o=6.58s) | 4.3m
+[PPO   30/428] step=   491,520 | wr=0.303 ante=6.32 len=175 | pg=+0.0046 vf=5.202 ent=0.551 kl=0.0190 | 1,673 sps (r=3.20s o=6.59s) | 5.1m
+[PPO   35/428] step=   573,440 | wr=0.297 ante=6.25 len=172 | pg=+0.0029 vf=4.911 ent=0.568 kl=0.0158 | 1,689 sps (r=3.11s o=6.59s) | 5.9m
+[PPO   40/428] step=   655,360 | wr=0.262 ante=6.15 len=169 | pg=+0.0039 vf=4.957 ent=0.568 kl=0.0191 | 1,656 sps (r=3.31s o=6.58s) | 6.7m
+  >>> [DEV-256 @ 655,360] greedy wr=0.3242 (83/256, CI=[0.2698, 0.3838]) mean_ante=6.14 trunc=0
+[PPO   45/428] step=   737,280 | wr=0.305 ante=6.32 len=176 | pg=+0.0040 vf=3.923 ent=0.576 kl=0.0165 | 1,692 sps (r=3.09s o=6.59s) | 7.7m
+[PPO   50/428] step=   819,200 | wr=0.273 ante=6.16 len=169 | pg=+0.0040 vf=4.517 ent=0.571 kl=0.0144 | 1,672 sps (r=3.21s o=6.59s) | 8.5m
+[PPO   55/428] step=   901,120 | wr=0.248 ante=6.04 len=167 | pg=+0.0056 vf=4.269 ent=0.580 kl=0.0160 | 1,649 sps (r=3.35s o=6.59s) | 9.4m
+[PPO   60/428] step=   983,040 | wr=0.250 ante=5.94 len=163 | pg=+0.0033 vf=4.066 ent=0.563 kl=0.0169 | 1,670 sps (r=3.22s o=6.59s) | 10.2m
+  >>> [DEV-256 @ 983,040] greedy wr=0.2031 (52/256, CI=[0.1584, 0.2566]) mean_ante=5.75 trunc=0
+[PPO   65/428] step= 1,064,960 | wr=0.225 ante=5.92 len=158 | pg=+0.0037 vf=4.303 ent=0.571 kl=0.0157 | 1,691 sps (r=3.10s o=6.59s) | 11.1m
+[PPO   70/428] step= 1,146,880 | wr=0.244 ante=5.84 len=155 | pg=+0.0027 vf=4.527 ent=0.584 kl=0.0131 | 1,687 sps (r=3.13s o=6.59s) | 11.9m
+[PPO   75/428] step= 1,228,800 | wr=0.277 ante=6.05 len=161 | pg=+0.0025 vf=4.206 ent=0.559 kl=0.0126 | 1,645 sps (r=3.37s o=6.59s) | 12.7m
+[PPO   80/428] step= 1,310,720 | wr=0.295 ante=6.20 len=166 | pg=+0.0027 vf=3.948 ent=0.559 kl=0.0150 | 1,687 sps (r=3.12s o=6.59s) | 13.6m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.2578 (66/256, CI=[0.2081, 0.3147]) mean_ante=6.05 trunc=0
+[PPO   85/428] step= 1,392,640 | wr=0.242 ante=5.93 len=161 | pg=+0.0039 vf=4.210 ent=0.557 kl=0.0152 | 1,675 sps (r=3.19s o=6.59s) | 14.5m
+[PPO   90/428] step= 1,474,560 | wr=0.283 ante=6.13 len=165 | pg=+0.0038 vf=4.882 ent=0.562 kl=0.0127 | 1,667 sps (r=3.24s o=6.59s) | 15.3m
+[PPO   95/428] step= 1,556,480 | wr=0.285 ante=6.21 len=165 | pg=+0.0040 vf=4.954 ent=0.569 kl=0.0141 | 1,641 sps (r=3.40s o=6.59s) | 16.2m
+[PPO  100/428] step= 1,638,400 | wr=0.250 ante=6.06 len=160 | pg=+0.0026 vf=4.056 ent=0.594 kl=0.0123 | 1,704 sps (r=3.03s o=6.59s) | 17.0m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.2852 (73/256, CI=[0.2333, 0.3433]) mean_ante=6.16 trunc=0
+[PPO  105/428] step= 1,720,320 | wr=0.281 ante=6.15 len=162 | pg=+0.0025 vf=4.007 ent=0.582 kl=0.0138 | 1,647 sps (r=3.36s o=6.59s) | 17.9m
+[PPO  110/428] step= 1,802,240 | wr=0.273 ante=6.25 len=168 | pg=+0.0027 vf=4.364 ent=0.544 kl=0.0153 | 1,693 sps (r=3.09s o=6.59s) | 18.8m
+[PPO  115/428] step= 1,884,160 | wr=0.246 ante=6.17 len=165 | pg=+0.0030 vf=3.900 ent=0.548 kl=0.0133 | 1,677 sps (r=3.18s o=6.59s) | 19.6m
+[PPO  120/428] step= 1,966,080 | wr=0.254 ante=6.05 len=162 | pg=+0.0020 vf=4.886 ent=0.576 kl=0.0113 | 1,663 sps (r=3.26s o=6.59s) | 20.4m
+  >>> [DEV-256 @ 1,966,080] greedy wr=0.3320 (85/256, CI=[0.2772, 0.3918]) mean_ante=6.15 trunc=0
+[PPO  125/428] step= 2,048,000 | wr=0.219 ante=6.24 len=167 | pg=+0.0044 vf=4.021 ent=0.545 kl=0.0166 | 1,672 sps (r=3.21s o=6.59s) | 21.4m
+[PPO  130/428] step= 2,129,920 | wr=0.271 ante=6.20 len=165 | pg=+0.0028 vf=3.502 ent=0.516 kl=0.0163 | 1,684 sps (r=3.14s o=6.59s) | 22.2m
+[PPO  135/428] step= 2,211,840 | wr=0.275 ante=6.13 len=164 | pg=+0.0027 vf=4.418 ent=0.556 kl=0.0137 | 1,687 sps (r=3.12s o=6.59s) | 23.0m
+[PPO  140/428] step= 2,293,760 | wr=0.266 ante=5.88 len=157 | pg=+0.0026 vf=4.104 ent=0.566 kl=0.0140 | 1,631 sps (r=3.46s o=6.59s) | 23.9m
+  >>> [DEV-256 @ 2,293,760] greedy wr=0.2578 (66/256, CI=[0.2081, 0.3147]) mean_ante=5.92 trunc=0
+[PPO  145/428] step= 2,375,680 | wr=0.270 ante=6.07 len=163 | pg=+0.0034 vf=4.001 ent=0.537 kl=0.0167 | 1,663 sps (r=3.26s o=6.59s) | 24.8m
+[PPO  150/428] step= 2,457,600 | wr=0.279 ante=6.14 len=162 | pg=+0.0031 vf=3.917 ent=0.565 kl=0.0130 | 1,676 sps (r=3.18s o=6.59s) | 25.7m
+[PPO  155/428] step= 2,539,520 | wr=0.260 ante=6.15 len=164 | pg=+0.0030 vf=4.487 ent=0.565 kl=0.0116 | 1,650 sps (r=3.34s o=6.59s) | 26.5m
+[PPO  160/428] step= 2,621,440 | wr=0.275 ante=6.18 len=165 | pg=+0.0008 vf=4.277 ent=0.541 kl=0.0109 | 1,604 sps (r=3.62s o=6.59s) | 27.3m
+  >>> [DEV-256 @ 2,621,440] greedy wr=0.3828 (98/256, CI=[0.3254, 0.4437]) mean_ante=6.25 trunc=0
+  >>> Saved new best.pt (dev wr=0.3828, ante=6.25)
+[PPO  165/428] step= 2,703,360 | wr=0.299 ante=6.13 len=165 | pg=+0.0018 vf=3.982 ent=0.508 kl=0.0187 | 1,616 sps (r=3.55s o=6.59s) | 28.3m
+[PPO  170/428] step= 2,785,280 | wr=0.270 ante=6.04 len=163 | pg=+0.0022 vf=4.843 ent=0.577 kl=0.0136 | 1,642 sps (r=3.39s o=6.59s) | 29.2m
+[PPO  175/428] step= 2,867,200 | wr=0.291 ante=6.14 len=167 | pg=+0.0028 vf=4.289 ent=0.542 kl=0.0134 | 1,656 sps (r=3.30s o=6.59s) | 30.0m
+[PPO  180/428] step= 2,949,120 | wr=0.305 ante=6.18 len=168 | pg=+0.0040 vf=4.147 ent=0.525 kl=0.0163 | 1,635 sps (r=3.43s o=6.59s) | 30.8m
+  >>> [DEV-256 @ 2,949,120] greedy wr=0.3477 (89/256, CI=[0.292, 0.4079]) mean_ante=6.14 trunc=0
+[PPO  185/428] step= 3,031,040 | wr=0.291 ante=6.28 len=167 | pg=+0.0027 vf=4.013 ent=0.566 kl=0.0140 | 1,662 sps (r=3.27s o=6.59s) | 31.8m
+[PPO  190/428] step= 3,112,960 | wr=0.297 ante=6.15 len=167 | pg=+0.0023 vf=3.827 ent=0.551 kl=0.0186 | 1,665 sps (r=3.25s o=6.59s) | 32.6m
+[PPO  195/428] step= 3,194,880 | wr=0.275 ante=6.04 len=160 | pg=+0.0028 vf=3.897 ent=0.559 kl=0.0207 | 1,696 sps (r=3.07s o=6.59s) | 33.5m
+[PPO  200/428] step= 3,276,800 | wr=0.293 ante=6.20 len=165 | pg=+0.0037 vf=4.443 ent=0.548 kl=0.0151 | 1,667 sps (r=3.24s o=6.59s) | 34.3m
+  >>> [DEV-256 @ 3,276,800] greedy wr=0.3125 (80/256, CI=[0.2588, 0.3717]) mean_ante=6.16 trunc=0
+[PPO  205/428] step= 3,358,720 | wr=0.311 ante=6.23 len=165 | pg=+0.0012 vf=4.341 ent=0.547 kl=0.0137 | 1,656 sps (r=3.31s o=6.59s) | 35.3m
+[PPO  210/428] step= 3,440,640 | wr=0.277 ante=6.20 len=166 | pg=+0.0019 vf=4.542 ent=0.566 kl=0.0131 | 1,663 sps (r=3.27s o=6.59s) | 36.1m
+[PPO  215/428] step= 3,522,560 | wr=0.312 ante=5.91 len=157 | pg=+0.0027 vf=4.266 ent=0.553 kl=0.0089 | 1,663 sps (r=3.26s o=6.59s) | 36.9m
+[PPO  220/428] step= 3,604,480 | wr=0.270 ante=6.02 len=160 | pg=+0.0031 vf=4.627 ent=0.539 kl=0.0114 | 1,675 sps (r=3.20s o=6.59s) | 37.8m
+  >>> [DEV-256 @ 3,604,480] greedy wr=0.3438 (88/256, CI=[0.2883, 0.4039]) mean_ante=6.23 trunc=0
+[PPO  225/428] step= 3,686,400 | wr=0.326 ante=6.14 len=163 | pg=+0.0034 vf=4.686 ent=0.547 kl=0.0116 | 1,684 sps (r=3.14s o=6.59s) | 38.8m
+[PPO  230/428] step= 3,768,320 | wr=0.273 ante=6.15 len=166 | pg=+0.0032 vf=5.249 ent=0.538 kl=0.0137 | 1,667 sps (r=3.24s o=6.59s) | 39.6m
+[PPO  235/428] step= 3,850,240 | wr=0.262 ante=6.14 len=165 | pg=+0.0028 vf=4.528 ent=0.542 kl=0.0088 | 1,654 sps (r=3.32s o=6.59s) | 40.4m
+[PPO  240/428] step= 3,932,160 | wr=0.332 ante=6.43 len=171 | pg=+0.0039 vf=4.753 ent=0.544 kl=0.0129 | 1,665 sps (r=3.25s o=6.59s) | 41.2m
+  >>> [DEV-256 @ 3,932,160] greedy wr=0.3125 (80/256, CI=[0.2588, 0.3717]) mean_ante=6.08 trunc=0
+[PPO  245/428] step= 4,014,080 | wr=0.320 ante=6.26 len=165 | pg=+0.0041 vf=4.430 ent=0.522 kl=0.0119 | 1,671 sps (r=3.22s o=6.59s) | 42.2m
+[PPO  250/428] step= 4,096,000 | wr=0.281 ante=5.96 len=159 | pg=+0.0019 vf=4.245 ent=0.534 kl=0.0090 | 1,680 sps (r=3.16s o=6.59s) | 43.0m
+[PPO  255/428] step= 4,177,920 | wr=0.297 ante=6.12 len=164 | pg=+0.0025 vf=4.290 ent=0.528 kl=0.0109 | 1,652 sps (r=3.33s o=6.59s) | 43.9m
+[PPO  260/428] step= 4,259,840 | wr=0.320 ante=6.28 len=170 | pg=+0.0019 vf=4.015 ent=0.551 kl=0.0109 | 1,628 sps (r=3.47s o=6.59s) | 44.7m
+  >>> [DEV-256 @ 4,259,840] greedy wr=0.3359 (86/256, CI=[0.2809, 0.3958]) mean_ante=6.14 trunc=0
+[PPO  265/428] step= 4,341,760 | wr=0.291 ante=6.21 len=169 | pg=+0.0029 vf=4.481 ent=0.536 kl=0.0116 | 1,645 sps (r=3.37s o=6.59s) | 45.7m
+[PPO  270/428] step= 4,423,680 | wr=0.277 ante=6.14 len=168 | pg=+0.0026 vf=4.814 ent=0.513 kl=0.0102 | 1,633 sps (r=3.44s o=6.59s) | 46.5m
+[PPO  275/428] step= 4,505,600 | wr=0.293 ante=6.14 len=166 | pg=+0.0018 vf=5.524 ent=0.516 kl=0.0103 | 1,641 sps (r=3.39s o=6.59s) | 47.3m
+[PPO  280/428] step= 4,587,520 | wr=0.314 ante=6.20 len=168 | pg=+0.0030 vf=4.393 ent=0.515 kl=0.0097 | 1,631 sps (r=3.46s o=6.59s) | 48.2m
+  >>> [DEV-256 @ 4,587,520] greedy wr=0.3281 (84/256, CI=[0.2735, 0.3878]) mean_ante=6.25 trunc=0
+[PPO  285/428] step= 4,669,440 | wr=0.303 ante=6.32 len=173 | pg=+0.0017 vf=4.793 ent=0.516 kl=0.0079 | 1,689 sps (r=3.11s o=6.59s) | 49.2m
+[PPO  290/428] step= 4,751,360 | wr=0.262 ante=6.23 len=170 | pg=+0.0013 vf=4.681 ent=0.526 kl=0.0079 | 1,665 sps (r=3.25s o=6.59s) | 50.0m
+[PPO  295/428] step= 4,833,280 | wr=0.285 ante=6.13 len=168 | pg=+0.0017 vf=4.098 ent=0.523 kl=0.0108 | 1,676 sps (r=3.18s o=6.59s) | 50.8m
+[PPO  300/428] step= 4,915,200 | wr=0.303 ante=6.26 len=169 | pg=+0.0028 vf=4.614 ent=0.521 kl=0.0089 | 1,629 sps (r=3.47s o=6.59s) | 51.6m
+  >>> [DEV-256 @ 4,915,200] greedy wr=0.3164 (81/256, CI=[0.2625, 0.3757]) mean_ante=6.22 trunc=0
+[PPO  305/428] step= 4,997,120 | wr=0.309 ante=6.21 len=171 | pg=+0.0019 vf=4.986 ent=0.507 kl=0.0093 | 1,658 sps (r=3.29s o=6.59s) | 52.6m
+[PPO  310/428] step= 5,079,040 | wr=0.334 ante=6.29 len=169 | pg=+0.0027 vf=4.369 ent=0.497 kl=0.0081 | 1,664 sps (r=3.25s o=6.59s) | 53.5m
+[PPO  315/428] step= 5,160,960 | wr=0.303 ante=6.17 len=167 | pg=+0.0028 vf=4.651 ent=0.502 kl=0.0096 | 1,613 sps (r=3.57s o=6.59s) | 54.3m
+[PPO  320/428] step= 5,242,880 | wr=0.297 ante=6.15 len=168 | pg=+0.0027 vf=5.176 ent=0.512 kl=0.0101 | 1,630 sps (r=3.46s o=6.59s) | 55.1m
+  >>> [DEV-256 @ 5,242,880] greedy wr=0.3203 (82/256, CI=[0.2662, 0.3798]) mean_ante=6.23 trunc=0
+[PPO  325/428] step= 5,324,800 | wr=0.303 ante=6.39 len=174 | pg=+0.0028 vf=4.632 ent=0.489 kl=0.0087 | 1,643 sps (r=3.38s o=6.59s) | 56.1m
+[PPO  330/428] step= 5,406,720 | wr=0.285 ante=6.24 len=172 | pg=+0.0041 vf=4.603 ent=0.499 kl=0.0099 | 1,696 sps (r=3.07s o=6.59s) | 56.9m
+[PPO  335/428] step= 5,488,640 | wr=0.307 ante=6.18 len=168 | pg=+0.0031 vf=4.202 ent=0.487 kl=0.0093 | 1,687 sps (r=3.12s o=6.59s) | 57.8m
+[PPO  340/428] step= 5,570,560 | wr=0.287 ante=6.12 len=166 | pg=+0.0033 vf=4.184 ent=0.477 kl=0.0095 | 1,637 sps (r=3.42s o=6.59s) | 58.6m
+  >>> [DEV-256 @ 5,570,560] greedy wr=0.2891 (74/256, CI=[0.237, 0.3474]) mean_ante=6.21 trunc=0
+[PPO  345/428] step= 5,652,480 | wr=0.277 ante=6.18 len=169 | pg=+0.0027 vf=4.376 ent=0.493 kl=0.0084 | 1,656 sps (r=3.30s o=6.59s) | 59.6m
+[PPO  350/428] step= 5,734,400 | wr=0.271 ante=6.04 len=163 | pg=+0.0025 vf=4.768 ent=0.491 kl=0.0076 | 1,646 sps (r=3.37s o=6.59s) | 60.4m
+[PPO  355/428] step= 5,816,320 | wr=0.320 ante=6.27 len=173 | pg=+0.0019 vf=4.700 ent=0.468 kl=0.0086 | 1,612 sps (r=3.58s o=6.59s) | 61.3m
+[PPO  360/428] step= 5,898,240 | wr=0.348 ante=6.43 len=176 | pg=+0.0031 vf=4.337 ent=0.469 kl=0.0077 | 1,627 sps (r=3.48s o=6.59s) | 62.1m
+  >>> [DEV-256 @ 5,898,240] greedy wr=0.3477 (89/256, CI=[0.292, 0.4079]) mean_ante=6.36 trunc=0
+[PPO  365/428] step= 5,980,160 | wr=0.342 ante=6.51 len=179 | pg=+0.0038 vf=4.169 ent=0.476 kl=0.0089 | 1,646 sps (r=3.37s o=6.59s) | 63.1m
+[PPO  370/428] step= 6,062,080 | wr=0.309 ante=6.43 len=178 | pg=+0.0017 vf=4.666 ent=0.485 kl=0.0059 | 1,655 sps (r=3.31s o=6.59s) | 64.0m
+[PPO  375/428] step= 6,144,000 | wr=0.350 ante=6.55 len=178 | pg=+0.0026 vf=4.138 ent=0.486 kl=0.0075 | 1,645 sps (r=3.37s o=6.59s) | 64.8m
+[PPO  380/428] step= 6,225,920 | wr=0.295 ante=6.43 len=175 | pg=+0.0020 vf=3.989 ent=0.492 kl=0.0110 | 1,662 sps (r=3.27s o=6.59s) | 65.6m
+  >>> [DEV-256 @ 6,225,920] greedy wr=0.3477 (89/256, CI=[0.292, 0.4079]) mean_ante=6.43 trunc=0
+[PPO  385/428] step= 6,307,840 | wr=0.330 ante=6.50 len=177 | pg=+0.0026 vf=4.834 ent=0.488 kl=0.0071 | 1,658 sps (r=3.30s o=6.59s) | 66.6m
+[PPO  390/428] step= 6,389,760 | wr=0.348 ante=6.40 len=171 | pg=+0.0023 vf=4.144 ent=0.469 kl=0.0088 | 1,634 sps (r=3.44s o=6.59s) | 67.5m
+[PPO  395/428] step= 6,471,680 | wr=0.297 ante=6.41 len=174 | pg=+0.0025 vf=4.996 ent=0.481 kl=0.0078 | 1,635 sps (r=3.44s o=6.59s) | 68.3m
+[PPO  400/428] step= 6,553,600 | wr=0.355 ante=6.47 len=172 | pg=+0.0033 vf=4.024 ent=0.462 kl=0.0084 | 1,643 sps (r=3.38s o=6.59s) | 69.1m
+  >>> [DEV-256 @ 6,553,600] greedy wr=0.3164 (81/256, CI=[0.2625, 0.3757]) mean_ante=6.17 trunc=0
+[PPO  405/428] step= 6,635,520 | wr=0.336 ante=6.52 len=179 | pg=+0.0020 vf=3.971 ent=0.472 kl=0.0074 | 1,649 sps (r=3.35s o=6.59s) | 70.1m
+Hit time budget 70.1m >= 70.0m; saving & finishing.
+[Stake 3 Green R3 DONE in 70.2m] val-512 greedy drag=1: wr=0.3242 (166/512, CI=[0.2851, 0.3659]) ante=6.19
+
+--- [Stake 3 Green Round 4 (adapt)] cur_val=0.3555 target=0.6000 cap=49.6m steps=5,000,000 seeds=68,000,000+ ---
+device=cuda amp=cuda-bf16 params=6,787,250 cross_attn=True drag=1 envs=256 threads=12 rollout=64 batch=16,384
+Resumed from /content/hack-balatro/results/rl_runs/stake_gauntlet/stake3_green/best_val.pt (weights_only=True) at start_step=0, best_dev_wr=-1.0000
+=== PPO Training: 306 updates (target 5,000,000 steps, cap 50m) ===
+[PPO    1/306] step=    16,384 | wr=0.000 ante=1.72 len=40 | pg=+0.0111 vf=4.152 ent=0.443 kl=0.0370 | 1,775 sps (r=2.35s o=6.88s) | 0.2m
+[PPO    5/306] step=    81,920 | wr=0.267 ante=5.95 len=163 | pg=+0.0050 vf=3.836 ent=0.486 kl=0.0197 | 1,657 sps (r=3.29s o=6.59s) | 0.8m
+[PPO   10/306] step=   163,840 | wr=0.281 ante=6.33 len=177 | pg=+0.0037 vf=4.108 ent=0.521 kl=0.0181 | 1,652 sps (r=3.33s o=6.59s) | 1.6m
+[PPO   15/306] step=   245,760 | wr=0.271 ante=6.37 len=177 | pg=+0.0026 vf=4.417 ent=0.531 kl=0.0150 | 1,697 sps (r=3.07s o=6.59s) | 2.5m
+[PPO   20/306] step=   327,680 | wr=0.289 ante=6.24 len=172 | pg=+0.0032 vf=4.169 ent=0.555 kl=0.0164 | 1,626 sps (r=3.49s o=6.59s) | 3.3m
+  >>> [DEV-256 @ 327,680] greedy wr=0.3203 (82/256, CI=[0.2662, 0.3798]) mean_ante=6.34 trunc=0
+  >>> Saved new best.pt (dev wr=0.3203, ante=6.34)
+[PPO   25/306] step=   409,600 | wr=0.322 ante=6.33 len=173 | pg=+0.0032 vf=3.958 ent=0.569 kl=0.0125 | 1,650 sps (r=3.34s o=6.59s) | 4.3m
+[PPO   30/306] step=   491,520 | wr=0.289 ante=6.30 len=176 | pg=+0.0027 vf=3.980 ent=0.570 kl=0.0184 | 1,652 sps (r=3.33s o=6.59s) | 5.1m
+[PPO   35/306] step=   573,440 | wr=0.314 ante=6.35 len=178 | pg=+0.0026 vf=4.151 ent=0.555 kl=0.0117 | 1,660 sps (r=3.28s o=6.59s) | 6.0m
+[PPO   40/306] step=   655,360 | wr=0.303 ante=6.08 len=170 | pg=+0.0024 vf=4.718 ent=0.561 kl=0.0132 | 1,684 sps (r=3.14s o=6.59s) | 6.8m
+  >>> [DEV-256 @ 655,360] greedy wr=0.3164 (81/256, CI=[0.2625, 0.3757]) mean_ante=6.29 trunc=0
+[PPO   45/306] step=   737,280 | wr=0.285 ante=6.26 len=173 | pg=+0.0032 vf=4.130 ent=0.564 kl=0.0177 | 1,641 sps (r=3.39s o=6.59s) | 7.8m
+[PPO   50/306] step=   819,200 | wr=0.283 ante=6.20 len=170 | pg=+0.0024 vf=4.636 ent=0.571 kl=0.0136 | 1,648 sps (r=3.35s o=6.59s) | 8.6m
+[PPO   55/306] step=   901,120 | wr=0.289 ante=6.33 len=173 | pg=+0.0033 vf=5.433 ent=0.574 kl=0.0119 | 1,691 sps (r=3.10s o=6.59s) | 9.4m
+[PPO   60/306] step=   983,040 | wr=0.273 ante=6.11 len=163 | pg=+0.0018 vf=5.085 ent=0.565 kl=0.0124 | 1,665 sps (r=3.25s o=6.59s) | 10.3m
+  >>> [DEV-256 @ 983,040] greedy wr=0.3047 (78/256, CI=[0.2515, 0.3636]) mean_ante=6.16 trunc=0
+[PPO   65/306] step= 1,064,960 | wr=0.307 ante=6.27 len=168 | pg=+0.0041 vf=4.851 ent=0.584 kl=0.0126 | 1,690 sps (r=3.11s o=6.59s) | 11.3m
+[PPO   70/306] step= 1,146,880 | wr=0.285 ante=6.10 len=164 | pg=+0.0032 vf=4.833 ent=0.591 kl=0.0118 | 1,639 sps (r=3.41s o=6.59s) | 12.1m
+[PPO   75/306] step= 1,228,800 | wr=0.311 ante=6.28 len=169 | pg=+0.0025 vf=3.955 ent=0.577 kl=0.0130 | 1,615 sps (r=3.56s o=6.59s) | 12.9m
+[PPO   80/306] step= 1,310,720 | wr=0.264 ante=6.14 len=167 | pg=+0.0023 vf=5.310 ent=0.570 kl=0.0133 | 1,669 sps (r=3.23s o=6.59s) | 13.7m
+  >>> [DEV-256 @ 1,310,720] greedy wr=0.2812 (72/256, CI=[0.2297, 0.3392]) mean_ante=6.09 trunc=0
+[PPO   85/306] step= 1,392,640 | wr=0.279 ante=6.13 len=168 | pg=+0.0008 vf=4.273 ent=0.569 kl=0.0123 | 1,636 sps (r=3.42s o=6.59s) | 14.7m
+[PPO   90/306] step= 1,474,560 | wr=0.285 ante=6.27 len=172 | pg=+0.0034 vf=3.638 ent=0.556 kl=0.0155 | 1,679 sps (r=3.17s o=6.59s) | 15.6m
+[PPO   95/306] step= 1,556,480 | wr=0.289 ante=6.03 len=162 | pg=+0.0027 vf=4.012 ent=0.553 kl=0.0155 | 1,657 sps (r=3.30s o=6.59s) | 16.4m
+[PPO  100/306] step= 1,638,400 | wr=0.307 ante=6.16 len=166 | pg=+0.0019 vf=4.351 ent=0.575 kl=0.0129 | 1,688 sps (r=3.12s o=6.59s) | 17.2m
+  >>> [DEV-256 @ 1,638,400] greedy wr=0.2773 (71/256, CI=[0.2261, 0.3352]) mean_ante=6.01 trunc=0
+[PPO  105/306] step= 1,720,320 | wr=0.320 ante=6.28 len=168 | pg=+0.0026 vf=3.806 ent=0.584 kl=0.0115 | 1,679 sps (r=3.17s o=6.59s) | 18.2m
+[PPO  110/306] step= 1,802,240 | wr=0.240 ante=6.01 len=159 | pg=+0.0039 vf=4.667 ent=0.589 kl=0.0137 | 1,653 sps (r=3.32s o=6.59s) | 19.0m
+[PPO  115/306] step= 1,884,160 | wr=0.268 ante=6.13 len=163 | pg=+0.0028 vf=4.949 ent=0.573 kl=0.0124 | 1,650 sps (r=3.34s o=6.59s) | 19.9m
+[PPO  120/306] step= 1,966,080 | wr=0.268 ante=6.05 len=160 | pg=+0.0029 vf=4.000 ent=0.587 kl=0.0149 | 1,648 sps (r=3.35s o=6.59s) | 20.7m
+  >>> [DEV-256 @ 1,966,080] greedy wr=0.2773 (71/256, CI=[0.2261, 0.3352]) mean_ante=5.95 trunc=0
+[PPO  125/306] step= 2,048,000 | wr=0.260 ante=6.08 len=160 | pg=+0.0013 vf=4.164 ent=0.571 kl=0.0129 | 1,675 sps (r=3.19s o=6.59s) | 21.7m
+[PPO  130/306] step= 2,129,920 | wr=0.305 ante=6.02 len=158 | pg=+0.0027 vf=4.318 ent=0.564 kl=0.0159 | 1,634 sps (r=3.44s o=6.59s) | 22.5m
+[PPO  135/306] step= 2,211,840 | wr=0.256 ante=6.20 len=165 | pg=+0.0008 vf=3.606 ent=0.562 kl=0.0105 | 1,640 sps (r=3.40s o=6.59s) | 23.3m
+[PPO  140/306] step= 2,293,760 | wr=0.264 ante=6.11 len=160 | pg=+0.0026 vf=4.357 ent=0.554 kl=0.0129 | 1,649 sps (r=3.35s o=6.59s) | 24.1m
+  >>> [DEV-256 @ 2,293,760] greedy wr=0.2930 (75/256, CI=[0.2406, 0.3515]) mean_ante=6.09 trunc=0
+[PPO  145/306] step= 2,375,680 | wr=0.301 ante=6.17 len=161 | pg=+0.0026 vf=4.265 ent=0.547 kl=0.0149 | 1,681 sps (r=3.15s o=6.59s) | 25.1m
+[PPO  150/306] step= 2,457,600 | wr=0.283 ante=6.36 len=167 | pg=+0.0027 vf=4.471 ent=0.577 kl=0.0099 | 1,649 sps (r=3.35s o=6.59s) | 26.0m
+[PPO  155/306] step= 2,539,520 | wr=0.291 ante=6.28 len=161 | pg=+0.0012 vf=5.015 ent=0.577 kl=0.0091 | 1,634 sps (r=3.44s o=6.59s) | 26.8m
+[PPO  160/306] step= 2,621,440 | wr=0.289 ante=6.41 len=170 | pg=+0.0021 vf=4.924 ent=0.544 kl=0.0104 | 1,648 sps (r=3.35s o=6.59s) | 27.6m
+  >>> [DEV-256 @ 2,621,440] greedy wr=0.3047 (78/256, CI=[0.2515, 0.3636]) mean_ante=6.12 trunc=0
+[PPO  165/306] step= 2,703,360 | wr=0.303 ante=6.24 len=164 | pg=+0.0024 vf=4.047 ent=0.536 kl=0.0102 | 1,646 sps (r=3.36s o=6.59s) | 28.7m
+[PPO  170/306] step= 2,785,280 | wr=0.293 ante=6.15 len=163 | pg=+0.0030 vf=3.903 ent=0.544 kl=0.0101 | 1,665 sps (r=3.25s o=6.59s) | 29.5m
+[PPO  175/306] step= 2,867,200 | wr=0.291 ante=6.25 len=167 | pg=+0.0026 vf=4.477 ent=0.514 kl=0.0103 | 1,659 sps (r=3.29s o=6.59s) | 30.3m
+[PPO  180/306] step= 2,949,120 | wr=0.295 ante=6.38 len=168 | pg=+0.0019 vf=4.537 ent=0.521 kl=0.0090 | 1,652 sps (r=3.33s o=6.59s) | 31.1m
+  >>> [DEV-256 @ 2,949,120] greedy wr=0.3281 (84/256, CI=[0.2735, 0.3878]) mean_ante=6.33 trunc=0
+  >>> Saved new best.pt (dev wr=0.3281, ante=6.33)
+[PPO  185/306] step= 3,031,040 | wr=0.285 ante=6.25 len=165 | pg=+0.0028 vf=3.982 ent=0.517 kl=0.0108 | 1,674 sps (r=3.20s o=6.59s) | 32.1m
+[PPO  190/306] step= 3,112,960 | wr=0.283 ante=6.26 len=168 | pg=+0.0013 vf=5.230 ent=0.526 kl=0.0095 | 1,639 sps (r=3.41s o=6.59s) | 32.9m
+[PPO  195/306] step= 3,194,880 | wr=0.293 ante=6.26 len=167 | pg=+0.0014 vf=4.061 ent=0.523 kl=0.0088 | 1,657 sps (r=3.30s o=6.59s) | 33.8m
+[PPO  200/306] step= 3,276,800 | wr=0.293 ante=6.38 len=171 | pg=+0.0014 vf=4.824 ent=0.517 kl=0.0087 | 1,660 sps (r=3.28s o=6.59s) | 34.6m
+  >>> [DEV-256 @ 3,276,800] greedy wr=0.3086 (79/256, CI=[0.2552, 0.3677]) mean_ante=6.24 trunc=0
+[PPO  205/306] step= 3,358,720 | wr=0.303 ante=6.35 len=170 | pg=+0.0025 vf=4.234 ent=0.531 kl=0.0072 | 1,656 sps (r=3.31s o=6.59s) | 35.6m
+[PPO  210/306] step= 3,440,640 | wr=0.271 ante=6.29 len=172 | pg=+0.0026 vf=4.437 ent=0.508 kl=0.0085 | 1,659 sps (r=3.28s o=6.59s) | 36.4m
+[PPO  215/306] step= 3,522,560 | wr=0.326 ante=6.36 len=171 | pg=+0.0027 vf=3.683 ent=0.512 kl=0.0081 | 1,636 sps (r=3.43s o=6.59s) | 37.3m
+[PPO  220/306] step= 3,604,480 | wr=0.291 ante=6.24 len=168 | pg=+0.0020 vf=4.767 ent=0.508 kl=0.0077 | 1,645 sps (r=3.37s o=6.59s) | 38.1m
+  >>> [DEV-256 @ 3,604,480] greedy wr=0.3203 (82/256, CI=[0.2662, 0.3798]) mean_ante=6.23 trunc=0
+[PPO  225/306] step= 3,686,400 | wr=0.309 ante=6.27 len=171 | pg=+0.0026 vf=4.385 ent=0.508 kl=0.0090 | 1,659 sps (r=3.28s o=6.59s) | 39.1m
+[PPO  230/306] step= 3,768,320 | wr=0.316 ante=6.28 len=171 | pg=+0.0029 vf=3.609 ent=0.478 kl=0.0091 | 1,663 sps (r=3.26s o=6.59s) | 39.9m
+[PPO  235/306] step= 3,850,240 | wr=0.285 ante=6.20 len=169 | pg=+0.0028 vf=4.617 ent=0.477 kl=0.0096 | 1,643 sps (r=3.38s o=6.59s) | 40.8m
+[PPO  240/306] step= 3,932,160 | wr=0.279 ante=6.37 len=175 | pg=+0.0019 vf=4.013 ent=0.483 kl=0.0087 | 1,655 sps (r=3.31s o=6.59s) | 41.6m
+  >>> [DEV-256 @ 3,932,160] greedy wr=0.3242 (83/256, CI=[0.2698, 0.3838]) mean_ante=6.20 trunc=0
+[PPO  245/306] step= 4,014,080 | wr=0.318 ante=6.31 len=173 | pg=+0.0027 vf=4.034 ent=0.487 kl=0.0096 | 1,646 sps (r=3.36s o=6.59s) | 42.6m
+[PPO  250/306] step= 4,096,000 | wr=0.332 ante=6.49 len=177 | pg=+0.0019 vf=4.000 ent=0.494 kl=0.0074 | 1,640 sps (r=3.40s o=6.59s) | 43.4m
+[PPO  255/306] step= 4,177,920 | wr=0.277 ante=6.24 len=172 | pg=+0.0019 vf=4.253 ent=0.496 kl=0.0079 | 1,608 sps (r=3.60s o=6.59s) | 44.3m
+[PPO  260/306] step= 4,259,840 | wr=0.328 ante=6.35 len=171 | pg=+0.0024 vf=3.325 ent=0.480 kl=0.0091 | 1,632 sps (r=3.45s o=6.59s) | 45.1m
+  >>> [DEV-256 @ 4,259,840] greedy wr=0.3594 (92/256, CI=[0.3031, 0.4198]) mean_ante=6.36 trunc=0
+  >>> Saved new best.pt (dev wr=0.3594, ante=6.36)
+[PPO  265/306] step= 4,341,760 | wr=0.305 ante=6.45 len=174 | pg=+0.0025 vf=4.761 ent=0.489 kl=0.0076 | 1,633 sps (r=3.44s o=6.59s) | 46.1m
+[PPO  270/306] step= 4,423,680 | wr=0.320 ante=6.50 len=176 | pg=+0.0045 vf=4.518 ent=0.498 kl=0.0082 | 1,657 sps (r=3.30s o=6.59s) | 47.0m
+[PPO  275/306] step= 4,505,600 | wr=0.348 ante=6.18 len=166 | pg=+0.0027 vf=4.915 ent=0.488 kl=0.0077 | 1,655 sps (r=3.31s o=6.59s) | 47.8m
+[PPO  280/306] step= 4,587,520 | wr=0.318 ante=6.34 len=172 | pg=+0.0032 vf=4.668 ent=0.487 kl=0.0074 | 1,589 sps (r=3.72s o=6.59s) | 48.7m
+  >>> [DEV-256 @ 4,587,520] greedy wr=0.3281 (84/256, CI=[0.2735, 0.3878]) mean_ante=6.32 trunc=0
+[PPO  285/306] step= 4,669,440 | wr=0.365 ante=6.47 len=176 | pg=+0.0032 vf=4.224 ent=0.469 kl=0.0081 | 1,611 sps (r=3.58s o=6.59s) | 49.7m
+Hit time budget 49.7m >= 49.6m; saving & finishing.
+[Stake 3 Green R4 DONE in 49.7m] val-512 greedy drag=1: wr=0.3477 (178/512, CI=[0.3077, 0.3899]) ante=6.47
+[Stake 3 Green] Running unbiased test-1024 certificate...
+*** [STAKE 3 Green TEST-1024] GREEDY drag=1: 0.3311 (339/1024, CI=[0.3029, 0.3605]) ante=6.50 | SAMPLED: 0.3184 | drag=0: 0.3301 ***
+>>> Time cap reached on Stake 3 (Green) at best val-512=0.3555. Ready to resume!
+
+=== STAKE GAUNTLET COMPLETE highest_cleared=2 elapsed=353.6m ===
+=== [Stake 1->8 Gauntlet] DONE 2026-12-08T08:13:51Z ===

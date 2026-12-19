@@ -1,8 +1,88 @@
 {
-  "generated_utc": "2026-12-09T04:53:48Z",
+  "generated_utc": "2026-12-19T03:29:47Z",
   "repository": "Alchemist-X/hack-balatro",
   "branch": "feat/macro-rl-white-stake",
   "commits": [
+    {
+      "sha": "03ca6d4",
+      "date": "2026-12-15T02:50:56-05:00",
+      "subject": "v6.1b: pass pure pi_old logp to MacroMCTracker and guard on-policy KL so forced-branch GRPO always updates cleanly"
+    },
+    {
+      "sha": "bedf63d",
+      "date": "2026-12-15T02:46:39-05:00",
+      "subject": "v6.1a: keep rare_macro_eps non-destructive (no random SellJoker) and measure pure on-policy KL"
+    },
+    {
+      "sha": "22eaacf",
+      "date": "2026-12-15T02:41:34-05:00",
+      "subject": "v6.1: Full 1.0.1o-FULL legal action parity + Forced-Branch GRPO + Training-Time Macro-EI"
+    },
+    {
+      "sha": "f34cf39",
+      "date": "2026-12-14T22:59:29-05:00",
+      "subject": "v6.0: zero-diff deep plastic residual expansion (~14.8M) + two-speed LR + window-peak Soup"
+    },
+    {
+      "sha": "ab3e421",
+      "date": "2026-12-14T17:26:12-05:00",
+      "subject": "v5.2: debias Macro-MC sampling, lower KL/LR floor, and restore golden Shop entropy"
+    },
+    {
+      "sha": "c1db372",
+      "date": "2026-12-14T13:26:33-05:00",
+      "subject": "v5.1: add full-episode same-seed Macro-MC GRPO + Dual-Clip PPO"
+    },
+    {
+      "sha": "2ba02e5",
+      "date": "2026-12-14T13:07:18-05:00",
+      "subject": "v5.0: continuous single-session self-regulating RL per Stake"
+    },
+    {
+      "sha": "19f6a94",
+      "date": "2026-12-14T12:51:38-05:00",
+      "subject": "v4.6: fix Groundhog-Day rollback/adapt-discard bug for continuous cumulative RL, add 850k+ Soup anti-overfit confirmation guard, and enable T=256 full-horizon GRPO + mb=8192 + audit-512 on G4"
+    },
+    {
+      "sha": "d873f10",
+      "date": "2026-12-14T11:31:46-05:00",
+      "subject": "v4.5: add --gpu-whitelist (strict G4-only mode) and --retry-interval to raven_keeper"
+    },
+    {
+      "sha": "55d336c",
+      "date": "2026-12-13T22:36:00-05:00",
+      "subject": "v4.5: Ante 8 final-boss all-in signal, PreBlind/RerollBoss polish protection, Cosine-Tail SWA, shorter deep polish, and G4 aux-buf-every=1 + Boss-weighted hard seeds"
+    },
+    {
+      "sha": "dc7a8ec",
+      "date": "2026-12-13T17:48:28-05:00",
+      "subject": "v4.4: closed-loop trajectory audit, safe cooling scheduler, Ante 5-8 hard-seed replay, sps alignment, and multi-round greedy soup"
+    },
+    {
+      "sha": "f752a56",
+      "date": "2026-12-12T16:25:25-05:00",
+      "subject": "feat(rl-v4.3): GPU 2x speedup (SDPA, fused AdamW, torch.compile, 0-sync PPO, fast eval), EMA + Multi-Alpha Soup, early-stop fix, Critic tail boost, Ante 5-8 SIL boost, and off-peak GPU auto-upgrade"
+    },
+    {
+      "sha": "8fbfad7",
+      "date": "2026-12-11T16:48:05-05:00",
+      "subject": "feat(rl-v4.2): warm-adapt->polish handoff for immature v4.1 cols, progressive polish cooling, 50/50 checkpoint soup, and keeper auth-error guard"
+    },
+    {
+      "sha": "c2111ff",
+      "date": "2026-12-10T21:25:41-05:00",
+      "subject": "feat(rl-v4.1): boss-trap/needle/pair/DC candidate features, unbiased rare-macro IS bootstrap, auto zero-init col boost, wall-clock cosine LR, and split actor/critic forwards"
+    },
+    {
+      "sha": "b703e1d",
+      "date": "2026-12-09T18:06:57-05:00",
+      "subject": "feat(rl-v4): per-phase entropy control, upcoming boss alarm fix, 6 SIL fixes, unbiased Dual-Critic, optimal joker probe, and 12-bit hand cross-attn mask"
+    },
+    {
+      "sha": "ac5f4ca",
+      "date": "2026-12-08T23:56:46-05:00",
+      "subject": "docs(eval): record Wave 2-4 Stake 3 Green results, ablations, autopsy, and JSONL curves"
+    },
     {
       "sha": "518d960",
       "date": "2026-12-08T22:51:53-05:00",
@@ -62,19 +142,75 @@
       "sha": "49a2664",
       "date": "2026-12-07T00:21:19-05:00",
       "subject": "feat(sim2real-v2): align 19 P0 + P1 rules, legal hand sorting/reordering, zero-leak balatro-vec, and cross-attn PPO"
+    },
+    {
+      "sha": "9bf6550",
+      "date": "2026-12-06T20:37:17-05:00",
+      "subject": "feat(rl): add parallel macro-action balatro-vec env and candidate-action PPO trainer"
+    },
+    {
+      "sha": "c3a4b53",
+      "date": "2026-12-06T20:12:19-05:00",
+      "subject": "feat(sim2real): align Balatro 1.0.1o LuaJIT RNG, scoring, 28 bosses, 24 tags, and 150 jokers"
+    },
+    {
+      "sha": "126b2ca",
+      "date": "2026-04-24T17:01:09+08:00",
+      "subject": "docs(plan): SFT/RL environment build plan (annotatable, awaiting review)"
+    },
+    {
+      "sha": "a8f1d4f",
+      "date": "2026-04-24T14:45:38+08:00",
+      "subject": "chore: regenerate 2 observer canonical JSONs with populated legal/executed actions"
+    },
+    {
+      "sha": "d50b253",
+      "date": "2026-04-24T14:45:34+08:00",
+      "subject": "feat: observer + adapter populate canonical legal_actions / executed_action"
+    },
+    {
+      "sha": "2ebe926",
+      "date": "2026-04-24T14:45:24+08:00",
+      "subject": "feat: env/action_inference.py — rule-based legal/executed action inference"
+    },
+    {
+      "sha": "7d06b7d",
+      "date": "2026-04-24T14:38:33+08:00",
+      "subject": "chore: drop 3 pre-canonical LLM trajectories + migrator; patch legacy observe-profile import"
+    },
+    {
+      "sha": "68be1b3",
+      "date": "2026-04-24T14:11:38+08:00",
+      "subject": "docs(plan): interface consolidation 状态 → 完成 (post-execution log)"
+    },
+    {
+      "sha": "f84da21",
+      "date": "2026-04-24T14:11:02+08:00",
+      "subject": "docs: README — sim↔real alignment tiered (schema / value / semantic)"
+    },
+    {
+      "sha": "2314efe",
+      "date": "2026-04-24T14:09:38+08:00",
+      "subject": "merge B2: unified canonical trajectory schema (required fields + legacy migrator)"
+    },
+    {
+      "sha": "cd52918",
+      "date": "2026-04-24T14:08:54+08:00",
+      "subject": "merge D: deprecate BalatroEnv/PPO scaffolding -> env/legacy/ etc"
+    },
+    {
+      "sha": "7cd2460",
+      "date": "2026-04-24T14:08:41+08:00",
+      "subject": "feat: observer adapter emits new fields + legacy LLM migrator scaffolding"
     }
   ],
   "seed_isolation_protocol": {
     "bc_warmstart": "500,000+",
-    "dev_256": "800,000..800,255",
-    "val_512_gauntlet_gate": "800,000..800,511",
-    "test_1024_held_out": "900,000..901,023 (read-only, never used for early stopping or model selection)",
-    "v1_train_s1": "1+",
-    "v1_train_s2": "2,000,000+",
-    "v2_trackA_t4_s1": "3,000,000+",
-    "v2_trackA_l4_s1": "4,000,000+",
-    "v2_trackB_mps_s1": "1+ / 100,000+",
-    "stake_gauntlet_formula": "stake * 20,000,000 + round * 2,000,000"
+    "dev_512": "800,000..800,511",
+    "val_1024_gauntlet_gate": "820,000..821,023 (W1-W4 used val-512 at 800,000..800,511)",
+    "audit_512_anti_overfit": "850,000..850,511 (W9-W10 closed-loop audit & Soup anti-overfit guard)",
+    "test_1024_held_out": "900,000..901,023 (read-only, never used for early stopping, tuning, or Soup selection)",
+    "train_and_hard_seeds_and_macro_ei": ">= 1,000,000,000 (disjoint per stake/wave/round)"
   },
   "architecture_progression": [
     {
@@ -85,6 +221,7 @@
       "d_model": 384,
       "heads": 6,
       "self_attn": 2,
+      "state_blocks": 2,
       "joker_cross_attn": false,
       "notes": "Baseline candidate-set actor-critic"
     },
@@ -96,6 +233,7 @@
       "d_model": 384,
       "heads": 6,
       "self_attn": 3,
+      "state_blocks": 2,
       "joker_cross_attn": true,
       "zero_diff_vs_prev": 0.0,
       "notes": "Added CandJokerCrossAttentionBlock + 3rd self-attn block with zero-init residual out projections"
@@ -108,9 +246,90 @@
       "d_model": 384,
       "heads": 6,
       "self_attn": 3,
+      "state_blocks": 2,
       "joker_cross_attn": true,
       "zero_diff_vs_prev": 0.0,
       "notes": "Appended +28 state / +6 candidate Stake 2-8 sticker dims (eternal, perishable_tally, rental, stake) masked on Amber Acorn"
+    },
+    {
+      "version": "v3.1",
+      "params": 10500000,
+      "state_dim": 252,
+      "cand_dim": 48,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 3,
+      "state_blocks": 2,
+      "joker_cross_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "Decoupled Critic trunk, Joker self-attn, Hand-card cross-attn, Dual-Critic BCE win_prob head, dense aux heads"
+    },
+    {
+      "version": "v3.2",
+      "params": 10520000,
+      "state_dim": 268,
+      "cand_dim": 60,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 3,
+      "state_blocks": 2,
+      "joker_cross_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "Shop/Boss danger alarms, seal/Steel/Glass/Tarot/Spectral/RerollBoss/NextRound payloads"
+    },
+    {
+      "version": "v4.0",
+      "params": 10540000,
+      "state_dim": 276,
+      "cand_dim": 78,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 3,
+      "state_blocks": 2,
+      "joker_cross_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "12-bit hand selection cross-attn bias, upcoming_boss_effect fix, optimal Joker probe"
+    },
+    {
+      "version": "v4.1-v5.2",
+      "params": 10540000,
+      "state_dim": 276,
+      "cand_dim": 84,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 3,
+      "state_blocks": 2,
+      "joker_cross_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "Boss-trap/Needle/Pair/Director's Cut candidate features"
+    },
+    {
+      "version": "v6.0",
+      "params": 18240000,
+      "state_dim": 276,
+      "cand_dim": 84,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 6,
+      "state_blocks": 4,
+      "joker_cross_attn": true,
+      "mid_joker_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "Deep plastic residual expansion (+2 state ResBlocks, +3 self-attn, mid-stack Joker self+cross-attn, Critic cand-ID MLP)"
+    },
+    {
+      "version": "v6.1",
+      "params": 18250000,
+      "state_dim": 276,
+      "cand_dim": 92,
+      "d_model": 384,
+      "heads": 6,
+      "self_attn": 6,
+      "state_blocks": 4,
+      "joker_cross_attn": true,
+      "mid_joker_attn": true,
+      "zero_diff_vs_prev": 0.0,
+      "notes": "Full 1.0.1o-FULL legal action parity (ACTION_DIM=102, MAX_CANDS=64, Buy&Use, 8-slot SellConsumable, PreBlind/Pack/Blind actions)"
     }
   ],
   "hardware_and_amp_profiling": [
@@ -2358,28 +2577,284 @@
     "3": {
       "stake": 3,
       "name": "Green",
-      "cleared_val_gate": false,
-      "best_val_wr": 0.3555,
+      "cleared_val_gate": true,
+      "best_val_wr": 0.6045,
       "greedy_drag": {
-        "win_rate": 0.3311,
-        "wins": 339,
+        "win_rate": 0.6113,
+        "wins": 626,
         "num_seeds": 1024,
         "ci95": [
-          0.3029,
-          0.3605
+          0.5811,
+          0.6407
         ],
-        "mean_ante": 6.501,
-        "mean_round": 20.349,
+        "mean_ante": 7.144,
+        "mean_round": 21.116,
         "truncs": 0,
         "loss_by_ante": {
-          "A1": 23,
-          "A2": 42,
+          "A1": 20,
+          "A2": 23,
           "A3": 20,
-          "A4": 53,
-          "A5": 140,
-          "A6": 126,
-          "A7": 130,
-          "A8": 150
+          "A4": 28,
+          "A5": 62,
+          "A6": 66,
+          "A7": 69,
+          "A8": 110
+        },
+        "top_loss_bosses": [
+          [
+            "Violet Vessel",
+            49
+          ],
+          [
+            "The Needle",
+            33
+          ],
+          [
+            "Crimson Heart",
+            25
+          ],
+          [
+            "The Mouth",
+            24
+          ],
+          [
+            "Amber Acorn",
+            24
+          ],
+          [
+            "The Wall",
+            20
+          ],
+          [
+            "The Water",
+            19
+          ],
+          [
+            "The Flint",
+            17
+          ]
+        ]
+      },
+      "sampled_drag": {
+        "win_rate": 0.5986,
+        "wins": 613,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5683,
+          0.6282
+        ],
+        "mean_ante": 7.129,
+        "truncs": 0
+      },
+      "greedy_no_drag": {
+        "win_rate": 0.6055,
+        "wins": 620,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5752,
+          0.635
+        ],
+        "mean_ante": 7.108,
+        "truncs": 0
+      }
+    },
+    "4": {
+      "stake": 4,
+      "name": "Black",
+      "cleared_val_gate": false,
+      "best_val_wr": 0.5889,
+      "greedy_drag": {
+        "win_rate": 0.5635,
+        "wins": 577,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5329,
+          0.5936
+        ],
+        "mean_ante": 7.018,
+        "mean_round": 20.539,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 17,
+          "A2": 24,
+          "A3": 18,
+          "A4": 43,
+          "A5": 82,
+          "A6": 77,
+          "A7": 81,
+          "A8": 105
+        },
+        "top_loss_bosses": [
+          [
+            "Violet Vessel",
+            43
+          ],
+          [
+            "The Wall",
+            38
+          ],
+          [
+            "The Needle",
+            27
+          ],
+          [
+            "The Mouth",
+            26
+          ],
+          [
+            "The Pillar",
+            21
+          ],
+          [
+            "Amber Acorn",
+            21
+          ],
+          [
+            "Crimson Heart",
+            21
+          ],
+          [
+            "The Water",
+            20
+          ]
+        ]
+      },
+      "sampled_drag": {
+        "win_rate": 0.5322,
+        "wins": 545,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5016,
+          0.5626
+        ],
+        "mean_ante": 6.947,
+        "truncs": 0
+      },
+      "greedy_no_drag": {
+        "win_rate": 0.5498,
+        "wins": 563,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5192,
+          0.58
+        ],
+        "mean_ante": 6.972,
+        "truncs": 0
+      }
+    },
+    "w6_s3": {
+      "stake": 3,
+      "name": "Green",
+      "wave": "w6",
+      "version": "v4.1",
+      "cleared_val_gate": false,
+      "best_val_wr": 0.5547,
+      "greedy_drag": {
+        "win_rate": 0.585,
+        "wins": 599,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5545,
+          0.6148
+        ],
+        "mean_ante": 7.084,
+        "mean_round": 21.023,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 18,
+          "A2": 21,
+          "A3": 12,
+          "A4": 32,
+          "A5": 94,
+          "A6": 77,
+          "A7": 62,
+          "A8": 109
+        },
+        "top_loss_bosses": [
+          [
+            "Violet Vessel",
+            46
+          ],
+          [
+            "The Needle",
+            31
+          ],
+          [
+            "Crimson Heart",
+            28
+          ],
+          [
+            "The Wall",
+            26
+          ],
+          [
+            "The Mouth",
+            24
+          ],
+          [
+            "Amber Acorn",
+            23
+          ],
+          [
+            "The Mark",
+            18
+          ],
+          [
+            "The Plant",
+            17
+          ]
+        ]
+      },
+      "sampled_drag": {
+        "win_rate": 0.5498,
+        "wins": 563,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5192,
+          0.58
+        ],
+        "mean_ante": 6.918,
+        "truncs": 0
+      },
+      "greedy_no_drag": {
+        "win_rate": 0.5664,
+        "wins": 580,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5359,
+          0.5965
+        ],
+        "mean_ante": 7.052,
+        "truncs": 0
+      }
+    },
+    "w7_s3": {
+      "stake": 3,
+      "name": "Green",
+      "wave": "w7",
+      "version": "v4.2",
+      "cleared_val_gate": false,
+      "best_val_wr": 0.5957,
+      "greedy_drag": {
+        "win_rate": 0.5947,
+        "wins": 609,
+        "num_seeds": 1024,
+        "ci95": [
+          0.5644,
+          0.6244
+        ],
+        "mean_ante": 7.14,
+        "mean_round": 21.18,
+        "truncs": 0,
+        "loss_by_ante": {
+          "A1": 15,
+          "A2": 25,
+          "A3": 12,
+          "A4": 32,
+          "A5": 89,
+          "A6": 58,
+          "A7": 55,
+          "A8": 129
         },
         "top_loss_bosses": [
           [
@@ -2387,55 +2862,55 @@
             61
           ],
           [
-            "The Wall",
-            54
-          ],
-          [
             "The Needle",
-            51
-          ],
-          [
-            "The Water",
-            39
-          ],
-          [
-            "Amber Acorn",
-            34
-          ],
-          [
-            "The Mouth",
-            31
-          ],
-          [
-            "Crimson Heart",
             30
           ],
           [
-            "The Eye",
-            29
+            "Amber Acorn",
+            27
+          ],
+          [
+            "The Mouth",
+            26
+          ],
+          [
+            "Crimson Heart",
+            25
+          ],
+          [
+            "The Wall",
+            23
+          ],
+          [
+            "The Flint",
+            18
+          ],
+          [
+            "The Mark",
+            17
           ]
         ]
       },
       "sampled_drag": {
-        "win_rate": 0.3184,
-        "wins": 326,
+        "win_rate": 0.5654,
+        "wins": 579,
         "num_seeds": 1024,
         "ci95": [
-          0.2906,
-          0.3475
+          0.5349,
+          0.5955
         ],
-        "mean_ante": 6.47,
+        "mean_ante": 7.022,
         "truncs": 0
       },
       "greedy_no_drag": {
-        "win_rate": 0.3301,
-        "wins": 338,
+        "win_rate": 0.5879,
+        "wins": 602,
         "num_seeds": 1024,
         "ci95": [
-          0.302,
-          0.3595
+          0.5575,
+          0.6177
         ],
-        "mean_ante": 6.485,
+        "mean_ante": 7.143,
         "truncs": 0
       }
     }
@@ -2453,36 +2928,140 @@
     "raw_metrics/v2_trackA_l4_run1/metrics_s1.jsonl",
     "raw_metrics/v2_trackA_l4_run1/heuristic_v2_baseline.txt",
     "raw_metrics/v2_trackA_l4_run1/host_spec.txt",
+    "raw_metrics/stake_gauntlet/autopsy_v4.json",
     "raw_metrics/stake_gauntlet/cross_stake_matrix.json",
     "raw_metrics/stake_gauntlet/gauntlet_summary.json",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w10.json",
     "raw_metrics/stake_gauntlet/gauntlet_summary_w2.json",
     "raw_metrics/stake_gauntlet/gauntlet_summary_w3.json",
     "raw_metrics/stake_gauntlet/gauntlet_summary_w4.json",
-    "raw_metrics/stake_gauntlet/raven_keeper_state.json",
-    "raw_metrics/stake_gauntlet/raven_logs/gauntlet_latest.log",
-    "raw_metrics/stake_gauntlet/raven_logs/gauntlet_run0.log",
-    "raw_metrics/stake_gauntlet/raven_logs/keeper.log",
-    "raw_metrics/stake_gauntlet/raven_logs/keeper_run2.log",
-    "raw_metrics/stake_gauntlet/raven_logs/keeper_run3.log",
-    "raw_metrics/stake_gauntlet/raven_logs/keeper_run4.log",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w5.json",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w6.json",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w7.json",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w8.json",
+    "raw_metrics/stake_gauntlet/gauntlet_summary_w9.json",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_latest.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w10_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w10_run1.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w10_run2.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w10_run3.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w2_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w3_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w4_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w4_run1.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w4_run1_final.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w5_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w5_run1.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w6_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w7_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w8_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w8_run1.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w8_run2.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w8_run3.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w9_run0.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w9_run1.log",
+    "raw_metrics/stake_gauntlet/raven_all_logs/gauntlet_w9_run2.log",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake2_red_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake2_red_round2_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake3_green_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake3_green_round2_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake3_green_round3_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/run0_stake3_green_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w10_run0_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w10_run1_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w10_run2_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w10_run3_stake4_black_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w2_run0_stake3_green_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w2_run0_stake3_green_round2_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w2_run0_stake3_green_round3_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w2_run0_stake3_green_round4_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w2_run0_stake3_green_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w3_focal_ablation_stake3_green_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w3_run0_stake3_green_round1_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run0_stake3_green_round6_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run1_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run1_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w4_run1_stake3_green_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round6_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run0_stake3_green_round7_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run1_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w5_run1_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w6_run0_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w6_run0_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w6_run0_stake3_green_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w6_run0_stake3_green_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round10_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round11_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round12_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round13_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round14_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round15_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round16_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round17_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round6_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round7_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round8_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w7_run0_stake3_green_round9_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run0_stake3_green_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run1_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run1_stake4_black_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run1_stake4_black_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run1_stake4_black_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run1_stake4_black_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run2_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run2_stake4_black_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round6_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w8_run3_stake4_black_round7_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run0_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round10_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round11_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round12_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round2_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round3_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round4_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round5_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round6_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round7_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round8_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run1_stake4_black_round9_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run2_stake4_black_round1_metrics.jsonl",
+    "raw_metrics/stake_gauntlet/raven_metrics/w9_run2_stake4_black_round2_metrics.jsonl",
     "raw_metrics/stake_gauntlet/raven_reports/stake1_white_test1024.json",
     "raw_metrics/stake_gauntlet/raven_reports/stake2_red_test1024.json",
     "raw_metrics/stake_gauntlet/raven_reports/stake3_green_test1024.json",
     "raw_metrics/stake_gauntlet/raven_reports/test_report_s2.json",
     "raw_metrics/stake_gauntlet/raven_reports/v1_on_v2_comparison.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/autopsy_v4.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/stake1_white_test1024.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/stake2_red_test1024.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/stake3_green_test1024.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/stake4_black_test1024.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/test_report_s2.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/v1_on_v2_comparison.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/w6_stake3_green_test1024.json",
+    "raw_metrics/stake_gauntlet/raven_reports_all/w7_stake3_green_test1024.json",
     "raw_metrics/stake_gauntlet/stake1_white_test1024.json",
     "raw_metrics/stake_gauntlet/stake2_red/round1/metrics.jsonl",
     "raw_metrics/stake_gauntlet/stake2_red/round2/metrics.jsonl",
@@ -2498,10 +3077,149 @@
     "raw_metrics/stake_gauntlet/stake3_green/w2_run0_round5/metrics.jsonl",
     "raw_metrics/stake_gauntlet/stake3_green/w3_run0_round1/metrics.jsonl",
     "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run0_round6/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run1_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run1_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w4_run1_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round6/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run0_round7/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run1_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w5_run1_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w6_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w6_run0_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w6_run0_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w6_run0_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round10/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round11/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round12/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round13/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round14/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round15/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round16/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round17/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round6/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round7/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round8/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w7_run0_round9/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake3_green/w8_run0_round1/metrics.jsonl",
     "raw_metrics/stake_gauntlet/stake3_green_test1024.json",
+    "raw_metrics/stake_gauntlet/stake4_black/w10_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w10_run1_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w10_run2_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w10_run3_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run1_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run1_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run1_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run1_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run1_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run2_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run2_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round6/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w8_run3_round7/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run0_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round10/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round11/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round12/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round3/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round4/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round5/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round6/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round7/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round8/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run1_round9/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run2_round1/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black/w9_run2_round2/metrics.jsonl",
+    "raw_metrics/stake_gauntlet/stake4_black_test1024.json",
     "raw_metrics/stake_gauntlet/train_v2.log",
+    "raw_metrics/stake_gauntlet/train_v2_w10.log",
     "raw_metrics/stake_gauntlet/train_v2_w2.log",
     "raw_metrics/stake_gauntlet/train_v2_w3.log",
-    "raw_metrics/stake_gauntlet/train_v2_w4.log"
-  ]
+    "raw_metrics/stake_gauntlet/train_v2_w4.log",
+    "raw_metrics/stake_gauntlet/train_v2_w5.log",
+    "raw_metrics/stake_gauntlet/train_v2_w6.log",
+    "raw_metrics/stake_gauntlet/train_v2_w7.log",
+    "raw_metrics/stake_gauntlet/train_v2_w8.log",
+    "raw_metrics/stake_gauntlet/train_v2_w9.log",
+    "raw_metrics/stake_gauntlet/w6_stake3_green_test1024.json",
+    "raw_metrics/stake_gauntlet/w7_stake3_green_test1024.json"
+  ],
+  "gauntlet_total_steps_w1_w10": 1594769408,
+  "gauntlet_wave_totals": {
+    "w1": {
+      "curves": 6,
+      "steps": 32440320,
+      "median_sps": 1658.2
+    },
+    "w10": {
+      "curves": 4,
+      "steps": 544604160,
+      "median_sps": 7331.1
+    },
+    "w2": {
+      "curves": 5,
+      "steps": 51036160,
+      "median_sps": 1660.3
+    },
+    "w3": {
+      "curves": 1,
+      "steps": 6979584,
+      "median_sps": 1257.0
+    },
+    "w3_focal_ablation": {
+      "curves": 1,
+      "steps": 3047424,
+      "median_sps": 1277.0
+    },
+    "w4": {
+      "curves": 9,
+      "steps": 69992448,
+      "median_sps": 1245.7
+    },
+    "w5": {
+      "curves": 9,
+      "steps": 100958208,
+      "median_sps": 1163.6
+    },
+    "w6": {
+      "curves": 4,
+      "steps": 36864000,
+      "median_sps": 1122.8
+    },
+    "w7": {
+      "curves": 17,
+      "steps": 85131264,
+      "median_sps": 1116.6
+    },
+    "w8": {
+      "curves": 15,
+      "steps": 253198336,
+      "median_sps": 3100.6
+    },
+    "w9": {
+      "curves": 15,
+      "steps": 410517504,
+      "median_sps": 10862.5
+    }
+  }
 }

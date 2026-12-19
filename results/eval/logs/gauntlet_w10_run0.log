@@ -1,0 +1,484 @@
+=== [Raven Launch w10 G4 ncpu=48 stake=4->6 seed_epoch=32] 2026-12-14T20:21:48Z ===
+info: downloading installer
+info: profile set to minimal
+info: default host tuple is x86_64-unknown-linux-gnu
+info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 3 components
+info: default toolchain set to stable-x86_64-unknown-linux-gnu
+
+  stable-x86_64-unknown-linux-gnu installed - rustc 1.100.1 (20ddd0171 2026-11-25)
+
+
+Rust is installed now. Great!
+
+To get started you may need to restart your current shell.
+This would reload your PATH environment variable to include
+Cargo's bin directory ($HOME/.cargo/bin).
+
+To configure your current shell, you need to source the
+corresponding env file under $HOME/.cargo.
+
+Consider running the right command for your shell (note the leading DOT):
+. "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+CC_x86_64-unknown-linux-gnu = None
+cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+CC_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=HOST_CC
+HOST_CC = None
+cargo:rerun-if-env-changed=CC
+CC = None
+cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+cargo:rerun-if-env-changed=CPATH
+cargo:rerun-if-env-changed=C_INCLUDE_PATH
+cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+cargo:rerun-if-env-changed=COMPILER_PATH
+cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+CRATE_CC_NO_DEFAULTS = None
+cargo:rerun-if-env-changed=CFLAGS
+CFLAGS = None
+cargo:rerun-if-env-changed=HOST_CFLAGS
+HOST_CFLAGS = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+CFLAGS_x86_64_unknown_linux_gnu = None
+cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+CFLAGS_x86_64-unknown-linux-gnu = None
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded getrandom v0.2.17
+  Downloaded cfg-if v1.0.4
+  Downloaded itoa v1.0.17
+  Downloaded memchr v2.8.0
+  Downloaded rand_chacha v0.3.1
+  Downloaded ppv-lite86 v0.2.21
+  Downloaded rand_core v0.6.4
+  Downloaded quote v1.0.45
+  Downloaded zmij v1.0.21
+  Downloaded thiserror v1.0.69
+  Downloaded thiserror-impl v1.0.69
+  Downloaded unicode-ident v1.0.24
+  Downloaded proc-macro2 v1.0.106
+  Downloaded serde_core v1.0.228
+  Downloaded rand v0.8.5
+  Downloaded serde v1.0.228
+  Downloaded serde_derive v1.0.228
+  Downloaded serde_json v1.0.149
+  Downloaded zerocopy v0.8.42
+  Downloaded syn v2.0.117
+  Downloaded libc v0.2.183
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.45
+   Compiling libc v0.2.183
+   Compiling zerocopy v0.8.42
+   Compiling serde_core v1.0.228
+   Compiling cfg-if v1.0.4
+   Compiling zmij v1.0.21
+   Compiling thiserror v1.0.69
+   Compiling serde_json v1.0.149
+   Compiling serde v1.0.228
+   Compiling memchr v2.8.0
+   Compiling itoa v1.0.17
+   Compiling syn v2.0.117
+   Compiling getrandom v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling thiserror-impl v1.0.69
+   Compiling serde_derive v1.0.228
+   Compiling ppv-lite86 v0.2.21
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.5
+   Compiling balatro-spec v0.1.0 (/content/hack-balatro/crates/balatro-spec)
+   Compiling balatro-engine v0.1.0 (/content/hack-balatro/crates/balatro-engine)
+   Compiling balatro-vec v0.1.0 (/content/hack-balatro/crates/balatro-vec)
+    Finished `release` profile [optimized] target(s) in 9.38s
+=== STAKE GAUNTLET START device=cuda dims=(276,84) target=60.00% budget=1207m ===
+
+============================================================
+=== STAKE 4/8: BLACK STAKE (rem=1206.8m) ===
+============================================================
+--- [v5.1 CONTINUOUS Stake 4 Black] T=256 mb=8192 confirm_every=24,000,000 kl_tgt=0.0085 hs=0.2 macro_mc=True(gw=0.65) dual_clip=2.0 cap=1201.8m seeds=7,482,000,000+ ---
+device=cuda amp=cuda-bf16 fused=True compile=True params=10,539,138 (actor=8,375,488 critic=2,163,650) v3={jsa:True, ha:True, decV:True, dual:True, aux:True} envs=256 thr=48 T=256 batch=65,536 mb=8192 rs=0.025 vf=huber G=8 grpo=0.08 sil=0.016(late=1.8x,every=1) ema=0.992 scale=0.00->0.00 rep=0.08
+Resumed from /content/resume_init.pt (weights_only=True, keep_optim=False) at start_step=0, best_dev_wr=-1.0000
+[hard-seed] Active online mining on groups [23, 29) (48/256 envs, min_ante=5)
+[new-col-boost] mult=4.00x state_cols=3 cand_cols=0 v_state_cols=3 v_cand_cols=0 hand_sel_bias=False rare_macro_eps=0.032(decay@1.00)
+[v5.1 Macro-MC GRPO] enabled G=8 grpo_w=0.65 lr_scale=0.25 dual_clip=2.00 batch=[512,2048]x2 wait=4
+[CONTINUOUS INIT S4] val-1024=0.5625 (A7.01) audit-512=0.5293 combined=0.5514 | ctrl: lr=3.20e-05 kl_tgt=0.0085 pe=[0.052, 0.2112, 0.1584, 0.1408] rare_eps=0.032 sil_lb=2.2
+  [AUDIT-512 S4 INIT @850000] greedy=52.93% sampled=49.02% gap=+3.91% A6.91 | A5-8_loss=75.5% hoard20=22.4% emptyJ=10.8% et(L/W)=1.38/1.49 | DC=11%(1016) bossReroll=24%(307) alerts=[LATE_A5_A8_BOTTLENECK(75.5%),LARGE_GREEDY_GAP(+3.9%)]
+=== PPO Training: 9156 updates (target 600,000,000 steps, cap 1202m) ===
+[PPO[WU]    1/9156] step=    65,536 | wr=0.428 ante=6.04 len=169 hs=19(0.68) | pg=+0.0000 vf=0.0392 wb=0.449 ev=0.601 agn=0.00 cgn=0.23 aux=0.000 sil=0.000(39) ent=0.123 pe=0.03/0.16/0.13/0.10 kl=0.0018 | 1,416 sps (r=15.47s o=30.83s) | 1.1m
+[PPO[WU]    3/9156] step=   196,608 | wr=0.510 ante=6.75 len=200 hs=65(0.39) | pg=+0.0001 vf=0.0392 wb=0.497 ev=0.647 agn=0.00 cgn=0.21 aux=0.000 sil=0.000(208) ent=0.126 pe=0.03/0.17/0.13/0.11 kl=0.0037 | 9,558 sps (r=4.23s o=2.62s) | 1.4m
+[PPO    6/9156] step=   393,216 | wr=0.488 ante=6.79 len=202 hs=130(0.36) mmc=33g/15m(kl=0.0148) | pg=+0.0065 vf=0.0359 wb=0.461 ev=0.717 agn=1.26 cgn=0.27 aux=0.061 sil=0.098(452) ent=0.146 pe=0.03/0.19/0.15/0.14 kl=0.0184 | 9,753 sps (r=3.66s o=3.06s) | 1.9m
+[PPO    9/9156] step=   589,824 | wr=0.516 ante=6.96 len=209 hs=201(0.44) mmc=30g/22m(kl=0.0188) | pg=+0.0062 vf=0.0412 wb=0.484 ev=0.664 agn=1.16 cgn=0.46 aux=0.059 sil=0.120(758) ent=0.183 pe=0.04/0.25/0.18/0.16 kl=0.0147 | 9,676 sps (r=3.71s o=3.06s) | 2.2m
+[PPO   12/9156] step=   786,432 | wr=0.562 ante=6.95 len=200 hs=260(0.46) mmc=38g/28m(kl=0.0173) | pg=+0.0056 vf=0.0359 wb=0.426 ev=0.716 agn=1.15 cgn=0.37 aux=0.056 sil=0.154(1046) ent=0.218 pe=0.05/0.30/0.21/0.20 kl=0.0124 | 9,552 sps (r=3.79s o=3.07s) | 2.6m
+[PPO   15/9156] step=   983,040 | wr=0.492 ante=6.63 len=198 hs=320(0.42) mmc=40g/25m(kl=0.0094) | pg=+0.0047 vf=0.0423 wb=0.420 ev=0.656 agn=1.13 cgn=0.30 aux=0.061 sil=0.156(1303) ent=0.231 pe=0.05/0.34/0.21/0.19 kl=0.0087 | 9,645 sps (r=3.71s o=3.08s) | 2.9m
+[PPO   18/9156] step= 1,179,648 | wr=0.504 ante=6.84 len=200 hs=388(0.37) mmc=43g/25m(kl=0.0081) | pg=+0.0052 vf=0.0430 wb=0.469 ev=0.694 agn=1.05 cgn=0.36 aux=0.064 sil=0.166(1594) ent=0.227 pe=0.05/0.32/0.22/0.19 kl=0.0113 | 9,751 sps (r=3.63s o=3.09s) | 3.3m
+[PPO   21/9156] step= 1,376,256 | wr=0.490 ante=6.58 len=196 hs=446(0.38) mmc=33g/22m(kl=0.0176) | pg=+0.0055 vf=0.0474 wb=0.489 ev=0.610 agn=1.24 cgn=0.34 aux=0.065 sil=0.159(1862) ent=0.228 pe=0.06/0.32/0.22/0.18 kl=0.0115 | 9,785 sps (r=3.60s o=3.10s) | 3.6m
+  >>> [DEV-512 @ 1,507,328] greedy wr=0.5605 (287/512, CI=[0.5173, 0.6029]) mean_ante=6.94 trunc=0
+  >>> Saved new best.pt (dev wr=0.5605, ante=6.94)
+[PPO   24/9156] step= 1,572,864 | wr=0.523 ante=6.66 len=198 hs=509(0.36) mmc=42g/22m(kl=0.0130) | pg=+0.0050 vf=0.0382 wb=0.477 ev=0.708 agn=1.31 cgn=0.34 aux=0.063 sil=0.156(2173) ent=0.218 pe=0.06/0.31/0.21/0.16 kl=0.0109 | 9,566 sps (r=3.74s o=3.11s) | 4.1m
+[PPO   27/9156] step= 1,769,472 | wr=0.527 ante=6.81 len=203 hs=571(0.42) mmc=49g/30m(kl=0.0151) | pg=+0.0047 vf=0.0366 wb=0.478 ev=0.706 agn=1.00 cgn=0.45 aux=0.056 sil=0.158(2471) ent=0.212 pe=0.06/0.30/0.21/0.15 kl=0.0110 | 9,662 sps (r=3.67s o=3.11s) | 4.4m
+[PPO   30/9156] step= 1,966,080 | wr=0.531 ante=6.69 len=191 hs=636(0.46) mmc=48g/22m(kl=0.0133) | pg=+0.0055 vf=0.0398 wb=0.403 ev=0.727 agn=1.13 cgn=0.24 aux=0.062 sil=0.150(2773) ent=0.217 pe=0.06/0.31/0.21/0.16 kl=0.0146 | 9,054 sps (r=4.13s o=3.11s) | 4.7m
+[PPO   33/9156] step= 2,162,688 | wr=0.461 ante=6.57 len=196 hs=710(0.41) mmc=60g/37m(kl=0.0109) | pg=+0.0054 vf=0.0423 wb=0.456 ev=0.693 agn=0.84 cgn=0.36 aux=0.067 sil=0.145(3063) ent=0.221 pe=0.05/0.31/0.21/0.17 kl=0.0096 | 9,647 sps (r=3.66s o=3.13s) | 5.1m
+[PPO   36/9156] step= 2,359,296 | wr=0.498 ante=6.73 len=196 hs=773(0.39) mmc=55g/30m(kl=0.0140) | pg=+0.0054 vf=0.0358 wb=0.452 ev=0.726 agn=1.10 cgn=0.33 aux=0.054 sil=0.161(3402) ent=0.211 pe=0.06/0.30/0.20/0.16 kl=0.0110 | 9,727 sps (r=3.62s o=3.12s) | 5.4m
+[PPO   39/9156] step= 2,555,904 | wr=0.486 ante=6.68 len=197 hs=827(0.41) mmc=55g/24m(kl=0.0287) | pg=+0.0058 vf=0.0416 wb=0.440 ev=0.678 agn=1.26 cgn=0.30 aux=0.073 sil=0.157(3685) ent=0.209 pe=0.06/0.30/0.19/0.15 kl=0.0145 | 8,959 sps (r=4.21s o=3.11s) | 5.8m
+[PPO   42/9156] step= 2,752,512 | wr=0.498 ante=6.78 len=202 hs=896(0.39) mmc=59g/27m(kl=0.0174) | pg=+0.0064 vf=0.0374 wb=0.477 ev=0.680 agn=1.14 cgn=0.26 aux=0.064 sil=0.154(3966) ent=0.207 pe=0.06/0.29/0.20/0.15 kl=0.0139 | 9,704 sps (r=3.62s o=3.13s) | 6.1m
+[PPO   45/9156] step= 2,949,120 | wr=0.439 ante=6.65 len=201 hs=969(0.45) mmc=56g/30m(kl=0.0203) | pg=+0.0050 vf=0.0389 wb=0.506 ev=0.665 agn=0.73 cgn=0.22 aux=0.064 sil=0.142(4245) ent=0.209 pe=0.06/0.31/0.19/0.15 kl=0.0112 | 9,640 sps (r=3.68s o=3.12s) | 6.5m
+  >>> [DEV-512 @ 3,014,656] greedy wr=0.5566 (285/512, CI=[0.5133, 0.5991]) mean_ante=6.88 trunc=0
+[PPO   48/9156] step= 3,145,728 | wr=0.508 ante=6.86 len=208 hs=1028(0.36) mmc=54g/22m(kl=0.0148) | pg=+0.0054 vf=0.0403 wb=0.495 ev=0.665 agn=1.06 cgn=0.33 aux=0.066 sil=0.139(4513) ent=0.193 pe=0.06/0.27/0.19/0.14 kl=0.0101 | 9,750 sps (r=3.60s o=3.13s) | 6.9m
+[PPO   51/9156] step= 3,342,336 | wr=0.516 ante=6.85 len=206 hs=1095(0.33) mmc=59g/20m(kl=0.0099) | pg=+0.0063 vf=0.0375 wb=0.457 ev=0.709 agn=1.29 cgn=0.24 aux=0.065 sil=0.139(4797) ent=0.194 pe=0.05/0.28/0.19/0.13 kl=0.0102 | 9,766 sps (r=3.59s o=3.13s) | 7.2m
+[PPO   54/9156] step= 3,538,944 | wr=0.512 ante=6.71 len=202 hs=1165(0.40) mmc=54g/29m(kl=0.0113) | pg=+0.0050 vf=0.0385 wb=0.482 ev=0.704 agn=1.02 cgn=0.25 aux=0.065 sil=0.137(5090) ent=0.189 pe=0.04/0.27/0.18/0.14 kl=0.0101 | 9,466 sps (r=3.80s o=3.12s) | 7.6m
+[PPO   57/9156] step= 3,735,552 | wr=0.514 ante=6.71 len=206 hs=1222(0.33) mmc=58g/24m(kl=0.0086) | pg=+0.0054 vf=0.0383 wb=0.450 ev=0.709 agn=1.31 cgn=0.26 aux=0.067 sil=0.143(5368) ent=0.185 pe=0.05/0.25/0.18/0.14 kl=0.0121 | 9,560 sps (r=3.73s o=3.13s) | 7.9m
+[PPO   60/9156] step= 3,932,160 | wr=0.520 ante=6.77 len=205 hs=1277(0.37) mmc=60g/24m(kl=0.0131) | pg=+0.0060 vf=0.0395 wb=0.449 ev=0.709 agn=1.45 cgn=0.35 aux=0.059 sil=0.145(5612) ent=0.185 pe=0.05/0.25/0.18/0.14 kl=0.0106 | 9,584 sps (r=3.71s o=3.12s) | 8.3m
+[PPO   63/9156] step= 4,128,768 | wr=0.541 ante=6.76 len=205 hs=1343(0.35) mmc=63g/24m(kl=0.0146) | pg=+0.0060 vf=0.0402 wb=0.426 ev=0.701 agn=1.22 cgn=0.28 aux=0.060 sil=0.131(5913) ent=0.184 pe=0.05/0.26/0.18/0.13 kl=0.0124 | 9,095 sps (r=4.08s o=3.12s) | 8.6m
+[PPO   66/9156] step= 4,325,376 | wr=0.518 ante=6.74 len=202 hs=1407(0.29) mmc=59g/22m(kl=0.0207) | pg=+0.0058 vf=0.0439 wb=0.465 ev=0.661 agn=1.30 cgn=0.31 aux=0.068 sil=0.144(6189) ent=0.190 pe=0.05/0.27/0.19/0.12 kl=0.0101 | 9,616 sps (r=3.68s o=3.14s) | 9.0m
+[PPO   69/9156] step= 4,521,984 | wr=0.549 ante=6.93 len=208 hs=1460(0.32) mmc=58g/32m(kl=0.0115) | pg=+0.0053 vf=0.0383 wb=0.473 ev=0.660 agn=0.81 cgn=0.26 aux=0.052 sil=0.139(6453) ent=0.195 pe=0.06/0.29/0.18/0.13 kl=0.0104 | 9,624 sps (r=3.68s o=3.13s) | 9.3m
+  >>> [DEV-512 @ 4,521,984] greedy wr=0.5547 (284/512, CI=[0.5114, 0.5972]) mean_ante=6.90 trunc=0
+[PPO   72/9156] step= 4,718,592 | wr=0.525 ante=6.95 len=207 hs=1532(0.34) mmc=64g/31m(kl=0.0136) | pg=+0.0061 vf=0.0406 wb=0.459 ev=0.672 agn=1.14 cgn=0.24 aux=0.062 sil=0.137(6728) ent=0.184 pe=0.05/0.26/0.18/0.13 kl=0.0114 | 8,959 sps (r=4.18s o=3.13s) | 9.8m
+[PPO   75/9156] step= 4,915,200 | wr=0.527 ante=6.89 len=205 hs=1595(0.43) mmc=70g/46m(kl=0.0110) | pg=+0.0052 vf=0.0390 wb=0.465 ev=0.700 agn=0.86 cgn=0.24 aux=0.057 sil=0.132(7029) ent=0.181 pe=0.05/0.26/0.18/0.13 kl=0.0118 | 9,603 sps (r=3.68s o=3.15s) | 10.1m
+[PPO   78/9156] step= 5,111,808 | wr=0.539 ante=6.88 len=205 hs=1646(0.46) mmc=55g/25m(kl=0.0100) | pg=+0.0058 vf=0.0387 wb=0.466 ev=0.721 agn=1.31 cgn=0.27 aux=0.060 sil=0.129(7355) ent=0.172 pe=0.05/0.23/0.18/0.12 kl=0.0139 | 9,604 sps (r=3.71s o=3.12s) | 10.4m
+[PPO   81/9156] step= 5,308,416 | wr=0.469 ante=6.61 len=195 hs=1722(0.46) mmc=65g/31m(kl=0.0102) | pg=+0.0063 vf=0.0360 wb=0.460 ev=0.734 agn=1.09 cgn=0.23 aux=0.066 sil=0.123(7620) ent=0.171 pe=0.05/0.22/0.18/0.13 kl=0.0129 | 9,003 sps (r=4.15s o=3.13s) | 10.8m
+[PPO   84/9156] step= 5,505,024 | wr=0.535 ante=6.83 len=202 hs=1784(0.38) mmc=64g/26m(kl=0.0110) | pg=+0.0054 vf=0.0376 wb=0.437 ev=0.698 agn=1.14 cgn=0.27 aux=0.057 sil=0.130(7875) ent=0.182 pe=0.06/0.24/0.19/0.12 kl=0.0102 | 9,543 sps (r=3.73s o=3.14s) | 11.1m
+[PPO   87/9156] step= 5,701,632 | wr=0.516 ante=6.72 len=197 hs=1853(0.40) mmc=65g/28m(kl=0.0118) | pg=+0.0053 vf=0.0372 wb=0.459 ev=0.710 agn=1.27 cgn=0.25 aux=0.062 sil=0.137(8190) ent=0.183 pe=0.06/0.23/0.20/0.13 kl=0.0112 | 9,709 sps (r=3.61s o=3.14s) | 11.5m
+[PPO   90/9156] step= 5,898,240 | wr=0.531 ante=6.96 len=204 hs=1907(0.46) mmc=72g/36m(kl=0.0142) | pg=+0.0065 vf=0.0387 wb=0.484 ev=0.683 agn=1.20 cgn=0.28 aux=0.057 sil=0.131(8508) ent=0.190 pe=0.06/0.24/0.20/0.14 kl=0.0139 | 9,501 sps (r=3.76s o=3.14s) | 11.8m
+  >>> [DEV-512 @ 6,029,312] greedy wr=0.5410 (277/512, CI=[0.4977, 0.5837]) mean_ante=6.90 trunc=0
+[PPO   93/9156] step= 6,094,848 | wr=0.547 ante=6.87 len=207 hs=1970(0.42) mmc=61g/30m(kl=0.0119) | pg=+0.0060 vf=0.0392 wb=0.486 ev=0.655 agn=1.08 cgn=0.24 aux=0.061 sil=0.134(8835) ent=0.185 pe=0.06/0.24/0.20/0.14 kl=0.0141 | 9,604 sps (r=3.70s o=3.12s) | 12.3m
+[PPO   96/9156] step= 6,291,456 | wr=0.541 ante=6.95 len=210 hs=2035(0.41) mmc=75g/37m(kl=0.0096) | pg=+0.0056 vf=0.0379 wb=0.495 ev=0.654 agn=1.02 cgn=0.23 aux=0.058 sil=0.139(9157) ent=0.191 pe=0.05/0.24/0.21/0.14 kl=0.0126 | 9,003 sps (r=4.15s o=3.13s) | 12.6m
+[PPO   99/9156] step= 6,488,064 | wr=0.535 ante=6.76 len=203 hs=2095(0.46) mmc=64g/23m(kl=0.0114) | pg=+0.0054 vf=0.0395 wb=0.486 ev=0.662 agn=1.33 cgn=0.25 aux=0.063 sil=0.142(9480) ent=0.179 pe=0.05/0.23/0.19/0.13 kl=0.0096 | 9,611 sps (r=3.70s o=3.12s) | 13.0m
+[PPO  102/9156] step= 6,684,672 | wr=0.508 ante=6.71 len=204 hs=2163(0.39) mmc=71g/35m(kl=0.0152) | pg=+0.0048 vf=0.0406 wb=0.509 ev=0.671 agn=1.25 cgn=0.19 aux=0.063 sil=0.135(9790) ent=0.187 pe=0.06/0.24/0.20/0.14 kl=0.0086 | 9,653 sps (r=3.66s o=3.13s) | 13.3m
+[PPO  105/9156] step= 6,881,280 | wr=0.553 ante=6.87 len=206 hs=2222(0.33) mmc=70g/30m(kl=0.0094) | pg=+0.0057 vf=0.0388 wb=0.484 ev=0.664 agn=0.96 cgn=0.26 aux=0.058 sil=0.127(10050) ent=0.191 pe=0.06/0.25/0.20/0.14 kl=0.0105 | 9,493 sps (r=3.77s o=3.13s) | 13.7m
+[PPO  108/9156] step= 7,077,888 | wr=0.561 ante=6.86 len=205 hs=2287(0.37) mmc=80g/36m(kl=0.0137) | pg=+0.0047 vf=0.0382 wb=0.479 ev=0.681 agn=1.05 cgn=0.25 aux=0.065 sil=0.144(10390) ent=0.191 pe=0.06/0.24/0.20/0.14 kl=0.0120 | 9,566 sps (r=3.71s o=3.14s) | 14.0m
+[PPO  111/9156] step= 7,274,496 | wr=0.521 ante=6.73 len=199 hs=2350(0.46) mmc=75g/39m(kl=0.0130) | pg=+0.0055 vf=0.0380 wb=0.467 ev=0.690 agn=1.11 cgn=0.23 aux=0.064 sil=0.130(10740) ent=0.188 pe=0.06/0.23/0.21/0.14 kl=0.0099 | 9,053 sps (r=4.11s o=3.13s) | 14.4m
+[PPO  114/9156] step= 7,471,104 | wr=0.559 ante=6.98 len=211 hs=2414(0.47) mmc=76g/33m(kl=0.0087) | pg=+0.0052 vf=0.0425 wb=0.453 ev=0.628 agn=1.40 cgn=0.28 aux=0.069 sil=0.140(11051) ent=0.186 pe=0.06/0.24/0.20/0.14 kl=0.0091 | 9,562 sps (r=3.71s o=3.15s) | 14.7m
+  >>> [DEV-512 @ 7,536,640] greedy wr=0.5547 (284/512, CI=[0.5114, 0.5972]) mean_ante=6.96 trunc=0
+[PPO  117/9156] step= 7,667,712 | wr=0.492 ante=6.62 len=196 hs=2480(0.40) mmc=72g/35m(kl=0.0145) | pg=+0.0056 vf=0.0400 wb=0.442 ev=0.714 agn=1.15 cgn=0.32 aux=0.067 sil=0.139(11352) ent=0.182 pe=0.05/0.23/0.20/0.14 kl=0.0104 | 9,591 sps (r=3.71s o=3.12s) | 15.1m
+[PPO  120/9156] step= 7,864,320 | wr=0.445 ante=6.41 len=195 hs=2543(0.38) mmc=76g/30m(kl=0.0099) | pg=+0.0054 vf=0.0408 wb=0.467 ev=0.702 agn=1.32 cgn=0.28 aux=0.069 sil=0.137(11611) ent=0.188 pe=0.05/0.24/0.20/0.14 kl=0.0097 | 9,103 sps (r=4.07s o=3.13s) | 15.5m
+[PPO  123/9156] step= 8,060,928 | wr=0.475 ante=6.62 len=198 hs=2600(0.38) mmc=70g/32m(kl=0.0107) | pg=+0.0050 vf=0.0399 wb=0.474 ev=0.688 agn=1.07 cgn=0.22 aux=0.064 sil=0.147(11878) ent=0.184 pe=0.06/0.23/0.20/0.14 kl=0.0110 | 9,761 sps (r=3.58s o=3.13s) | 15.8m
+[PPO  126/9156] step= 8,257,536 | wr=0.543 ante=6.84 len=207 hs=2647(0.38) mmc=66g/22m(kl=0.0134) | pg=+0.0050 vf=0.0348 wb=0.451 ev=0.728 agn=1.00 cgn=0.29 aux=0.057 sil=0.129(12115) ent=0.182 pe=0.05/0.22/0.20/0.15 kl=0.0113 | 9,751 sps (r=3.61s o=3.11s) | 16.2m
+[PPO  129/9156] step= 8,454,144 | wr=0.584 ante=7.04 len=209 hs=2711(0.38) mmc=74g/29m(kl=0.0117) | pg=+0.0063 vf=0.0403 wb=0.486 ev=0.649 agn=1.14 cgn=0.23 aux=0.057 sil=0.140(12371) ent=0.182 pe=0.06/0.22/0.20/0.14 kl=0.0123 | 9,670 sps (r=3.64s o=3.14s) | 16.5m
+[PPO  132/9156] step= 8,650,752 | wr=0.527 ante=6.85 len=209 hs=2781(0.43) mmc=68g/33m(kl=0.0099) | pg=+0.0059 vf=0.0412 wb=0.511 ev=0.670 agn=0.98 cgn=0.26 aux=0.063 sil=0.139(12698) ent=0.196 pe=0.06/0.24/0.21/0.15 kl=0.0100 | 9,661 sps (r=3.65s o=3.13s) | 16.9m
+[PPO  135/9156] step= 8,847,360 | wr=0.506 ante=6.75 len=201 hs=2840(0.43) mmc=75g/38m(kl=0.0096) | pg=+0.0050 vf=0.0384 wb=0.482 ev=0.701 agn=1.18 cgn=0.21 aux=0.066 sil=0.132(13025) ent=0.189 pe=0.05/0.24/0.20/0.15 kl=0.0095 | 9,009 sps (r=4.15s o=3.13s) | 17.2m
+[PPO  138/9156] step= 9,043,968 | wr=0.535 ante=6.80 len=197 hs=2901(0.49) mmc=85g/37m(kl=0.0087) | pg=+0.0054 vf=0.0349 wb=0.454 ev=0.724 agn=1.04 cgn=0.26 aux=0.054 sil=0.139(13337) ent=0.189 pe=0.05/0.24/0.20/0.15 kl=0.0101 | 9,553 sps (r=3.72s o=3.14s) | 17.6m
+  >>> [DEV-512 @ 9,043,968] greedy wr=0.5293 (271/512, CI=[0.486, 0.5722]) mean_ante=6.97 trunc=0
+[PPO  141/9156] step= 9,240,576 | wr=0.494 ante=6.81 len=200 hs=2970(0.53) mmc=76g/42m(kl=0.0083) | pg=+0.0055 vf=0.0375 wb=0.470 ev=0.699 agn=1.03 cgn=0.24 aux=0.061 sil=0.134(13668) ent=0.193 pe=0.05/0.24/0.21/0.15 kl=0.0104 | 9,663 sps (r=3.65s o=3.13s) | 18.0m
+[PPO  144/9156] step= 9,437,184 | wr=0.521 ante=6.88 len=200 hs=3038(0.46) mmc=73g/36m(kl=0.0096) | pg=+0.0062 vf=0.0376 wb=0.468 ev=0.703 agn=0.93 cgn=0.21 aux=0.066 sil=0.139(13946) ent=0.197 pe=0.05/0.24/0.21/0.16 kl=0.0102 | 8,897 sps (r=4.24s o=3.12s) | 18.3m
+[PPO  147/9156] step= 9,633,792 | wr=0.490 ante=6.69 len=196 hs=3105(0.45) mmc=76g/38m(kl=0.0099) | pg=+0.0057 vf=0.0401 wb=0.493 ev=0.681 agn=1.38 cgn=0.25 aux=0.064 sil=0.149(14192) ent=0.205 pe=0.05/0.28/0.21/0.15 kl=0.0098 | 9,594 sps (r=3.69s o=3.14s) | 18.7m
+[PPO  150/9156] step= 9,830,400 | wr=0.514 ante=6.78 len=201 hs=3167(0.48) mmc=78g/35m(kl=0.0113) | pg=+0.0050 vf=0.0351 wb=0.456 ev=0.728 agn=1.35 cgn=0.26 aux=0.056 sil=0.144(14528) ent=0.200 pe=0.05/0.27/0.21/0.15 kl=0.0089 | 9,494 sps (r=3.77s o=3.14s) | 19.0m
+[PPO  153/9156] step=10,027,008 | wr=0.514 ante=6.74 len=198 hs=3229(0.50) mmc=82g/31m(kl=0.0119) | pg=+0.0050 vf=0.0396 wb=0.463 ev=0.683 agn=1.42 cgn=0.27 aux=0.064 sil=0.145(14822) ent=0.197 pe=0.06/0.27/0.20/0.14 kl=0.0094 | 9,542 sps (r=3.72s o=3.15s) | 19.4m
+[PPO  156/9156] step=10,223,616 | wr=0.516 ante=6.89 len=204 hs=3292(0.46) mmc=85g/43m(kl=0.0083) | pg=+0.0055 vf=0.0413 wb=0.499 ev=0.660 agn=1.12 cgn=0.21 aux=0.060 sil=0.141(15114) ent=0.191 pe=0.06/0.26/0.19/0.14 kl=0.0117 | 9,444 sps (r=3.79s o=3.15s) | 19.7m
+[PPO  159/9156] step=10,420,224 | wr=0.537 ante=6.86 len=205 hs=3359(0.39) mmc=71g/30m(kl=0.0079) | pg=+0.0058 vf=0.0407 wb=0.467 ev=0.668 agn=1.17 cgn=0.22 aux=0.060 sil=0.145(15404) ent=0.190 pe=0.05/0.25/0.20/0.14 kl=0.0111 | 8,964 sps (r=4.19s o=3.12s) | 20.1m
+  >>> [DEV-512 @ 10,551,296] greedy wr=0.5234 (268/512, CI=[0.4802, 0.5664]) mean_ante=6.94 trunc=0
+[PPO  162/9156] step=10,616,832 | wr=0.576 ante=7.00 len=212 hs=3411(0.43) mmc=79g/33m(kl=0.0092) | pg=+0.0046 vf=0.0404 wb=0.451 ev=0.652 agn=0.97 cgn=0.29 aux=0.057 sil=0.139(15675) ent=0.183 pe=0.05/0.24/0.19/0.14 kl=0.0103 | 9,436 sps (r=3.81s o=3.14s) | 20.5m
+[PPO  165/9156] step=10,813,440 | wr=0.529 ante=6.90 len=206 hs=3480(0.46) mmc=78g/26m(kl=0.0110) | pg=+0.0058 vf=0.0394 wb=0.482 ev=0.672 agn=1.13 cgn=0.23 aux=0.055 sil=0.138(15972) ent=0.181 pe=0.05/0.23/0.19/0.14 kl=0.0111 | 9,489 sps (r=3.78s o=3.13s) | 20.9m
+[PPO  168/9156] step=11,010,048 | wr=0.543 ante=7.02 len=212 hs=3544(0.40) mmc=65g/24m(kl=0.0089) | pg=+0.0053 vf=0.0356 wb=0.475 ev=0.718 agn=1.00 cgn=0.24 aux=0.057 sil=0.137(16243) ent=0.177 pe=0.05/0.23/0.19/0.14 kl=0.0109 | 9,597 sps (r=3.71s o=3.12s) | 21.2m
+[PPO  171/9156] step=11,206,656 | wr=0.484 ante=6.82 len=204 hs=3620(0.33) mmc=74g/34m(kl=0.0084) | pg=+0.0057 vf=0.0432 wb=0.483 ev=0.662 agn=1.14 cgn=0.30 aux=0.066 sil=0.135(16470) ent=0.187 pe=0.05/0.25/0.19/0.15 kl=0.0105 | 9,442 sps (r=3.80s o=3.14s) | 21.6m
+[PPO  174/9156] step=11,403,264 | wr=0.529 ante=6.94 len=207 hs=3678(0.39) mmc=78g/35m(kl=0.0112) | pg=+0.0050 vf=0.0362 wb=0.484 ev=0.704 agn=1.15 cgn=0.22 aux=0.063 sil=0.144(16791) ent=0.189 pe=0.04/0.26/0.19/0.15 kl=0.0105 | 9,021 sps (r=4.13s o=3.13s) | 21.9m
+[PPO  177/9156] step=11,599,872 | wr=0.502 ante=6.85 len=203 hs=3747(0.34) mmc=76g/31m(kl=0.0092) | pg=+0.0055 vf=0.0401 wb=0.459 ev=0.691 agn=1.15 cgn=0.21 aux=0.063 sil=0.134(17071) ent=0.194 pe=0.05/0.26/0.19/0.15 kl=0.0111 | 9,638 sps (r=3.68s o=3.12s) | 22.3m
+[PPO  180/9156] step=11,796,480 | wr=0.492 ante=6.83 len=202 hs=3803(0.36) mmc=83g/41m(kl=0.0181) | pg=+0.0056 vf=0.0402 wb=0.482 ev=0.673 agn=1.00 cgn=0.21 aux=0.063 sil=0.134(17368) ent=0.198 pe=0.05/0.27/0.20/0.15 kl=0.0112 | 9,493 sps (r=3.77s o=3.14s) | 22.6m
+[PPO  183/9156] step=11,993,088 | wr=0.539 ante=6.89 len=203 hs=3872(0.38) mmc=75g/33m(kl=0.0082) | pg=+0.0051 vf=0.0377 wb=0.446 ev=0.699 agn=1.10 cgn=0.29 aux=0.054 sil=0.145(17639) ent=0.200 pe=0.05/0.28/0.19/0.15 kl=0.0123 | 8,889 sps (r=4.25s o=3.12s) | 23.0m
+  >>> [DEV-512 @ 12,058,624] greedy wr=0.5625 (288/512, CI=[0.5192, 0.6048]) mean_ante=7.04 trunc=0
+  >>> Saved new best.pt (dev wr=0.5625, ante=7.04)
+[PPO  186/9156] step=12,189,696 | wr=0.543 ante=6.91 len=204 hs=3930(0.39) mmc=73g/26m(kl=0.0135) | pg=+0.0058 vf=0.0371 wb=0.439 ev=0.738 agn=1.31 cgn=0.23 aux=0.059 sil=0.142(17939) ent=0.187 pe=0.05/0.25/0.19/0.14 kl=0.0103 | 9,579 sps (r=3.71s o=3.13s) | 23.4m
+[PPO  189/9156] step=12,386,304 | wr=0.516 ante=6.90 len=204 hs=3994(0.39) mmc=80g/34m(kl=0.0209) | pg=+0.0062 vf=0.0409 wb=0.449 ev=0.697 agn=1.17 cgn=0.28 aux=0.064 sil=0.150(18207) ent=0.187 pe=0.06/0.25/0.19/0.14 kl=0.0109 | 9,478 sps (r=3.78s o=3.14s) | 23.8m
+[PPO  192/9156] step=12,582,912 | wr=0.525 ante=7.00 len=210 hs=4056(0.41) mmc=86g/31m(kl=0.0162) | pg=+0.0056 vf=0.0383 wb=0.518 ev=0.664 agn=1.17 cgn=0.21 aux=0.054 sil=0.126(18459) ent=0.177 pe=0.05/0.24/0.18/0.13 kl=0.0137 | 9,516 sps (r=3.73s o=3.15s) | 24.1m
+[PPO  195/9156] step=12,779,520 | wr=0.537 ante=6.88 len=203 hs=4096(0.41) mmc=80g/33m(kl=0.0104) | pg=+0.0061 vf=0.0397 wb=0.495 ev=0.676 agn=1.49 cgn=0.23 aux=0.064 sil=0.135(18711) ent=0.179 pe=0.05/0.25/0.18/0.13 kl=0.0105 | 9,609 sps (r=3.68s o=3.14s) | 24.5m
+[PPO  198/9156] step=12,976,128 | wr=0.502 ante=6.88 len=207 hs=4096(0.36) mmc=84g/31m(kl=0.0134) | pg=+0.0060 vf=0.0396 wb=0.508 ev=0.661 agn=1.61 cgn=0.22 aux=0.064 sil=0.132(19007) ent=0.180 pe=0.04/0.25/0.18/0.13 kl=0.0105 | 8,894 sps (r=4.23s o=3.14s) | 24.8m
+[PPO  201/9156] step=13,172,736 | wr=0.479 ante=6.78 len=205 hs=4096(0.44) mmc=72g/34m(kl=0.0139) | pg=+0.0056 vf=0.0355 wb=0.485 ev=0.701 agn=0.93 cgn=0.25 aux=0.055 sil=0.141(19329) ent=0.177 pe=0.04/0.24/0.18/0.12 kl=0.0105 | 9,437 sps (r=3.79s o=3.15s) | 25.2m
+[PPO  204/9156] step=13,369,344 | wr=0.514 ante=6.83 len=207 hs=4096(0.45) mmc=74g/21m(kl=0.0105) | pg=+0.0060 vf=0.0315 wb=0.459 ev=0.751 agn=1.03 cgn=0.28 aux=0.052 sil=0.137(19604) ent=0.182 pe=0.05/0.25/0.18/0.13 kl=0.0120 | 9,502 sps (r=3.77s o=3.13s) | 25.5m
+[PPO  207/9156] step=13,565,952 | wr=0.514 ante=6.81 len=205 hs=4096(0.46) mmc=85g/25m(kl=0.0115) | pg=+0.0059 vf=0.0374 wb=0.463 ev=0.707 agn=1.17 cgn=0.24 aux=0.059 sil=0.143(19903) ent=0.179 pe=0.04/0.25/0.17/0.13 kl=0.0106 | 9,566 sps (r=3.71s o=3.14s) | 25.9m
+  >>> [DEV-512 @ 13,565,952] greedy wr=0.5488 (281/512, CI=[0.5055, 0.5914]) mean_ante=7.01 trunc=0
+[PPO  210/9156] step=13,762,560 | wr=0.518 ante=6.83 len=204 hs=4096(0.36) mmc=78g/36m(kl=0.0090) | pg=+0.0058 vf=0.0356 wb=0.451 ev=0.721 agn=1.63 cgn=0.24 aux=0.056 sil=0.125(20174) ent=0.170 pe=0.04/0.23/0.18/0.12 kl=0.0099 | 9,637 sps (r=3.68s o=3.13s) | 26.3m
+[PPO  213/9156] step=13,959,168 | wr=0.496 ante=6.83 len=204 hs=4096(0.35) mmc=75g/30m(kl=0.0117) | pg=+0.0060 vf=0.0349 wb=0.466 ev=0.724 agn=1.08 cgn=0.21 aux=0.057 sil=0.129(20417) ent=0.177 pe=0.04/0.24/0.18/0.13 kl=0.0116 | 8,968 sps (r=4.19s o=3.12s) | 26.6m
+[PPO  216/9156] step=14,155,776 | wr=0.529 ante=6.91 len=207 hs=4096(0.40) mmc=87g/38m(kl=0.0123) | pg=+0.0058 vf=0.0387 wb=0.494 ev=0.691 agn=1.04 cgn=0.20 aux=0.060 sil=0.135(20671) ent=0.183 pe=0.05/0.25/0.18/0.13 kl=0.0123 | 9,481 sps (r=3.77s o=3.14s) | 27.0m
+[PPO  219/9156] step=14,352,384 | wr=0.482 ante=6.69 len=203 hs=4096(0.42) mmc=88g/36m(kl=0.0124) | pg=+0.0051 vf=0.0393 wb=0.459 ev=0.696 agn=0.98 cgn=0.18 aux=0.065 sil=0.133(20960) ent=0.175 pe=0.04/0.23/0.18/0.13 kl=0.0135 | 9,523 sps (r=3.75s o=3.13s) | 27.3m
+[PPO  222/9156] step=14,548,992 | wr=0.520 ante=6.83 len=207 hs=4096(0.39) mmc=86g/34m(kl=0.0132) | pg=+0.0062 vf=0.0380 wb=0.487 ev=0.652 agn=1.12 cgn=0.23 aux=0.060 sil=0.133(21230) ent=0.171 pe=0.04/0.23/0.18/0.13 kl=0.0142 | 9,449 sps (r=3.79s o=3.15s) | 27.7m
+[PPO  225/9156] step=14,745,600 | wr=0.527 ante=6.86 len=204 hs=4096(0.36) mmc=93g/41m(kl=0.0081) | pg=+0.0056 vf=0.0388 wb=0.474 ev=0.656 agn=0.97 cgn=0.24 aux=0.060 sil=0.135(21507) ent=0.178 pe=0.05/0.23/0.19/0.13 kl=0.0134 | 9,528 sps (r=3.73s o=3.15s) | 28.0m
+[PPO  228/9156] step=14,942,208 | wr=0.492 ante=6.80 len=201 hs=4096(0.36) mmc=80g/29m(kl=0.0148) | pg=+0.0062 vf=0.0412 wb=0.493 ev=0.655 agn=1.24 cgn=0.24 aux=0.067 sil=0.131(21826) ent=0.182 pe=0.05/0.24/0.19/0.14 kl=0.0121 | 8,953 sps (r=4.17s o=3.15s) | 28.4m
+  >>> [DEV-512 @ 15,073,280] greedy wr=0.5371 (275/512, CI=[0.4938, 0.5799]) mean_ante=6.92 trunc=0
+[PPO  231/9156] step=15,138,816 | wr=0.479 ante=6.66 len=197 hs=4096(0.40) mmc=80g/32m(kl=0.0140) | pg=+0.0063 vf=0.0343 wb=0.470 ev=0.724 agn=1.12 cgn=0.22 aux=0.057 sil=0.124(22130) ent=0.179 pe=0.05/0.22/0.20/0.14 kl=0.0119 | 9,679 sps (r=3.63s o=3.14s) | 28.8m
+[PPO  234/9156] step=15,335,424 | wr=0.475 ante=6.63 len=195 hs=4096(0.33) mmc=85g/30m(kl=0.0100) | pg=+0.0060 vf=0.0427 wb=0.444 ev=0.658 agn=1.59 cgn=0.23 aux=0.069 sil=0.134(22401) ent=0.186 pe=0.05/0.24/0.20/0.14 kl=0.0131 | 9,520 sps (r=3.74s o=3.14s) | 29.2m
+[PPO  237/9156] step=15,532,032 | wr=0.490 ante=6.75 len=201 hs=4096(0.41) mmc=81g/34m(kl=0.0154) | pg=+0.0057 vf=0.0380 wb=0.486 ev=0.681 agn=1.23 cgn=0.27 aux=0.058 sil=0.129(22695) ent=0.184 pe=0.05/0.23/0.20/0.14 kl=0.0115 | 8,959 sps (r=4.18s o=3.13s) | 29.5m
+[PPO  240/9156] step=15,728,640 | wr=0.463 ante=6.65 len=198 hs=4096(0.44) mmc=80g/32m(kl=0.0087) | pg=+0.0055 vf=0.0420 wb=0.459 ev=0.687 agn=1.17 cgn=0.21 aux=0.064 sil=0.137(22997) ent=0.188 pe=0.05/0.22/0.21/0.16 kl=0.0101 | 9,590 sps (r=3.70s o=3.13s) | 29.9m
+[PPO  243/9156] step=15,925,248 | wr=0.467 ante=6.60 len=194 hs=4096(0.41) mmc=86g/35m(kl=0.0117) | pg=+0.0051 vf=0.0398 wb=0.466 ev=0.694 agn=0.84 cgn=0.22 aux=0.064 sil=0.137(23288) ent=0.199 pe=0.05/0.25/0.21/0.16 kl=0.0112 | 9,601 sps (r=3.70s o=3.13s) | 30.2m
+[PPO  246/9156] step=16,121,856 | wr=0.498 ante=6.89 len=206 hs=4096(0.48) mmc=85g/35m(kl=0.0139) | pg=+0.0052 vf=0.0351 wb=0.475 ev=0.707 agn=1.11 cgn=0.25 aux=0.057 sil=0.148(23584) ent=0.200 pe=0.06/0.24/0.22/0.17 kl=0.0093 | 9,627 sps (r=3.67s o=3.14s) | 30.6m
+[PPO  249/9156] step=16,318,464 | wr=0.506 ante=6.84 len=202 hs=4096(0.45) mmc=82g/29m(kl=0.0104) | pg=+0.0058 vf=0.0388 wb=0.461 ev=0.697 agn=1.32 cgn=0.23 aux=0.063 sil=0.142(23859) ent=0.199 pe=0.06/0.25/0.21/0.16 kl=0.0097 | 9,554 sps (r=3.73s o=3.13s) | 30.9m
+[PPO  252/9156] step=16,515,072 | wr=0.475 ante=6.78 len=201 hs=4096(0.44) mmc=79g/33m(kl=0.0096) | pg=+0.0054 vf=0.0381 wb=0.496 ev=0.689 agn=0.97 cgn=0.26 aux=0.059 sil=0.144(24115) ent=0.190 pe=0.06/0.24/0.20/0.15 kl=0.0134 | 8,952 sps (r=4.18s o=3.14s) | 31.3m
+  >>> [DEV-512 @ 16,580,608] greedy wr=0.5586 (286/512, CI=[0.5153, 0.601]) mean_ante=6.96 trunc=0
+[PPO  255/9156] step=16,711,680 | wr=0.490 ante=6.77 len=201 hs=4096(0.44) mmc=94g/44m(kl=0.0077) | pg=+0.0056 vf=0.0404 wb=0.489 ev=0.679 agn=0.92 cgn=0.21 aux=0.064 sil=0.150(24422) ent=0.197 pe=0.06/0.24/0.21/0.16 kl=0.0109 | 9,540 sps (r=3.72s o=3.15s) | 31.7m
+[PPO  258/9156] step=16,908,288 | wr=0.518 ante=6.70 len=196 hs=4096(0.47) mmc=101g/43m(kl=0.0155) | pg=+0.0057 vf=0.0369 wb=0.509 ev=0.681 agn=1.06 cgn=0.29 aux=0.058 sil=0.138(24733) ent=0.189 pe=0.06/0.23/0.20/0.15 kl=0.0102 | 9,642 sps (r=3.65s o=3.14s) | 32.0m
+[PPO  261/9156] step=17,104,896 | wr=0.457 ante=6.49 len=192 hs=4096(0.40) mmc=93g/42m(kl=0.0127) | pg=+0.0060 vf=0.0426 wb=0.468 ev=0.672 agn=1.28 cgn=0.20 aux=0.063 sil=0.137(25043) ent=0.194 pe=0.07/0.25/0.20/0.15 kl=0.0103 | 9,421 sps (r=3.81s o=3.14s) | 32.4m
+[PPO  264/9156] step=17,301,504 | wr=0.520 ante=6.77 len=201 hs=4096(0.38) mmc=91g/27m(kl=0.0158) | pg=+0.0061 vf=0.0399 wb=0.479 ev=0.685 agn=1.06 cgn=0.26 aux=0.057 sil=0.138(25299) ent=0.183 pe=0.06/0.22/0.20/0.15 kl=0.0122 | 9,648 sps (r=3.66s o=3.13s) | 32.7m
+[PPO  267/9156] step=17,498,112 | wr=0.543 ante=6.83 len=202 hs=4096(0.35) mmc=89g/36m(kl=0.0159) | pg=+0.0057 vf=0.0387 wb=0.476 ev=0.688 agn=1.22 cgn=0.21 aux=0.056 sil=0.138(25664) ent=0.182 pe=0.06/0.23/0.19/0.14 kl=0.0126 | 8,936 sps (r=4.19s o=3.15s) | 33.1m
+[PPO  270/9156] step=17,694,720 | wr=0.484 ante=6.76 len=201 hs=4096(0.35) mmc=93g/28m(kl=0.0173) | pg=+0.0053 vf=0.0401 wb=0.487 ev=0.667 agn=1.12 cgn=0.26 aux=0.065 sil=0.140(25891) ent=0.186 pe=0.06/0.24/0.20/0.14 kl=0.0101 | 9,577 sps (r=3.70s o=3.14s) | 33.4m
+[PPO  273/9156] step=17,891,328 | wr=0.480 ante=6.78 len=200 hs=4096(0.34) mmc=91g/35m(kl=0.0111) | pg=+0.0064 vf=0.0432 wb=0.498 ev=0.653 agn=1.15 cgn=0.28 aux=0.069 sil=0.140(26197) ent=0.191 pe=0.06/0.24/0.20/0.14 kl=0.0124 | 9,585 sps (r=3.70s o=3.14s) | 33.8m
+[PPO  276/9156] step=18,087,936 | wr=0.455 ante=6.67 len=197 hs=4096(0.34) mmc=87g/34m(kl=0.0106) | pg=+0.0065 vf=0.0363 wb=0.468 ev=0.711 agn=1.17 cgn=0.28 aux=0.059 sil=0.135(26445) ent=0.183 pe=0.05/0.23/0.19/0.14 kl=0.0117 | 9,591 sps (r=3.70s o=3.13s) | 34.1m
+  >>> [DEV-512 @ 18,087,936] greedy wr=0.5195 (266/512, CI=[0.4763, 0.5625]) mean_ante=6.85 trunc=0
+[PPO  279/9156] step=18,284,544 | wr=0.498 ante=6.89 len=207 hs=4096(0.42) mmc=91g/28m(kl=0.0135) | pg=+0.0061 vf=0.0418 wb=0.475 ev=0.669 agn=1.05 cgn=0.19 aux=0.061 sil=0.135(26762) ent=0.177 pe=0.05/0.22/0.19/0.14 kl=0.0121 | 9,614 sps (r=3.68s o=3.14s) | 34.6m
+[PPO  282/9156] step=18,481,152 | wr=0.553 ante=7.03 len=210 hs=4096(0.34) mmc=86g/36m(kl=0.0111) | pg=+0.0053 vf=0.0377 wb=0.452 ev=0.704 agn=1.13 cgn=0.23 aux=0.062 sil=0.134(27044) ent=0.173 pe=0.05/0.23/0.18/0.13 kl=0.0102 | 8,950 sps (r=4.19s o=3.14s) | 34.9m
+[PPO  285/9156] step=18,677,760 | wr=0.549 ante=6.91 len=206 hs=4096(0.43) mmc=84g/27m(kl=0.0081) | pg=+0.0056 vf=0.0303 wb=0.424 ev=0.766 agn=1.48 cgn=0.20 aux=0.055 sil=0.128(27291) ent=0.177 pe=0.05/0.23/0.18/0.13 kl=0.0113 | 9,406 sps (r=3.82s o=3.15s) | 35.3m
+[PPO  288/9156] step=18,874,368 | wr=0.525 ante=6.85 len=203 hs=4096(0.45) mmc=76g/21m(kl=0.0118) | pg=+0.0059 vf=0.0355 wb=0.475 ev=0.698 agn=1.37 cgn=0.21 aux=0.053 sil=0.125(27565) ent=0.166 pe=0.05/0.21/0.18/0.12 kl=0.0120 | 9,536 sps (r=3.74s o=3.13s) | 35.6m
+[PPO  291/9156] step=19,070,976 | wr=0.521 ante=6.79 len=199 hs=4096(0.50) mmc=81g/30m(kl=0.0144) | pg=+0.0060 vf=0.0376 wb=0.448 ev=0.685 agn=1.12 cgn=0.25 aux=0.058 sil=0.132(27861) ent=0.177 pe=0.05/0.24/0.18/0.13 kl=0.0116 | 9,453 sps (r=3.79s o=3.15s) | 36.0m
+[PPO  294/9156] step=19,267,584 | wr=0.521 ante=6.69 len=198 hs=4096(0.37) mmc=80g/30m(kl=0.0086) | pg=+0.0060 vf=0.0402 wb=0.480 ev=0.667 agn=1.19 cgn=0.25 aux=0.064 sil=0.138(28152) ent=0.191 pe=0.06/0.26/0.19/0.13 kl=0.0101 | 9,561 sps (r=3.72s o=3.13s) | 36.3m
+[PPO  297/9156] step=19,464,192 | wr=0.496 ante=6.72 len=198 hs=4096(0.36) mmc=85g/40m(kl=0.0103) | pg=+0.0060 vf=0.0353 wb=0.454 ev=0.712 agn=1.23 cgn=0.20 aux=0.060 sil=0.123(28414) ent=0.182 pe=0.06/0.25/0.18/0.13 kl=0.0104 | 8,742 sps (r=4.35s o=3.14s) | 36.7m
+  >>> [DEV-512 @ 19,595,264] greedy wr=0.5410 (277/512, CI=[0.4977, 0.5837]) mean_ante=6.89 trunc=0
+[PPO  300/9156] step=19,660,800 | wr=0.486 ante=6.79 len=202 hs=4096(0.43) mmc=75g/30m(kl=0.0101) | pg=+0.0065 vf=0.0377 wb=0.503 ev=0.690 agn=1.07 cgn=0.28 aux=0.064 sil=0.139(28790) ent=0.186 pe=0.06/0.25/0.19/0.13 kl=0.0106 | 9,517 sps (r=3.75s o=3.14s) | 37.1m
+[PPO  303/9156] step=19,857,408 | wr=0.484 ante=6.72 len=200 hs=4096(0.41) mmc=88g/41m(kl=0.0159) | pg=+0.0063 vf=0.0353 wb=0.483 ev=0.703 agn=0.94 cgn=0.23 aux=0.060 sil=0.128(29070) ent=0.187 pe=0.06/0.25/0.19/0.13 kl=0.0124 | 9,596 sps (r=3.68s o=3.15s) | 37.4m
+[PPO  306/9156] step=20,054,016 | wr=0.523 ante=6.90 len=204 hs=4096(0.46) mmc=81g/26m(kl=0.0118) | pg=+0.0054 vf=0.0384 wb=0.475 ev=0.676 agn=1.13 cgn=0.24 aux=0.062 sil=0.131(29383) ent=0.184 pe=0.06/0.25/0.19/0.13 kl=0.0107 | 9,409 sps (r=3.82s o=3.14s) | 37.8m
+[PPO  309/9156] step=20,250,624 | wr=0.469 ante=6.71 len=202 hs=4096(0.48) mmc=85g/25m(kl=0.0155) | pg=+0.0064 vf=0.0370 wb=0.469 ev=0.700 agn=1.36 cgn=0.21 aux=0.052 sil=0.134(29654) ent=0.185 pe=0.06/0.24/0.19/0.14 kl=0.0129 | 9,629 sps (r=3.68s o=3.13s) | 38.1m
+[PPO  312/9156] step=20,447,232 | wr=0.480 ante=6.70 len=199 hs=4096(0.48) mmc=71g/23m(kl=0.0168) | pg=+0.0060 vf=0.0404 wb=0.486 ev=0.664 agn=1.26 cgn=0.23 aux=0.063 sil=0.133(29955) ent=0.187 pe=0.06/0.26/0.19/0.13 kl=0.0100 | 8,954 sps (r=4.18s o=3.13s) | 38.5m
+[PPO  315/9156] step=20,643,840 | wr=0.488 ante=6.68 len=197 hs=4096(0.40) mmc=83g/35m(kl=0.0183) | pg=+0.0054 vf=0.0406 wb=0.489 ev=0.691 agn=0.94 cgn=0.28 aux=0.064 sil=0.141(30254) ent=0.189 pe=0.06/0.26/0.19/0.13 kl=0.0130 | 9,581 sps (r=3.70s o=3.14s) | 38.8m
+[PPO  318/9156] step=20,840,448 | wr=0.475 ante=6.57 len=192 hs=4096(0.40) mmc=88g/43m(kl=0.0110) | pg=+0.0061 vf=0.0404 wb=0.471 ev=0.685 agn=1.15 cgn=0.23 aux=0.062 sil=0.140(30545) ent=0.193 pe=0.06/0.27/0.19/0.14 kl=0.0104 | 9,683 sps (r=3.62s o=3.15s) | 39.2m
+[PPO  321/9156] step=21,037,056 | wr=0.533 ante=6.84 len=205 hs=4096(0.41) mmc=94g/37m(kl=0.0198) | pg=+0.0064 vf=0.0379 wb=0.470 ev=0.686 agn=1.14 cgn=0.23 aux=0.055 sil=0.133(30874) ent=0.191 pe=0.06/0.25/0.20/0.14 kl=0.0111 | 9,456 sps (r=3.77s o=3.16s) | 39.5m
+  >>> [DEV-512 @ 21,102,592] greedy wr=0.5000 (256/512, CI=[0.4569, 0.5431]) mean_ante=6.88 trunc=0
+[PPO  324/9156] step=21,233,664 | wr=0.514 ante=6.65 len=197 hs=4096(0.47) mmc=81g/38m(kl=0.0089) | pg=+0.0054 vf=0.0420 wb=0.500 ev=0.650 agn=1.13 cgn=0.22 aux=0.062 sil=0.132(31259) ent=0.192 pe=0.06/0.25/0.20/0.14 kl=0.0098 | 9,393 sps (r=3.83s o=3.15s) | 40.0m
+[PPO  327/9156] step=21,430,272 | wr=0.543 ante=6.84 len=200 hs=4096(0.48) mmc=85g/32m(kl=0.0153) | pg=+0.0053 vf=0.0382 wb=0.485 ev=0.682 agn=1.61 cgn=0.25 aux=0.056 sil=0.142(31576) ent=0.192 pe=0.07/0.25/0.20/0.15 kl=0.0101 | 8,868 sps (r=4.25s o=3.14s) | 40.3m
+[PPO  330/9156] step=21,626,880 | wr=0.518 ante=6.80 len=204 hs=4096(0.51) mmc=82g/34m(kl=0.0097) | pg=+0.0064 vf=0.0377 wb=0.482 ev=0.693 agn=1.55 cgn=0.21 aux=0.058 sil=0.154(31899) ent=0.196 pe=0.07/0.25/0.20/0.16 kl=0.0097 | 9,536 sps (r=3.74s o=3.13s) | 40.7m
+[PPO  333/9156] step=21,823,488 | wr=0.531 ante=6.93 len=205 hs=4096(0.45) mmc=81g/33m(kl=0.0102) | pg=+0.0057 vf=0.0380 wb=0.474 ev=0.682 agn=0.99 cgn=0.23 aux=0.054 sil=0.132(32216) ent=0.188 pe=0.06/0.24/0.19/0.15 kl=0.0094 | 9,569 sps (r=3.72s o=3.13s) | 41.0m
+[PPO  336/9156] step=22,020,096 | wr=0.520 ante=6.91 len=204 hs=4096(0.39) mmc=91g/35m(kl=0.0122) | pg=+0.0060 vf=0.0353 wb=0.479 ev=0.739 agn=1.12 cgn=0.21 aux=0.053 sil=0.140(32502) ent=0.186 pe=0.07/0.24/0.20/0.14 kl=0.0109 | 9,626 sps (r=3.65s o=3.15s) | 41.4m
+[PPO  339/9156] step=22,216,704 | wr=0.510 ante=6.86 len=202 hs=4096(0.34) mmc=79g/36m(kl=0.0102) | pg=+0.0058 vf=0.0370 wb=0.446 ev=0.718 agn=1.02 cgn=0.23 aux=0.059 sil=0.137(32776) ent=0.188 pe=0.06/0.24/0.20/0.14 kl=0.0106 | 9,592 sps (r=3.69s o=3.14s) | 41.7m
+[PPO  342/9156] step=22,413,312 | wr=0.514 ante=6.86 len=200 hs=4096(0.31) mmc=88g/30m(kl=0.0111) | pg=+0.0054 vf=0.0342 wb=0.465 ev=0.744 agn=1.30 cgn=0.36 aux=0.061 sil=0.137(33011) ent=0.186 pe=0.06/0.23/0.20/0.15 kl=0.0095 | 8,944 sps (r=4.19s o=3.14s) | 42.1m
+[PPO  345/9156] step=22,609,920 | wr=0.523 ante=6.94 len=207 hs=4096(0.34) mmc=89g/31m(kl=0.0140) | pg=+0.0062 vf=0.0362 wb=0.454 ev=0.722 agn=1.12 cgn=0.27 aux=0.061 sil=0.139(33302) ent=0.188 pe=0.06/0.23/0.20/0.15 kl=0.0113 | 9,533 sps (r=3.73s o=3.14s) | 42.4m
+  >>> [DEV-512 @ 22,609,920] greedy wr=0.5352 (274/512, CI=[0.4919, 0.5779]) mean_ante=6.98 trunc=0
+[PPO  348/9156] step=22,806,528 | wr=0.541 ante=6.88 len=203 hs=4096(0.37) mmc=89g/34m(kl=0.0109) | pg=+0.0057 vf=0.0408 wb=0.467 ev=0.677 agn=0.94 cgn=0.26 aux=0.063 sil=0.140(33601) ent=0.179 pe=0.05/0.23/0.19/0.14 kl=0.0128 | 9,307 sps (r=3.89s o=3.15s) | 42.9m
+[PPO  351/9156] step=23,003,136 | wr=0.514 ante=6.80 len=201 hs=4096(0.44) mmc=91g/35m(kl=0.0117) | pg=+0.0061 vf=0.0389 wb=0.483 ev=0.688 agn=1.24 cgn=0.27 aux=0.060 sil=0.132(33913) ent=0.179 pe=0.06/0.23/0.19/0.14 kl=0.0110 | 9,557 sps (r=3.72s o=3.13s) | 43.2m
+[PPO  354/9156] step=23,199,744 | wr=0.537 ante=6.81 len=202 hs=4096(0.44) mmc=88g/27m(kl=0.0097) | pg=+0.0063 vf=0.0361 wb=0.452 ev=0.694 agn=1.25 cgn=0.24 aux=0.057 sil=0.128(34221) ent=0.177 pe=0.06/0.23/0.18/0.14 kl=0.0121 | 9,581 sps (r=3.69s o=3.15s) | 43.6m
+[PPO  357/9156] step=23,396,352 | wr=0.529 ante=6.90 len=206 hs=4096(0.43) mmc=80g/18m(kl=0.0090) | pg=+0.0061 vf=0.0404 wb=0.472 ev=0.640 agn=1.40 cgn=0.20 aux=0.059 sil=0.133(34503) ent=0.172 pe=0.06/0.22/0.18/0.13 kl=0.0106 | 8,997 sps (r=4.15s o=3.14s) | 43.9m
+[PPO  360/9156] step=23,592,960 | wr=0.512 ante=6.78 len=200 hs=4096(0.42) mmc=83g/40m(kl=0.0188) | pg=+0.0059 vf=0.0362 wb=0.441 ev=0.706 agn=1.34 cgn=0.24 aux=0.058 sil=0.125(34771) ent=0.170 pe=0.06/0.20/0.19/0.14 kl=0.0112 | 9,823 sps (r=3.53s o=3.14s) | 44.2m
+[PPO  363/9156] step=23,789,568 | wr=0.523 ante=6.82 len=202 hs=4096(0.50) mmc=93g/27m(kl=0.0143) | pg=+0.0058 vf=0.0378 wb=0.451 ev=0.685 agn=1.05 cgn=0.21 aux=0.055 sil=0.129(35077) ent=0.181 pe=0.06/0.22/0.19/0.15 kl=0.0114 | 9,595 sps (r=3.69s o=3.14s) | 44.6m
+[PPO  366/9156] step=23,986,176 | wr=0.488 ante=6.72 len=200 hs=4096(0.47) mmc=83g/36m(kl=0.0111) | pg=+0.0061 vf=0.0380 wb=0.488 ev=0.698 agn=1.09 cgn=0.28 aux=0.061 sil=0.126(35376) ent=0.187 pe=0.06/0.23/0.20/0.14 kl=0.0103 | 9,568 sps (r=3.72s o=3.13s) | 44.9m
+
+[CONTINUOUS C1 @ 24,051,712 in 45.1m] val-1024: live=0.5244(A6.86) swa=0.5225(A6.83) -> picked=soup(live,a=0.65) wr=0.5596 (CI=[0.529, 0.5897]) | audit-512=0.5430 combined=0.5541 (best_val=0.5625, best_comb=0.5541) imp=False pulse=False collapse=False
+  [AUDIT-512 S4 C1 @850000] greedy=54.30% sampled=48.24% gap=+6.06% A6.92 | A5-8_loss=73.9% hoard20=23.1% emptyJ=10.7% et(L/W)=1.29/1.56 | DC=12%(960) bossReroll=32%(282) alerts=[LATE_A5_A8_BOTTLENECK(73.9%),LARGE_GREEDY_GAP(+6.1%)]
+  [ONLINE-CTRL] lr=1.31e-05 kl_ema=0.0117 pe=[0.052, 0.2112, 0.1584, 0.1408] clip=0.13 rare_eps=0.032 sil_lb=2.2 hs_minA=5 pulse=False
+  >>> [DEV-512 @ 24,117,248] greedy wr=0.5371 (275/512, CI=[0.4938, 0.5799]) mean_ante=6.88 trunc=0
+[PPO  369/9156] step=24,182,784 | wr=0.500 ante=6.71 len=196 hs=4096(0.44) mmc=102g/39m(kl=0.0132) | pg=+0.0065 vf=0.0431 wb=0.468 ev=0.674 agn=1.48 cgn=0.28 aux=0.061 sil=0.141(35649) ent=0.183 pe=0.06/0.24/0.19/0.14 kl=0.0115 | 9,564 sps (r=3.70s o=3.15s) | 46.5m
+[PPO  372/9156] step=24,379,392 | wr=0.518 ante=6.84 len=202 hs=4096(0.48) mmc=97g/32m(kl=0.0128) | pg=+0.0061 vf=0.0386 wb=0.487 ev=0.668 agn=0.99 cgn=0.22 aux=0.057 sil=0.130(35920) ent=0.177 pe=0.06/0.22/0.19/0.14 kl=0.0119 | 8,844 sps (r=4.28s o=3.13s) | 46.8m
+[PPO  375/9156] step=24,576,000 | wr=0.514 ante=6.75 len=198 hs=4096(0.40) mmc=96g/37m(kl=0.0091) | pg=+0.0059 vf=0.0399 wb=0.469 ev=0.697 agn=1.12 cgn=0.25 aux=0.058 sil=0.136(36184) ent=0.187 pe=0.06/0.24/0.20/0.14 kl=0.0120 | 9,455 sps (r=3.79s o=3.14s) | 47.2m
+[PPO  378/9156] step=24,772,608 | wr=0.518 ante=6.81 len=199 hs=4096(0.41) mmc=90g/35m(kl=0.0192) | pg=+0.0068 vf=0.0378 wb=0.493 ev=0.706 agn=1.57 cgn=0.24 aux=0.064 sil=0.132(36466) ent=0.197 pe=0.06/0.25/0.21/0.15 kl=0.0113 | 9,530 sps (r=3.73s o=3.15s) | 47.5m
+[PPO  381/9156] step=24,969,216 | wr=0.504 ante=6.79 len=201 hs=4096(0.36) mmc=85g/36m(kl=0.0101) | pg=+0.0055 vf=0.0404 wb=0.485 ev=0.683 agn=1.17 cgn=0.23 aux=0.057 sil=0.136(36758) ent=0.197 pe=0.06/0.25/0.20/0.15 kl=0.0121 | 9,441 sps (r=3.81s o=3.13s) | 47.9m
+[PPO  384/9156] step=25,165,824 | wr=0.504 ante=6.82 len=200 hs=4096(0.40) mmc=92g/37m(kl=0.0165) | pg=+0.0063 vf=0.0416 wb=0.482 ev=0.660 agn=1.37 cgn=0.26 aux=0.063 sil=0.149(37007) ent=0.198 pe=0.06/0.27/0.20/0.15 kl=0.0113 | 9,567 sps (r=3.72s o=3.13s) | 48.2m
+[PPO  387/9156] step=25,362,432 | wr=0.525 ante=6.85 len=202 hs=4096(0.36) mmc=88g/40m(kl=0.0116) | pg=+0.0060 vf=0.0364 wb=0.490 ev=0.697 agn=1.46 cgn=0.24 aux=0.057 sil=0.147(37307) ent=0.204 pe=0.06/0.28/0.20/0.15 kl=0.0094 | 8,891 sps (r=4.24s o=3.13s) | 48.6m
+[PPO  390/9156] step=25,559,040 | wr=0.521 ante=6.85 len=203 hs=4096(0.37) mmc=88g/33m(kl=0.0088) | pg=+0.0061 vf=0.0365 wb=0.487 ev=0.692 agn=0.99 cgn=0.20 aux=0.062 sil=0.161(37593) ent=0.205 pe=0.05/0.28/0.20/0.16 kl=0.0108 | 9,478 sps (r=3.78s o=3.14s) | 48.9m
+  >>> [DEV-512 @ 25,624,576] greedy wr=0.5293 (271/512, CI=[0.486, 0.5722]) mean_ante=6.73 trunc=0
+[PPO  393/9156] step=25,755,648 | wr=0.496 ante=6.77 len=202 hs=4096(0.39) mmc=85g/38m(kl=0.0122) | pg=+0.0067 vf=0.0397 wb=0.492 ev=0.670 agn=1.08 cgn=0.20 aux=0.065 sil=0.154(37855) ent=0.204 pe=0.06/0.28/0.20/0.14 kl=0.0120 | 9,651 sps (r=3.67s o=3.12s) | 49.3m
+[PPO  396/9156] step=25,952,256 | wr=0.441 ante=6.63 len=198 hs=4096(0.43) mmc=95g/35m(kl=0.0185) | pg=+0.0062 vf=0.0377 wb=0.461 ev=0.711 agn=1.23 cgn=0.21 aux=0.064 sil=0.148(38108) ent=0.200 pe=0.05/0.27/0.20/0.15 kl=0.0100 | 9,554 sps (r=3.72s o=3.14s) | 49.7m
+[PPO  399/9156] step=26,148,864 | wr=0.488 ante=6.66 len=197 hs=4096(0.46) mmc=95g/29m(kl=0.0106) | pg=+0.0062 vf=0.0357 wb=0.487 ev=0.705 agn=1.53 cgn=0.31 aux=0.057 sil=0.139(38389) ent=0.191 pe=0.06/0.26/0.19/0.14 kl=0.0117 | 9,569 sps (r=3.72s o=3.13s) | 50.0m
+[PPO  402/9156] step=26,345,472 | wr=0.475 ante=6.64 len=197 hs=4096(0.43) mmc=97g/33m(kl=0.0138) | pg=+0.0055 vf=0.0402 wb=0.462 ev=0.684 agn=1.42 cgn=0.24 aux=0.067 sil=0.145(38694) ent=0.193 pe=0.06/0.26/0.19/0.14 kl=0.0105 | 9,553 sps (r=3.72s o=3.14s) | 50.4m
+[PPO  405/9156] step=26,542,080 | wr=0.500 ante=6.62 len=197 hs=4096(0.39) mmc=86g/34m(kl=0.0098) | pg=+0.0063 vf=0.0369 wb=0.451 ev=0.708 agn=1.17 cgn=0.27 aux=0.058 sil=0.133(38937) ent=0.187 pe=0.05/0.25/0.19/0.14 kl=0.0126 | 9,740 sps (r=3.60s o=3.13s) | 50.7m
+[PPO  408/9156] step=26,738,688 | wr=0.494 ante=6.71 len=200 hs=4096(0.37) mmc=96g/29m(kl=0.0138) | pg=+0.0069 vf=0.0435 wb=0.477 ev=0.658 agn=1.16 cgn=0.23 aux=0.071 sil=0.138(39253) ent=0.193 pe=0.05/0.27/0.19/0.14 kl=0.0114 | 9,472 sps (r=3.78s o=3.14s) | 51.1m
+[PPO  411/9156] step=26,935,296 | wr=0.512 ante=6.84 len=202 hs=4096(0.36) mmc=95g/43m(kl=0.0113) | pg=+0.0059 vf=0.0391 wb=0.465 ev=0.688 agn=1.15 cgn=0.27 aux=0.059 sil=0.137(39583) ent=0.191 pe=0.05/0.25/0.19/0.14 kl=0.0105 | 8,791 sps (r=4.31s o=3.14s) | 51.4m
+[PPO  414/9156] step=27,131,904 | wr=0.508 ante=6.83 len=201 hs=4096(0.42) mmc=85g/30m(kl=0.0117) | pg=+0.0067 vf=0.0394 wb=0.492 ev=0.661 agn=1.15 cgn=0.23 aux=0.064 sil=0.144(39883) ent=0.193 pe=0.05/0.25/0.20/0.15 kl=0.0115 | 9,494 sps (r=3.77s o=3.14s) | 51.8m
+  >>> [DEV-512 @ 27,131,904] greedy wr=0.5391 (276/512, CI=[0.4958, 0.5818]) mean_ante=6.95 trunc=0
+[PPO  417/9156] step=27,328,512 | wr=0.518 ante=6.87 len=203 hs=4096(0.42) mmc=104g/40m(kl=0.0133) | pg=+0.0060 vf=0.0371 wb=0.469 ev=0.684 agn=1.05 cgn=0.18 aux=0.062 sil=0.136(40162) ent=0.192 pe=0.05/0.26/0.20/0.14 kl=0.0106 | 9,502 sps (r=3.76s o=3.14s) | 52.2m
+[PPO  420/9156] step=27,525,120 | wr=0.516 ante=6.92 len=204 hs=4096(0.41) mmc=83g/29m(kl=0.0163) | pg=+0.0063 vf=0.0380 wb=0.493 ev=0.665 agn=1.35 cgn=0.21 aux=0.063 sil=0.136(40471) ent=0.187 pe=0.06/0.25/0.19/0.14 kl=0.0106 | 9,455 sps (r=3.81s o=3.12s) | 52.6m
+[PPO  423/9156] step=27,721,728 | wr=0.500 ante=6.64 len=195 hs=4096(0.51) mmc=89g/29m(kl=0.0096) | pg=+0.0068 vf=0.0413 wb=0.469 ev=0.660 agn=1.61 cgn=0.22 aux=0.069 sil=0.148(40792) ent=0.193 pe=0.06/0.26/0.20/0.14 kl=0.0133 | 9,301 sps (r=3.92s o=3.13s) | 52.9m
+[PPO  426/9156] step=27,918,336 | wr=0.520 ante=6.85 len=204 hs=4096(0.47) mmc=95g/32m(kl=0.0116) | pg=+0.0064 vf=0.0363 wb=0.459 ev=0.710 agn=1.45 cgn=0.24 aux=0.059 sil=0.140(41057) ent=0.189 pe=0.05/0.26/0.19/0.13 kl=0.0129 | 8,935 sps (r=4.21s o=3.13s) | 53.3m
+[PPO  429/9156] step=28,114,944 | wr=0.516 ante=6.74 len=203 hs=4096(0.46) mmc=94g/27m(kl=0.0174) | pg=+0.0067 vf=0.0334 wb=0.435 ev=0.701 agn=1.42 cgn=0.22 aux=0.050 sil=0.139(41336) ent=0.182 pe=0.05/0.23/0.19/0.14 kl=0.0112 | 9,531 sps (r=3.74s o=3.14s) | 53.6m
+[PPO  432/9156] step=28,311,552 | wr=0.525 ante=6.92 len=207 hs=4096(0.47) mmc=78g/24m(kl=0.0099) | pg=+0.0066 vf=0.0405 wb=0.449 ev=0.684 agn=1.37 cgn=0.20 aux=0.065 sil=0.133(41620) ent=0.186 pe=0.05/0.24/0.19/0.13 kl=0.0119 | 9,447 sps (r=3.82s o=3.12s) | 54.0m
+[PPO  435/9156] step=28,508,160 | wr=0.494 ante=6.89 len=206 hs=4096(0.41) mmc=91g/33m(kl=0.0107) | pg=+0.0054 vf=0.0393 wb=0.486 ev=0.680 agn=0.97 cgn=0.23 aux=0.068 sil=0.129(41864) ent=0.178 pe=0.05/0.23/0.19/0.13 kl=0.0111 | 9,506 sps (r=3.76s o=3.14s) | 54.3m
+  >>> [DEV-512 @ 28,639,232] greedy wr=0.5293 (271/512, CI=[0.486, 0.5722]) mean_ante=6.80 trunc=0
+[PPO  438/9156] step=28,704,768 | wr=0.533 ante=6.90 len=204 hs=4096(0.41) mmc=84g/34m(kl=0.0092) | pg=+0.0064 vf=0.0358 wb=0.464 ev=0.701 agn=1.07 cgn=0.25 aux=0.058 sil=0.135(42118) ent=0.177 pe=0.05/0.23/0.19/0.13 kl=0.0121 | 9,585 sps (r=3.71s o=3.13s) | 54.8m
+[PPO  441/9156] step=28,901,376 | wr=0.480 ante=6.69 len=200 hs=4096(0.41) mmc=91g/29m(kl=0.0188) | pg=+0.0059 vf=0.0387 wb=0.483 ev=0.687 agn=1.14 cgn=0.29 aux=0.061 sil=0.135(42426) ent=0.190 pe=0.05/0.26/0.19/0.14 kl=0.0112 | 8,738 sps (r=4.38s o=3.13s) | 55.1m
+[PPO  444/9156] step=29,097,984 | wr=0.502 ante=6.74 len=200 hs=4096(0.39) mmc=95g/41m(kl=0.0112) | pg=+0.0061 vf=0.0374 wb=0.486 ev=0.688 agn=1.35 cgn=0.25 aux=0.060 sil=0.135(42668) ent=0.186 pe=0.05/0.24/0.20/0.13 kl=0.0102 | 9,545 sps (r=3.73s o=3.14s) | 55.5m
+[PPO  447/9156] step=29,294,592 | wr=0.465 ante=6.79 len=202 hs=4096(0.36) mmc=94g/25m(kl=0.0090) | pg=+0.0053 vf=0.0394 wb=0.459 ev=0.696 agn=1.46 cgn=0.22 aux=0.063 sil=0.138(42941) ent=0.190 pe=0.05/0.25/0.20/0.13 kl=0.0096 | 9,426 sps (r=3.81s o=3.14s) | 55.8m
+[PPO  450/9156] step=29,491,200 | wr=0.510 ante=6.93 len=206 hs=4096(0.39) mmc=97g/45m(kl=0.0111) | pg=+0.0057 vf=0.0359 wb=0.464 ev=0.710 agn=1.80 cgn=0.20 aux=0.054 sil=0.139(43168) ent=0.182 pe=0.06/0.24/0.19/0.13 kl=0.0123 | 9,557 sps (r=3.71s o=3.14s) | 56.2m
+[PPO  453/9156] step=29,687,808 | wr=0.502 ante=6.77 len=202 hs=4096(0.41) mmc=91g/33m(kl=0.0094) | pg=+0.0069 vf=0.0364 wb=0.493 ev=0.698 agn=1.45 cgn=0.22 aux=0.059 sil=0.133(43436) ent=0.188 pe=0.06/0.25/0.20/0.13 kl=0.0112 | 9,476 sps (r=3.79s o=3.13s) | 56.5m
+[PPO  456/9156] step=29,884,416 | wr=0.520 ante=6.79 len=202 hs=4096(0.43) mmc=96g/45m(kl=0.0196) | pg=+0.0063 vf=0.0356 wb=0.465 ev=0.696 agn=1.21 cgn=0.24 aux=0.057 sil=0.132(43700) ent=0.187 pe=0.05/0.24/0.20/0.14 kl=0.0122 | 8,973 sps (r=4.17s o=3.13s) | 56.9m
+[PPO  459/9156] step=30,081,024 | wr=0.502 ante=6.82 len=202 hs=4096(0.45) mmc=88g/34m(kl=0.0164) | pg=+0.0065 vf=0.0363 wb=0.469 ev=0.697 agn=1.64 cgn=0.23 aux=0.058 sil=0.138(43949) ent=0.188 pe=0.05/0.25/0.20/0.13 kl=0.0100 | 9,539 sps (r=3.74s o=3.13s) | 57.2m
+  >>> [DEV-512 @ 30,146,560] greedy wr=0.5352 (274/512, CI=[0.4919, 0.5779]) mean_ante=6.88 trunc=0
+[PPO  462/9156] step=30,277,632 | wr=0.566 ante=6.96 len=207 hs=4096(0.43) mmc=79g/30m(kl=0.0098) | pg=+0.0061 vf=0.0369 wb=0.478 ev=0.666 agn=1.43 cgn=0.30 aux=0.055 sil=0.142(44198) ent=0.187 pe=0.05/0.24/0.20/0.14 kl=0.0109 | 9,473 sps (r=3.79s o=3.13s) | 57.6m
+[PPO  465/9156] step=30,474,240 | wr=0.543 ante=6.96 len=208 hs=4096(0.42) mmc=96g/39m(kl=0.0132) | pg=+0.0063 vf=0.0354 wb=0.464 ev=0.680 agn=1.41 cgn=0.31 aux=0.057 sil=0.141(44457) ent=0.188 pe=0.05/0.24/0.20/0.14 kl=0.0103 | 9,678 sps (r=3.63s o=3.14s) | 58.0m
+[PPO  468/9156] step=30,670,848 | wr=0.492 ante=6.77 len=202 hs=4096(0.43) mmc=90g/25m(kl=0.0179) | pg=+0.0061 vf=0.0394 wb=0.488 ev=0.667 agn=1.83 cgn=0.22 aux=0.067 sil=0.144(44657) ent=0.192 pe=0.05/0.26/0.20/0.14 kl=0.0098 | 9,622 sps (r=3.67s o=3.14s) | 58.3m
+[PPO  471/9156] step=30,867,456 | wr=0.496 ante=6.73 len=199 hs=4096(0.43) mmc=84g/28m(kl=0.0101) | pg=+0.0064 vf=0.0417 wb=0.479 ev=0.662 agn=1.46 cgn=0.27 aux=0.069 sil=0.129(44916) ent=0.195 pe=0.05/0.27/0.20/0.14 kl=0.0118 | 9,597 sps (r=3.71s o=3.11s) | 58.7m
+[PPO  474/9156] step=31,064,064 | wr=0.521 ante=6.91 len=208 hs=4096(0.43) mmc=90g/36m(kl=0.0137) | pg=+0.0058 vf=0.0379 wb=0.483 ev=0.686 agn=1.44 cgn=0.18 aux=0.065 sil=0.145(45157) ent=0.199 pe=0.05/0.27/0.20/0.14 kl=0.0108 | 9,697 sps (r=3.63s o=3.13s) | 59.0m
+[PPO  477/9156] step=31,260,672 | wr=0.510 ante=6.88 len=205 hs=4096(0.43) mmc=100g/31m(kl=0.0107) | pg=+0.0063 vf=0.0388 wb=0.491 ev=0.677 agn=1.50 cgn=0.25 aux=0.061 sil=0.146(45432) ent=0.198 pe=0.06/0.26/0.20/0.14 kl=0.0096 | 9,590 sps (r=3.70s o=3.13s) | 59.4m
+[PPO  480/9156] step=31,457,280 | wr=0.510 ante=6.78 len=202 hs=4096(0.40) mmc=89g/37m(kl=0.0092) | pg=+0.0062 vf=0.0358 wb=0.461 ev=0.698 agn=1.29 cgn=0.22 aux=0.056 sil=0.139(45654) ent=0.189 pe=0.06/0.23/0.21/0.15 kl=0.0129 | 8,953 sps (r=4.19s o=3.13s) | 59.7m
+[PPO  483/9156] step=31,653,888 | wr=0.535 ante=6.90 len=209 hs=4096(0.39) mmc=87g/41m(kl=0.0154) | pg=+0.0070 vf=0.0375 wb=0.491 ev=0.694 agn=1.31 cgn=0.18 aux=0.060 sil=0.141(45914) ent=0.188 pe=0.06/0.24/0.21/0.14 kl=0.0136 | 9,716 sps (r=3.60s o=3.14s) | 60.1m
+  >>> [DEV-512 @ 31,653,888] greedy wr=0.5371 (275/512, CI=[0.4938, 0.5799]) mean_ante=6.85 trunc=0
+[PPO  486/9156] step=31,850,496 | wr=0.496 ante=6.77 len=206 hs=4096(0.35) mmc=88g/33m(kl=0.0122) | pg=+0.0070 vf=0.0385 wb=0.478 ev=0.690 agn=1.28 cgn=0.27 aux=0.061 sil=0.134(46140) ent=0.191 pe=0.06/0.23/0.21/0.14 kl=0.0135 | 9,630 sps (r=3.68s o=3.13s) | 60.5m
+[PPO  489/9156] step=32,047,104 | wr=0.506 ante=6.92 len=208 hs=4096(0.43) mmc=82g/38m(kl=0.0086) | pg=+0.0064 vf=0.0371 wb=0.472 ev=0.698 agn=1.31 cgn=0.20 aux=0.054 sil=0.140(46400) ent=0.188 pe=0.05/0.23/0.21/0.14 kl=0.0123 | 9,474 sps (r=3.79s o=3.13s) | 60.8m
+[PPO  492/9156] step=32,243,712 | wr=0.523 ante=6.96 len=209 hs=4096(0.41) mmc=84g/26m(kl=0.0095) | pg=+0.0063 vf=0.0375 wb=0.484 ev=0.673 agn=1.73 cgn=0.26 aux=0.053 sil=0.143(46641) ent=0.195 pe=0.06/0.24/0.21/0.14 kl=0.0114 | 9,553 sps (r=3.74s o=3.12s) | 61.2m
+[PPO  495/9156] step=32,440,320 | wr=0.482 ante=6.74 len=202 hs=4096(0.38) mmc=93g/32m(kl=0.0083) | pg=+0.0066 vf=0.0380 wb=0.496 ev=0.682 agn=1.17 cgn=0.22 aux=0.057 sil=0.138(46876) ent=0.196 pe=0.06/0.24/0.22/0.14 kl=0.0116 | 8,938 sps (r=4.20s o=3.13s) | 61.5m
+[PPO  498/9156] step=32,636,928 | wr=0.486 ante=6.78 len=199 hs=4096(0.34) mmc=86g/27m(kl=0.0096) | pg=+0.0065 vf=0.0396 wb=0.492 ev=0.684 agn=1.20 cgn=0.20 aux=0.061 sil=0.147(47102) ent=0.197 pe=0.06/0.25/0.21/0.15 kl=0.0116 | 9,667 sps (r=3.65s o=3.13s) | 61.9m
+[PPO  501/9156] step=32,833,536 | wr=0.521 ante=6.83 len=202 hs=4096(0.42) mmc=90g/36m(kl=0.0123) | pg=+0.0065 vf=0.0377 wb=0.501 ev=0.708 agn=1.36 cgn=0.25 aux=0.063 sil=0.136(47400) ent=0.194 pe=0.06/0.24/0.21/0.14 kl=0.0117 | 9,513 sps (r=3.76s o=3.13s) | 62.2m
+[PPO  504/9156] step=33,030,144 | wr=0.488 ante=6.68 len=195 hs=4096(0.35) mmc=95g/35m(kl=0.0109) | pg=+0.0065 vf=0.0450 wb=0.466 ev=0.665 agn=2.85 cgn=0.41 aux=0.071 sil=0.149(47638) ent=0.207 pe=0.05/0.26/0.22/0.15 kl=0.0121 | 9,695 sps (r=3.62s o=3.14s) | 62.6m
+  >>> [DEV-512 @ 33,161,216] greedy wr=0.4961 (254/512, CI=[0.453, 0.5393]) mean_ante=6.83 trunc=0
+[PPO  507/9156] step=33,226,752 | wr=0.477 ante=6.69 len=199 hs=4096(0.43) mmc=85g/30m(kl=0.0094) | pg=+0.0067 vf=0.0369 wb=0.470 ev=0.710 agn=1.77 cgn=0.23 aux=0.063 sil=0.144(47881) ent=0.205 pe=0.06/0.26/0.22/0.15 kl=0.0143 | 9,583 sps (r=3.71s o=3.13s) | 63.0m
+[PPO  510/9156] step=33,423,360 | wr=0.508 ante=6.85 len=206 hs=4096(0.49) mmc=83g/29m(kl=0.0118) | pg=+0.0064 vf=0.0343 wb=0.450 ev=0.722 agn=1.19 cgn=0.28 aux=0.056 sil=0.140(48152) ent=0.200 pe=0.05/0.26/0.21/0.15 kl=0.0122 | 8,883 sps (r=4.25s o=3.13s) | 63.4m
+[PPO  513/9156] step=33,619,968 | wr=0.512 ante=6.70 len=200 hs=4096(0.41) mmc=84g/24m(kl=0.0089) | pg=+0.0071 vf=0.0414 wb=0.491 ev=0.666 agn=1.31 cgn=0.22 aux=0.064 sil=0.151(48391) ent=0.201 pe=0.05/0.25/0.22/0.15 kl=0.0121 | 9,610 sps (r=3.70s o=3.12s) | 63.7m
+[PPO  516/9156] step=33,816,576 | wr=0.494 ante=6.68 len=197 hs=4096(0.40) mmc=84g/29m(kl=0.0145) | pg=+0.0071 vf=0.0377 wb=0.479 ev=0.683 agn=1.55 cgn=0.24 aux=0.062 sil=0.141(48651) ent=0.200 pe=0.05/0.26/0.21/0.13 kl=0.0116 | 9,598 sps (r=3.70s o=3.13s) | 64.1m
+[PPO  519/9156] step=34,013,184 | wr=0.465 ante=6.81 len=204 hs=4096(0.40) mmc=93g/33m(kl=0.0112) | pg=+0.0071 vf=0.0380 wb=0.492 ev=0.701 agn=1.36 cgn=0.19 aux=0.064 sil=0.140(48894) ent=0.203 pe=0.05/0.27/0.21/0.15 kl=0.0117 | 9,529 sps (r=3.75s o=3.13s) | 64.4m
+[PPO  522/9156] step=34,209,792 | wr=0.504 ante=6.93 len=208 hs=4096(0.38) mmc=88g/34m(kl=0.0152) | pg=+0.0071 vf=0.0372 wb=0.506 ev=0.694 agn=1.58 cgn=0.31 aux=0.056 sil=0.148(49194) ent=0.209 pe=0.05/0.28/0.21/0.15 kl=0.0114 | 9,608 sps (r=3.68s o=3.14s) | 64.8m
+[PPO  525/9156] step=34,406,400 | wr=0.455 ante=6.76 len=200 hs=4096(0.41) mmc=83g/28m(kl=0.0108) | pg=+0.0071 vf=0.0349 wb=0.529 ev=0.714 agn=1.20 cgn=0.24 aux=0.059 sil=0.135(49458) ent=0.209 pe=0.06/0.28/0.22/0.14 kl=0.0114 | 8,889 sps (r=4.25s o=3.12s) | 65.1m
+[PPO  528/9156] step=34,603,008 | wr=0.490 ante=6.77 len=203 hs=4096(0.43) mmc=97g/37m(kl=0.0085) | pg=+0.0070 vf=0.0344 wb=0.489 ev=0.731 agn=1.96 cgn=0.19 aux=0.057 sil=0.144(49692) ent=0.208 pe=0.06/0.28/0.22/0.14 kl=0.0123 | 9,580 sps (r=3.70s o=3.14s) | 65.5m
+  >>> [DEV-512 @ 34,668,544] greedy wr=0.5117 (262/512, CI=[0.4685, 0.5548]) mean_ante=6.86 trunc=0
+[PPO  531/9156] step=34,799,616 | wr=0.529 ante=6.86 len=204 hs=4096(0.40) mmc=84g/29m(kl=0.0138) | pg=+0.0070 vf=0.0355 wb=0.466 ev=0.727 agn=1.43 cgn=0.25 aux=0.057 sil=0.143(49942) ent=0.199 pe=0.05/0.26/0.21/0.14 kl=0.0127 | 9,689 sps (r=3.64s o=3.13s) | 65.9m
+[PPO  534/9156] step=34,996,224 | wr=0.514 ante=6.90 len=206 hs=4096(0.32) mmc=95g/34m(kl=0.0132) | pg=+0.0065 vf=0.0364 wb=0.471 ev=0.728 agn=1.19 cgn=0.21 aux=0.065 sil=0.136(50184) ent=0.199 pe=0.06/0.25/0.21/0.14 kl=0.0123 | 9,720 sps (r=3.61s o=3.13s) | 66.2m
+[PPO  537/9156] step=35,192,832 | wr=0.506 ante=6.87 len=206 hs=4096(0.39) mmc=86g/31m(kl=0.0106) | pg=+0.0066 vf=0.0367 wb=0.465 ev=0.729 agn=0.99 cgn=0.25 aux=0.056 sil=0.148(50441) ent=0.193 pe=0.05/0.25/0.21/0.14 kl=0.0117 | 9,638 sps (r=3.67s o=3.12s) | 66.6m
+[PPO  540/9156] step=35,389,440 | wr=0.482 ante=6.73 len=199 hs=4096(0.38) mmc=83g/31m(kl=0.0189) | pg=+0.0053 vf=0.0402 wb=0.466 ev=0.701 agn=1.25 cgn=0.20 aux=0.064 sil=0.136(50665) ent=0.197 pe=0.06/0.26/0.21/0.14 kl=0.0120 | 8,983 sps (r=4.16s o=3.14s) | 66.9m
+[PPO  543/9156] step=35,586,048 | wr=0.486 ante=6.80 len=201 hs=4096(0.41) mmc=99g/33m(kl=0.0137) | pg=+0.0066 vf=0.0353 wb=0.487 ev=0.715 agn=1.25 cgn=0.18 aux=0.057 sil=0.139(50963) ent=0.194 pe=0.05/0.25/0.21/0.14 kl=0.0112 | 9,577 sps (r=3.70s o=3.15s) | 67.3m
+[PPO  546/9156] step=35,782,656 | wr=0.475 ante=6.80 len=202 hs=4096(0.42) mmc=87g/32m(kl=0.0098) | pg=+0.0066 vf=0.0393 wb=0.492 ev=0.695 agn=1.43 cgn=0.25 aux=0.063 sil=0.132(51211) ent=0.190 pe=0.05/0.25/0.20/0.13 kl=0.0110 | 9,575 sps (r=3.72s o=3.12s) | 67.6m
+[PPO  549/9156] step=35,979,264 | wr=0.451 ante=6.76 len=203 hs=4096(0.39) mmc=96g/39m(kl=0.0154) | pg=+0.0073 vf=0.0363 wb=0.475 ev=0.705 agn=1.18 cgn=0.18 aux=0.057 sil=0.130(51438) ent=0.191 pe=0.05/0.25/0.20/0.14 kl=0.0136 | 9,570 sps (r=3.71s o=3.13s) | 68.0m
+[PPO  552/9156] step=36,175,872 | wr=0.428 ante=6.63 len=197 hs=4096(0.34) mmc=95g/33m(kl=0.0107) | pg=+0.0069 vf=0.0386 wb=0.481 ev=0.729 agn=1.94 cgn=0.17 aux=0.063 sil=0.130(51690) ent=0.191 pe=0.05/0.26/0.20/0.13 kl=0.0122 | 9,586 sps (r=3.70s o=3.14s) | 68.3m
+  >>> [DEV-512 @ 36,175,872] greedy wr=0.5039 (258/512, CI=[0.4607, 0.547]) mean_ante=6.76 trunc=0
+[PPO  555/9156] step=36,372,480 | wr=0.441 ante=6.67 len=197 hs=4096(0.37) mmc=93g/30m(kl=0.0085) | pg=+0.0063 vf=0.0339 wb=0.457 ev=0.752 agn=1.37 cgn=0.22 aux=0.059 sil=0.136(51958) ent=0.188 pe=0.05/0.25/0.20/0.13 kl=0.0115 | 9,765 sps (r=3.57s o=3.14s) | 68.8m
+[PPO  558/9156] step=36,569,088 | wr=0.484 ante=6.77 len=198 hs=4096(0.36) mmc=86g/34m(kl=0.0131) | pg=+0.0070 vf=0.0421 wb=0.515 ev=0.668 agn=1.30 cgn=0.29 aux=0.063 sil=0.143(52210) ent=0.191 pe=0.05/0.25/0.20/0.14 kl=0.0110 | 9,553 sps (r=3.73s o=3.13s) | 69.1m
+[PPO  561/9156] step=36,765,696 | wr=0.514 ante=6.89 len=206 hs=4096(0.41) mmc=85g/31m(kl=0.0110) | pg=+0.0069 vf=0.0355 wb=0.498 ev=0.697 agn=1.43 cgn=0.26 aux=0.058 sil=0.142(52479) ent=0.195 pe=0.05/0.25/0.21/0.14 kl=0.0128 | 9,630 sps (r=3.67s o=3.13s) | 69.4m
+[PPO  564/9156] step=36,962,304 | wr=0.486 ante=6.74 len=199 hs=4096(0.45) mmc=91g/31m(kl=0.0124) | pg=+0.0067 vf=0.0387 wb=0.487 ev=0.683 agn=1.42 cgn=0.18 aux=0.058 sil=0.146(52754) ent=0.191 pe=0.06/0.24/0.20/0.14 kl=0.0116 | 9,010 sps (r=4.14s o=3.14s) | 69.8m
+[PPO  567/9156] step=37,158,912 | wr=0.475 ante=6.83 len=203 hs=4096(0.39) mmc=85g/33m(kl=0.0096) | pg=+0.0066 vf=0.0373 wb=0.476 ev=0.723 agn=1.51 cgn=0.28 aux=0.056 sil=0.141(52999) ent=0.182 pe=0.05/0.23/0.19/0.14 kl=0.0110 | 9,618 sps (r=3.69s o=3.13s) | 70.1m
+[PPO  570/9156] step=37,355,520 | wr=0.533 ante=6.88 len=200 hs=4096(0.42) mmc=94g/28m(kl=0.0163) | pg=+0.0065 vf=0.0369 wb=0.499 ev=0.685 agn=1.42 cgn=0.26 aux=0.053 sil=0.139(53247) ent=0.191 pe=0.05/0.24/0.21/0.15 kl=0.0122 | 9,383 sps (r=3.85s o=3.14s) | 70.5m
+[PPO  573/9156] step=37,552,128 | wr=0.508 ante=6.69 len=198 hs=4096(0.42) mmc=95g/33m(kl=0.0090) | pg=+0.0060 vf=0.0388 wb=0.481 ev=0.686 agn=1.50 cgn=0.19 aux=0.066 sil=0.146(53503) ent=0.194 pe=0.06/0.25/0.20/0.15 kl=0.0114 | 9,563 sps (r=3.71s o=3.14s) | 70.8m
+  >>> [DEV-512 @ 37,683,200] greedy wr=0.4961 (254/512, CI=[0.453, 0.5393]) mean_ante=6.73 trunc=0
+[PPO  576/9156] step=37,748,736 | wr=0.504 ante=6.76 len=202 hs=4096(0.34) mmc=91g/37m(kl=0.0098) | pg=+0.0063 vf=0.0402 wb=0.488 ev=0.691 agn=1.12 cgn=0.21 aux=0.060 sil=0.136(53746) ent=0.195 pe=0.05/0.25/0.21/0.15 kl=0.0111 | 9,794 sps (r=3.56s o=3.13s) | 71.3m
+[PPO  579/9156] step=37,945,344 | wr=0.486 ante=6.56 len=193 hs=4096(0.35) mmc=90g/31m(kl=0.0097) | pg=+0.0065 vf=0.0407 wb=0.474 ev=0.667 agn=1.51 cgn=0.26 aux=0.068 sil=0.142(53977) ent=0.199 pe=0.05/0.25/0.21/0.15 kl=0.0113 | 8,893 sps (r=4.25s o=3.12s) | 71.6m
+[PPO  582/9156] step=38,141,952 | wr=0.422 ante=6.58 len=195 hs=4096(0.30) mmc=87g/37m(kl=0.0117) | pg=+0.0064 vf=0.0402 wb=0.504 ev=0.692 agn=1.56 cgn=0.28 aux=0.071 sil=0.136(54261) ent=0.193 pe=0.05/0.24/0.21/0.15 kl=0.0110 | 9,627 sps (r=3.67s o=3.14s) | 72.0m
+[PPO  585/9156] step=38,338,560 | wr=0.480 ante=6.73 len=197 hs=4096(0.34) mmc=94g/27m(kl=0.0159) | pg=+0.0067 vf=0.0385 wb=0.480 ev=0.711 agn=1.52 cgn=0.21 aux=0.059 sil=0.140(54541) ent=0.190 pe=0.05/0.24/0.21/0.14 kl=0.0112 | 9,581 sps (r=3.70s o=3.14s) | 72.3m
+[PPO  588/9156] step=38,535,168 | wr=0.459 ante=6.62 len=196 hs=4096(0.38) mmc=86g/34m(kl=0.0098) | pg=+0.0062 vf=0.0420 wb=0.476 ev=0.680 agn=1.76 cgn=0.23 aux=0.072 sil=0.142(54794) ent=0.192 pe=0.06/0.23/0.21/0.15 kl=0.0152 | 9,678 sps (r=3.63s o=3.14s) | 72.7m
+[PPO  591/9156] step=38,731,776 | wr=0.443 ante=6.72 len=200 hs=4096(0.36) mmc=93g/37m(kl=0.0136) | pg=+0.0065 vf=0.0397 wb=0.525 ev=0.670 agn=1.56 cgn=0.22 aux=0.063 sil=0.138(55062) ent=0.180 pe=0.05/0.22/0.20/0.13 kl=0.0113 | 9,634 sps (r=3.65s o=3.15s) | 73.0m
+[PPO  594/9156] step=38,928,384 | wr=0.416 ante=6.61 len=196 hs=4096(0.43) mmc=94g/30m(kl=0.0124) | pg=+0.0057 vf=0.0404 wb=0.504 ev=0.693 agn=1.57 cgn=0.20 aux=0.070 sil=0.132(55318) ent=0.184 pe=0.05/0.23/0.20/0.13 kl=0.0104 | 9,072 sps (r=4.09s o=3.14s) | 73.4m
+[PPO  597/9156] step=39,124,992 | wr=0.441 ante=6.57 len=197 hs=4096(0.37) mmc=88g/38m(kl=0.0119) | pg=+0.0065 vf=0.0400 wb=0.496 ev=0.713 agn=1.55 cgn=0.19 aux=0.067 sil=0.130(55598) ent=0.178 pe=0.05/0.23/0.19/0.13 kl=0.0110 | 9,618 sps (r=3.67s o=3.14s) | 73.7m
+  >>> [DEV-512 @ 39,190,528] greedy wr=0.5039 (258/512, CI=[0.4607, 0.547]) mean_ante=6.72 trunc=0
+[PPO  600/9156] step=39,321,600 | wr=0.479 ante=6.62 len=197 hs=4096(0.38) mmc=95g/38m(kl=0.0091) | pg=+0.0066 vf=0.0420 wb=0.492 ev=0.666 agn=1.57 cgn=0.23 aux=0.065 sil=0.125(55920) ent=0.183 pe=0.05/0.23/0.19/0.13 kl=0.0117 | 9,607 sps (r=3.67s o=3.15s) | 74.1m
+[PPO  603/9156] step=39,518,208 | wr=0.447 ante=6.59 len=198 hs=4096(0.40) mmc=88g/27m(kl=0.0101) | pg=+0.0067 vf=0.0444 wb=0.520 ev=0.633 agn=1.70 cgn=0.23 aux=0.069 sil=0.132(56194) ent=0.178 pe=0.05/0.22/0.20/0.13 kl=0.0117 | 9,679 sps (r=3.65s o=3.12s) | 74.5m
+[PPO  606/9156] step=39,714,816 | wr=0.465 ante=6.58 len=195 hs=4096(0.44) mmc=90g/38m(kl=0.0156) | pg=+0.0065 vf=0.0359 wb=0.510 ev=0.706 agn=1.33 cgn=0.27 aux=0.061 sil=0.133(56475) ent=0.182 pe=0.05/0.22/0.20/0.14 kl=0.0122 | 9,620 sps (r=3.68s o=3.14s) | 74.8m
+[PPO  609/9156] step=39,911,424 | wr=0.482 ante=6.66 len=198 hs=4096(0.45) mmc=87g/40m(kl=0.0147) | pg=+0.0066 vf=0.0368 wb=0.480 ev=0.708 agn=1.27 cgn=0.22 aux=0.060 sil=0.128(56803) ent=0.186 pe=0.05/0.24/0.20/0.14 kl=0.0123 | 8,929 sps (r=4.21s o=3.13s) | 75.2m
+[PPO  612/9156] step=40,108,032 | wr=0.424 ante=6.49 len=193 hs=4096(0.48) mmc=87g/29m(kl=0.0153) | pg=+0.0068 vf=0.0398 wb=0.497 ev=0.682 agn=1.53 cgn=0.22 aux=0.066 sil=0.131(57075) ent=0.186 pe=0.05/0.23/0.20/0.13 kl=0.0123 | 9,475 sps (r=3.79s o=3.13s) | 75.5m
+[PPO  615/9156] step=40,304,640 | wr=0.496 ante=6.84 len=207 hs=4096(0.49) mmc=89g/33m(kl=0.0142) | pg=+0.0060 vf=0.0432 wb=0.522 ev=0.630 agn=1.51 cgn=0.25 aux=0.069 sil=0.130(57371) ent=0.186 pe=0.05/0.23/0.20/0.14 kl=0.0114 | 9,487 sps (r=3.78s o=3.13s) | 75.9m
+[PPO  618/9156] step=40,501,248 | wr=0.469 ante=6.81 len=203 hs=4096(0.44) mmc=89g/38m(kl=0.0094) | pg=+0.0059 vf=0.0424 wb=0.512 ev=0.651 agn=1.15 cgn=0.26 aux=0.063 sil=0.141(57650) ent=0.188 pe=0.05/0.23/0.21/0.15 kl=0.0130 | 9,456 sps (r=3.78s o=3.15s) | 76.2m
+[PPO  621/9156] step=40,697,856 | wr=0.512 ante=6.79 len=203 hs=4096(0.42) mmc=96g/29m(kl=0.0101) | pg=+0.0059 vf=0.0383 wb=0.482 ev=0.689 agn=1.66 cgn=0.19 aux=0.060 sil=0.143(57929) ent=0.191 pe=0.05/0.24/0.21/0.15 kl=0.0131 | 9,610 sps (r=3.69s o=3.13s) | 76.6m
+  >>> [DEV-512 @ 40,697,856] greedy wr=0.4961 (254/512, CI=[0.453, 0.5393]) mean_ante=6.86 trunc=0
+[PPO  624/9156] step=40,894,464 | wr=0.520 ante=6.70 len=201 hs=4096(0.41) mmc=81g/31m(kl=0.0206) | pg=+0.0062 vf=0.0424 wb=0.482 ev=0.668 agn=1.25 cgn=0.25 aux=0.066 sil=0.131(58238) ent=0.190 pe=0.05/0.24/0.20/0.15 kl=0.0102 | 9,144 sps (r=4.05s o=3.11s) | 77.0m
+[PPO  627/9156] step=41,091,072 | wr=0.510 ante=6.88 len=205 hs=4096(0.39) mmc=92g/29m(kl=0.0110) | pg=+0.0060 vf=0.0385 wb=0.472 ev=0.702 agn=1.63 cgn=0.22 aux=0.063 sil=0.134(58499) ent=0.183 pe=0.05/0.23/0.20/0.13 kl=0.0100 | 9,704 sps (r=3.62s o=3.13s) | 77.3m
+[PPO  630/9156] step=41,287,680 | wr=0.523 ante=7.00 len=210 hs=4096(0.39) mmc=93g/30m(kl=0.0175) | pg=+0.0066 vf=0.0377 wb=0.482 ev=0.680 agn=1.29 cgn=0.23 aux=0.060 sil=0.140(58779) ent=0.184 pe=0.05/0.23/0.20/0.13 kl=0.0113 | 9,588 sps (r=3.71s o=3.13s) | 77.7m
+[PPO  633/9156] step=41,484,288 | wr=0.492 ante=6.79 len=200 hs=4096(0.36) mmc=85g/26m(kl=0.0093) | pg=+0.0060 vf=0.0416 wb=0.519 ev=0.669 agn=1.14 cgn=0.20 aux=0.063 sil=0.126(59054) ent=0.184 pe=0.05/0.23/0.20/0.13 kl=0.0109 | 9,801 sps (r=3.56s o=3.12s) | 78.0m
+[PPO  636/9156] step=41,680,896 | wr=0.494 ante=6.76 len=202 hs=4096(0.38) mmc=94g/26m(kl=0.0135) | pg=+0.0064 vf=0.0389 wb=0.497 ev=0.678 agn=1.31 cgn=0.26 aux=0.062 sil=0.131(59294) ent=0.184 pe=0.05/0.23/0.20/0.13 kl=0.0118 | 9,651 sps (r=3.66s o=3.13s) | 78.4m
+[PPO  639/9156] step=41,877,504 | wr=0.506 ante=6.82 len=206 hs=4096(0.38) mmc=87g/31m(kl=0.0121) | pg=+0.0060 vf=0.0388 wb=0.465 ev=0.666 agn=1.52 cgn=0.20 aux=0.062 sil=0.142(59572) ent=0.194 pe=0.05/0.26/0.20/0.14 kl=0.0090 | 9,019 sps (r=4.15s o=3.12s) | 78.7m
+[PPO  642/9156] step=42,074,112 | wr=0.512 ante=6.82 len=205 hs=4096(0.36) mmc=80g/33m(kl=0.0104) | pg=+0.0072 vf=0.0382 wb=0.499 ev=0.692 agn=1.61 cgn=0.18 aux=0.060 sil=0.139(59856) ent=0.189 pe=0.06/0.25/0.20/0.14 kl=0.0133 | 9,737 sps (r=3.62s o=3.11s) | 79.1m
+  >>> [DEV-512 @ 42,205,184] greedy wr=0.5254 (269/512, CI=[0.4821, 0.5683]) mean_ante=6.83 trunc=0
+[PPO  645/9156] step=42,270,720 | wr=0.555 ante=6.93 len=208 hs=4096(0.41) mmc=87g/37m(kl=0.0185) | pg=+0.0058 vf=0.0358 wb=0.482 ev=0.691 agn=1.50 cgn=0.28 aux=0.054 sil=0.136(60106) ent=0.182 pe=0.06/0.23/0.20/0.13 kl=0.0112 | 9,719 sps (r=3.62s o=3.13s) | 79.5m
+[PPO  648/9156] step=42,467,328 | wr=0.479 ante=6.68 len=204 hs=4096(0.39) mmc=84g/29m(kl=0.0090) | pg=+0.0059 vf=0.0401 wb=0.501 ev=0.685 agn=1.34 cgn=0.26 aux=0.064 sil=0.134(60380) ent=0.194 pe=0.05/0.25/0.21/0.15 kl=0.0102 | 9,772 sps (r=3.59s o=3.12s) | 79.8m
+[PPO  651/9156] step=42,663,936 | wr=0.539 ante=6.91 len=208 hs=4096(0.34) mmc=78g/33m(kl=0.0121) | pg=+0.0068 vf=0.0416 wb=0.486 ev=0.674 agn=1.25 cgn=0.29 aux=0.065 sil=0.133(60629) ent=0.187 pe=0.05/0.24/0.20/0.14 kl=0.0109 | 9,733 sps (r=3.62s o=3.11s) | 80.2m
+[PPO  654/9156] step=42,860,544 | wr=0.525 ante=6.85 len=205 hs=4096(0.36) mmc=93g/40m(kl=0.0107) | pg=+0.0058 vf=0.0403 wb=0.491 ev=0.671 agn=1.61 cgn=0.21 aux=0.065 sil=0.144(60892) ent=0.192 pe=0.05/0.24/0.21/0.15 kl=0.0114 | 9,087 sps (r=4.08s o=3.13s) | 80.5m
+[PPO  657/9156] step=43,057,152 | wr=0.496 ante=6.86 len=204 hs=4096(0.33) mmc=95g/40m(kl=0.0110) | pg=+0.0053 vf=0.0390 wb=0.503 ev=0.685 agn=1.15 cgn=0.18 aux=0.064 sil=0.145(61154) ent=0.188 pe=0.05/0.23/0.21/0.14 kl=0.0103 | 9,715 sps (r=3.61s o=3.13s) | 80.9m
+[PPO  660/9156] step=43,253,760 | wr=0.484 ante=6.71 len=200 hs=4096(0.38) mmc=90g/27m(kl=0.0085) | pg=+0.0059 vf=0.0399 wb=0.487 ev=0.679 agn=1.58 cgn=0.20 aux=0.056 sil=0.138(61413) ent=0.193 pe=0.05/0.24/0.21/0.14 kl=0.0107 | 9,527 sps (r=3.75s o=3.13s) | 81.2m
+[PPO  663/9156] step=43,450,368 | wr=0.463 ante=6.75 len=200 hs=4096(0.39) mmc=80g/29m(kl=0.0096) | pg=+0.0066 vf=0.0400 wb=0.497 ev=0.694 agn=1.57 cgn=0.22 aux=0.066 sil=0.142(61672) ent=0.197 pe=0.06/0.25/0.21/0.14 kl=0.0094 | 9,730 sps (r=3.62s o=3.12s) | 81.6m
+[PPO  666/9156] step=43,646,976 | wr=0.469 ante=6.67 len=201 hs=4096(0.39) mmc=88g/23m(kl=0.0094) | pg=+0.0061 vf=0.0393 wb=0.504 ev=0.693 agn=1.12 cgn=0.22 aux=0.064 sil=0.145(61947) ent=0.196 pe=0.06/0.24/0.21/0.15 kl=0.0105 | 9,634 sps (r=3.66s o=3.14s) | 81.9m
+  >>> [DEV-512 @ 43,712,512] greedy wr=0.5469 (280/512, CI=[0.5036, 0.5895]) mean_ante=6.95 trunc=0
+[PPO  669/9156] step=43,843,584 | wr=0.514 ante=6.85 len=206 hs=4096(0.43) mmc=79g/32m(kl=0.0083) | pg=+0.0064 vf=0.0375 wb=0.466 ev=0.685 agn=1.43 cgn=0.21 aux=0.062 sil=0.150(62242) ent=0.196 pe=0.05/0.24/0.21/0.15 kl=0.0111 | 9,050 sps (r=4.11s o=3.13s) | 82.3m
+[PPO  672/9156] step=44,040,192 | wr=0.514 ante=6.88 len=207 hs=4096(0.37) mmc=86g/37m(kl=0.0152) | pg=+0.0061 vf=0.0371 wb=0.502 ev=0.678 agn=1.50 cgn=0.25 aux=0.059 sil=0.139(62495) ent=0.194 pe=0.05/0.25/0.21/0.15 kl=0.0125 | 9,641 sps (r=3.67s o=3.12s) | 82.7m
+[PPO  675/9156] step=44,236,800 | wr=0.533 ante=6.84 len=203 hs=4096(0.41) mmc=74g/19m(kl=0.0111) | pg=+0.0061 vf=0.0374 wb=0.468 ev=0.688 agn=1.99 cgn=0.19 aux=0.061 sil=0.139(62802) ent=0.198 pe=0.05/0.26/0.20/0.15 kl=0.0111 | 9,857 sps (r=3.53s o=3.12s) | 83.0m
+[PPO  678/9156] step=44,433,408 | wr=0.529 ante=7.00 len=208 hs=4096(0.40) mmc=89g/30m(kl=0.0103) | pg=+0.0059 vf=0.0405 wb=0.491 ev=0.638 agn=1.81 cgn=0.25 aux=0.060 sil=0.136(63058) ent=0.190 pe=0.05/0.24/0.20/0.15 kl=0.0115 | 9,770 sps (r=3.58s o=3.12s) | 83.4m
+[PPO  681/9156] step=44,630,016 | wr=0.527 ante=6.86 len=207 hs=4096(0.41) mmc=81g/27m(kl=0.0122) | pg=+0.0059 vf=0.0372 wb=0.485 ev=0.675 agn=1.25 cgn=0.21 aux=0.059 sil=0.141(63315) ent=0.190 pe=0.05/0.25/0.20/0.14 kl=0.0110 | 9,709 sps (r=3.63s o=3.12s) | 83.7m
+[PPO  684/9156] step=44,826,624 | wr=0.531 ante=6.85 len=203 hs=4096(0.38) mmc=91g/28m(kl=0.0130) | pg=+0.0055 vf=0.0400 wb=0.499 ev=0.664 agn=1.33 cgn=0.24 aux=0.059 sil=0.142(63574) ent=0.203 pe=0.05/0.27/0.21/0.15 kl=0.0100 | 9,082 sps (r=4.09s o=3.13s) | 84.0m
+[PPO  687/9156] step=45,023,232 | wr=0.516 ante=6.83 len=207 hs=4096(0.39) mmc=89g/29m(kl=0.0199) | pg=+0.0066 vf=0.0371 wb=0.496 ev=0.673 agn=1.78 cgn=0.22 aux=0.058 sil=0.144(63843) ent=0.211 pe=0.05/0.28/0.21/0.17 kl=0.0099 | 9,805 sps (r=3.56s o=3.12s) | 84.4m
+[PPO  690/9156] step=45,219,840 | wr=0.521 ante=6.80 len=202 hs=4096(0.44) mmc=84g/34m(kl=0.0103) | pg=+0.0060 vf=0.0424 wb=0.495 ev=0.649 agn=1.40 cgn=0.20 aux=0.064 sil=0.152(64124) ent=0.217 pe=0.06/0.30/0.22/0.16 kl=0.0094 | 9,582 sps (r=3.73s o=3.11s) | 84.7m
+  >>> [DEV-512 @ 45,219,840] greedy wr=0.5000 (256/512, CI=[0.4569, 0.5431]) mean_ante=6.87 trunc=0
+[PPO  693/9156] step=45,416,448 | wr=0.461 ante=6.75 len=201 hs=4096(0.48) mmc=92g/41m(kl=0.0145) | pg=+0.0065 vf=0.0380 wb=0.529 ev=0.683 agn=1.65 cgn=0.27 aux=0.068 sil=0.160(64392) ent=0.215 pe=0.06/0.29/0.21/0.16 kl=0.0105 | 9,788 sps (r=3.58s o=3.12s) | 85.2m
+[PPO  696/9156] step=45,613,056 | wr=0.512 ante=6.72 len=199 hs=4096(0.48) mmc=92g/31m(kl=0.0137) | pg=+0.0057 vf=0.0352 wb=0.503 ev=0.721 agn=1.34 cgn=0.22 aux=0.057 sil=0.152(64647) ent=0.207 pe=0.05/0.28/0.21/0.16 kl=0.0100 | 9,776 sps (r=3.58s o=3.13s) | 85.5m
+[PPO  699/9156] step=45,809,664 | wr=0.527 ante=6.90 len=205 hs=4096(0.45) mmc=88g/21m(kl=0.0175) | pg=+0.0059 vf=0.0372 wb=0.475 ev=0.699 agn=1.32 cgn=0.18 aux=0.058 sil=0.151(64896) ent=0.204 pe=0.05/0.27/0.21/0.15 kl=0.0106 | 9,105 sps (r=4.08s o=3.12s) | 85.8m
+[PPO  702/9156] step=46,006,272 | wr=0.527 ante=6.91 len=205 hs=4096(0.41) mmc=82g/32m(kl=0.0119) | pg=+0.0067 vf=0.0421 wb=0.505 ev=0.645 agn=1.62 cgn=0.24 aux=0.066 sil=0.152(65148) ent=0.205 pe=0.05/0.27/0.21/0.16 kl=0.0116 | 9,761 sps (r=3.58s o=3.13s) | 86.2m
+[PPO  705/9156] step=46,202,880 | wr=0.492 ante=6.79 len=201 hs=4096(0.44) mmc=86g/26m(kl=0.0156) | pg=+0.0061 vf=0.0442 wb=0.496 ev=0.638 agn=1.66 cgn=0.26 aux=0.063 sil=0.155(65398) ent=0.210 pe=0.06/0.29/0.21/0.15 kl=0.0119 | 9,680 sps (r=3.65s o=3.12s) | 86.5m
+[PPO  708/9156] step=46,399,488 | wr=0.498 ante=6.66 len=196 hs=4096(0.41) mmc=93g/36m(kl=0.0097) | pg=+0.0063 vf=0.0373 wb=0.455 ev=0.689 agn=1.70 cgn=0.25 aux=0.062 sil=0.149(65666) ent=0.204 pe=0.05/0.29/0.20/0.14 kl=0.0108 | 9,699 sps (r=3.64s o=3.12s) | 86.9m
+[PPO  711/9156] step=46,596,096 | wr=0.494 ante=6.76 len=200 hs=4096(0.41) mmc=83g/26m(kl=0.0126) | pg=+0.0055 vf=0.0414 wb=0.488 ev=0.669 agn=1.44 cgn=0.22 aux=0.062 sil=0.153(65886) ent=0.194 pe=0.05/0.26/0.20/0.14 kl=0.0114 | 9,638 sps (r=3.68s o=3.12s) | 87.2m
+  >>> [DEV-512 @ 46,727,168] greedy wr=0.5352 (274/512, CI=[0.4919, 0.5779]) mean_ante=6.93 trunc=0
+[PPO  714/9156] step=46,792,704 | wr=0.508 ante=6.85 len=200 hs=4096(0.40) mmc=91g/32m(kl=0.0091) | pg=+0.0058 vf=0.0390 wb=0.482 ev=0.683 agn=1.64 cgn=0.27 aux=0.057 sil=0.151(66131) ent=0.194 pe=0.05/0.26/0.20/0.14 kl=0.0102 | 9,076 sps (r=4.09s o=3.13s) | 87.6m
+[PPO  717/9156] step=46,989,312 | wr=0.488 ante=6.68 len=194 hs=4096(0.41) mmc=81g/33m(kl=0.0095) | pg=+0.0057 vf=0.0380 wb=0.481 ev=0.698 agn=1.04 cgn=0.29 aux=0.060 sil=0.144(66351) ent=0.198 pe=0.05/0.27/0.20/0.14 kl=0.0105 | 9,636 sps (r=3.68s o=3.13s) | 88.0m
+[PPO  720/9156] step=47,185,920 | wr=0.492 ante=6.81 len=201 hs=4096(0.46) mmc=93g/28m(kl=0.0104) | pg=+0.0061 vf=0.0434 wb=0.496 ev=0.652 agn=1.37 cgn=0.22 aux=0.067 sil=0.148(66610) ent=0.188 pe=0.05/0.26/0.19/0.12 kl=0.0116 | 9,738 sps (r=3.59s o=3.14s) | 88.3m
+[PPO  723/9156] step=47,382,528 | wr=0.516 ante=6.82 len=202 hs=4096(0.42) mmc=80g/30m(kl=0.0114) | pg=+0.0062 vf=0.0392 wb=0.499 ev=0.668 agn=1.00 cgn=0.19 aux=0.059 sil=0.142(66836) ent=0.189 pe=0.05/0.26/0.19/0.13 kl=0.0124 | 9,816 sps (r=3.55s o=3.12s) | 88.7m
+[PPO  726/9156] step=47,579,136 | wr=0.488 ante=7.00 len=211 hs=4096(0.37) mmc=83g/33m(kl=0.0195) | pg=+0.0065 vf=0.0403 wb=0.528 ev=0.655 agn=1.09 cgn=0.28 aux=0.060 sil=0.131(67081) ent=0.179 pe=0.05/0.24/0.19/0.12 kl=0.0147 | 9,715 sps (r=3.62s o=3.12s) | 89.0m
+[PPO  729/9156] step=47,775,744 | wr=0.469 ante=6.78 len=203 hs=4096(0.43) mmc=76g/30m(kl=0.0127) | pg=+0.0065 vf=0.0399 wb=0.517 ev=0.664 agn=1.13 cgn=0.21 aux=0.067 sil=0.136(67356) ent=0.183 pe=0.04/0.25/0.19/0.13 kl=0.0107 | 9,061 sps (r=4.12s o=3.11s) | 89.4m
+[PPO  732/9156] step=47,972,352 | wr=0.447 ante=6.80 len=205 hs=4096(0.42) mmc=88g/36m(kl=0.0121) | pg=+0.0064 vf=0.0373 wb=0.510 ev=0.707 agn=1.32 cgn=0.19 aux=0.066 sil=0.136(67576) ent=0.185 pe=0.04/0.25/0.19/0.13 kl=0.0102 | 9,757 sps (r=3.59s o=3.13s) | 89.7m
+
+[CONTINUOUS C2 @ 48,103,424 in 43.8m] val-1024: live=0.5127(A6.92) swa=0.5068(A6.89) -> picked=live wr=0.5127 (CI=[0.4821, 0.5432]) | audit-512=0.5059 combined=0.5104 (best_val=0.5625, best_comb=0.5541) imp=False pulse=False collapse=False
+  [AUDIT-512 S4 C2 @850000] greedy=50.59% sampled=49.80% gap=+0.79% A6.87 | A5-8_loss=77.9% hoard20=21.7% emptyJ=9.1% et(L/W)=1.37/1.43 | DC=17%(773) bossReroll=100%(166) alerts=[LATE_A5_A8_BOTTLENECK(77.9%)]
+  [ONLINE-CTRL] lr=1.20e-05 kl_ema=0.0108 pe=[0.054, 0.24, 0.18, 0.16] clip=0.13 rare_eps=0.032 sil_lb=2.4 hs_minA=5 pulse=False
+[PPO  735/9156] step=48,168,960 | wr=0.484 ante=6.85 len=205 hs=4096(0.40) mmc=77g/23m(kl=0.0130) | pg=+0.0066 vf=0.0377 wb=0.504 ev=0.684 agn=1.13 cgn=0.25 aux=0.062 sil=0.137(67807) ent=0.186 pe=0.05/0.25/0.19/0.13 kl=0.0100 | 9,734 sps (r=3.61s o=3.12s) | 90.6m
+  >>> [DEV-512 @ 48,234,496] greedy wr=0.5371 (275/512, CI=[0.4938, 0.5799]) mean_ante=6.97 trunc=0
+[PPO  738/9156] step=48,365,568 | wr=0.502 ante=6.97 len=208 hs=4096(0.32) mmc=85g/27m(kl=0.0164) | pg=+0.0068 vf=0.0385 wb=0.454 ev=0.709 agn=1.35 cgn=0.26 aux=0.065 sil=0.137(68028) ent=0.188 pe=0.05/0.26/0.19/0.12 kl=0.0126 | 9,717 sps (r=3.61s o=3.13s) | 91.0m
+[PPO  741/9156] step=48,562,176 | wr=0.439 ante=6.68 len=200 hs=4096(0.35) mmc=85g/27m(kl=0.0150) | pg=+0.0061 vf=0.0379 wb=0.467 ev=0.719 agn=1.31 cgn=0.30 aux=0.067 sil=0.138(68257) ent=0.185 pe=0.05/0.25/0.19/0.13 kl=0.0110 | 9,660 sps (r=3.66s o=3.12s) | 91.4m
+[PPO  744/9156] step=48,758,784 | wr=0.455 ante=6.65 len=199 hs=4096(0.36) mmc=92g/31m(kl=0.0107) | pg=+0.0066 vf=0.0387 wb=0.465 ev=0.698 agn=1.06 cgn=0.22 aux=0.067 sil=0.133(68460) ent=0.192 pe=0.06/0.26/0.20/0.13 kl=0.0103 | 9,147 sps (r=4.04s o=3.12s) | 91.7m
+[PPO  747/9156] step=48,955,392 | wr=0.490 ante=6.81 len=200 hs=4096(0.38) mmc=84g/24m(kl=0.0115) | pg=+0.0070 vf=0.0356 wb=0.440 ev=0.740 agn=2.23 cgn=0.22 aux=0.062 sil=0.136(68741) ent=0.195 pe=0.06/0.25/0.21/0.14 kl=0.0119 | 9,641 sps (r=3.68s o=3.11s) | 92.0m
+[PPO  750/9156] step=49,152,000 | wr=0.482 ante=6.79 len=202 hs=4096(0.36) mmc=79g/31m(kl=0.0092) | pg=+0.0060 vf=0.0388 wb=0.468 ev=0.700 agn=1.03 cgn=0.24 aux=0.061 sil=0.138(68951) ent=0.201 pe=0.05/0.27/0.21/0.14 kl=0.0111 | 9,692 sps (r=3.65s o=3.12s) | 92.4m
+[PPO  753/9156] step=49,348,608 | wr=0.514 ante=6.84 len=204 hs=4096(0.41) mmc=78g/26m(kl=0.0117) | pg=+0.0063 vf=0.0369 wb=0.453 ev=0.706 agn=1.17 cgn=0.26 aux=0.056 sil=0.145(69192) ent=0.196 pe=0.06/0.25/0.21/0.14 kl=0.0103 | 9,713 sps (r=3.63s o=3.12s) | 92.7m
+[PPO  756/9156] step=49,545,216 | wr=0.539 ante=6.99 len=209 hs=4096(0.38) mmc=76g/28m(kl=0.0182) | pg=+0.0058 vf=0.0364 wb=0.461 ev=0.719 agn=1.48 cgn=0.20 aux=0.062 sil=0.140(69453) ent=0.207 pe=0.06/0.27/0.22/0.15 kl=0.0106 | 9,656 sps (r=3.67s o=3.11s) | 93.1m
+[PPO  759/9156] step=49,741,824 | wr=0.496 ante=6.88 len=206 hs=4096(0.39) mmc=89g/28m(kl=0.0102) | pg=+0.0063 vf=0.0350 wb=0.452 ev=0.707 agn=1.13 cgn=0.21 aux=0.055 sil=0.154(69670) ent=0.206 pe=0.06/0.26/0.22/0.16 kl=0.0106 | 9,000 sps (r=4.16s o=3.12s) | 93.4m
+  >>> [DEV-512 @ 49,741,824] greedy wr=0.4961 (254/512, CI=[0.453, 0.5393]) mean_ante=6.83 trunc=0
+[PPO  762/9156] step=49,938,432 | wr=0.510 ante=6.80 len=204 hs=4096(0.41) mmc=73g/31m(kl=0.0159) | pg=+0.0058 vf=0.0388 wb=0.477 ev=0.692 agn=1.34 cgn=0.32 aux=0.060 sil=0.155(69875) ent=0.212 pe=0.07/0.26/0.23/0.18 kl=0.0112 | 9,698 sps (r=3.64s o=3.12s) | 93.9m
+[PPO  765/9156] step=50,135,040 | wr=0.447 ante=6.62 len=197 hs=4096(0.44) mmc=79g/29m(kl=0.0101) | pg=+0.0060 vf=0.0374 wb=0.485 ev=0.703 agn=1.67 cgn=0.28 aux=0.061 sil=0.159(70106) ent=0.217 pe=0.06/0.26/0.24/0.18 kl=0.0113 | 9,621 sps (r=3.70s o=3.11s) | 94.2m
+[PPO  768/9156] step=50,331,648 | wr=0.492 ante=6.75 len=204 hs=4096(0.43) mmc=86g/32m(kl=0.0083) | pg=+0.0064 vf=0.0402 wb=0.469 ev=0.688 agn=1.41 cgn=0.22 aux=0.064 sil=0.153(70339) ent=0.207 pe=0.07/0.24/0.23/0.18 kl=0.0107 | 9,590 sps (r=3.70s o=3.13s) | 94.5m
+[PPO  771/9156] step=50,528,256 | wr=0.479 ante=6.77 len=206 hs=4096(0.42) mmc=79g/32m(kl=0.0089) | pg=+0.0063 vf=0.0366 wb=0.490 ev=0.694 agn=1.15 cgn=0.21 aux=0.063 sil=0.151(70556) ent=0.210 pe=0.06/0.25/0.23/0.19 kl=0.0109 | 9,690 sps (r=3.65s o=3.11s) | 94.9m
+[PPO  774/9156] step=50,724,864 | wr=0.459 ante=6.75 len=207 hs=4096(0.41) mmc=83g/29m(kl=0.0096) | pg=+0.0064 vf=0.0385 wb=0.480 ev=0.698 agn=1.20 cgn=0.21 aux=0.066 sil=0.152(70779) ent=0.206 pe=0.06/0.24/0.23/0.17 kl=0.0115 | 9,136 sps (r=4.05s o=3.12s) | 95.2m
+[PPO  777/9156] step=50,921,472 | wr=0.496 ante=6.82 len=207 hs=4096(0.33) mmc=81g/25m(kl=0.0121) | pg=+0.0061 vf=0.0350 wb=0.472 ev=0.733 agn=0.97 cgn=0.19 aux=0.059 sil=0.152(71006) ent=0.202 pe=0.06/0.24/0.22/0.17 kl=0.0107 | 9,758 sps (r=3.61s o=3.11s) | 95.6m
+[PPO  780/9156] step=51,118,080 | wr=0.498 ante=6.82 len=209 hs=4096(0.34) mmc=77g/26m(kl=0.0123) | pg=+0.0062 vf=0.0370 wb=0.488 ev=0.695 agn=1.04 cgn=0.18 aux=0.061 sil=0.148(71252) ent=0.205 pe=0.06/0.24/0.23/0.17 kl=0.0121 | 9,416 sps (r=3.84s o=3.12s) | 95.9m
+  >>> [DEV-512 @ 51,249,152] greedy wr=0.5078 (260/512, CI=[0.4646, 0.5509]) mean_ante=6.85 trunc=0
+[PPO  783/9156] step=51,314,688 | wr=0.484 ante=6.77 len=206 hs=4096(0.37) mmc=85g/30m(kl=0.0091) | pg=+0.0059 vf=0.0393 wb=0.493 ev=0.697 agn=0.87 cgn=0.21 aux=0.063 sil=0.155(71491) ent=0.208 pe=0.06/0.25/0.23/0.17 kl=0.0111 | 9,537 sps (r=3.73s o=3.15s) | 96.3m
+[PPO  786/9156] step=51,511,296 | wr=0.484 ante=6.69 len=200 hs=4096(0.41) mmc=80g/41m(kl=0.0125) | pg=+0.0052 vf=0.0386 wb=0.462 ev=0.706 agn=0.90 cgn=0.21 aux=0.060 sil=0.150(71746) ent=0.210 pe=0.06/0.25/0.23/0.17 kl=0.0098 | 9,855 sps (r=3.53s o=3.12s) | 96.7m
+[PPO  789/9156] step=51,707,904 | wr=0.484 ante=6.88 len=206 hs=4096(0.38) mmc=83g/23m(kl=0.0083) | pg=+0.0057 vf=0.0392 wb=0.473 ev=0.678 agn=1.01 cgn=0.16 aux=0.065 sil=0.143(71992) ent=0.210 pe=0.06/0.25/0.23/0.17 kl=0.0111 | 9,014 sps (r=4.16s o=3.11s) | 97.0m
+[PPO  792/9156] step=51,904,512 | wr=0.498 ante=6.90 len=210 hs=4096(0.38) mmc=84g/33m(kl=0.0089) | pg=+0.0060 vf=0.0393 wb=0.491 ev=0.694 agn=1.14 cgn=0.26 aux=0.062 sil=0.153(72222) ent=0.219 pe=0.06/0.27/0.23/0.18 kl=0.0087 | 9,684 sps (r=3.65s o=3.12s) | 97.4m
+[PPO  795/9156] step=52,101,120 | wr=0.430 ante=6.63 len=198 hs=4096(0.36) mmc=82g/29m(kl=0.0085) | pg=+0.0059 vf=0.0427 wb=0.507 ev=0.660 agn=1.14 cgn=0.25 aux=0.073 sil=0.153(72448) ent=0.216 pe=0.06/0.27/0.23/0.17 kl=0.0096 | 9,692 sps (r=3.64s o=3.12s) | 97.7m
+[PPO  798/9156] step=52,297,728 | wr=0.547 ante=6.96 len=209 hs=4096(0.39) mmc=82g/31m(kl=0.0089) | pg=+0.0065 vf=0.0383 wb=0.501 ev=0.673 agn=1.24 cgn=0.30 aux=0.058 sil=0.159(72710) ent=0.201 pe=0.06/0.25/0.22/0.17 kl=0.0117 | 9,643 sps (r=3.67s o=3.13s) | 98.1m
+[PPO  801/9156] step=52,494,336 | wr=0.471 ante=6.71 len=202 hs=4096(0.38) mmc=80g/34m(kl=0.0121) | pg=+0.0060 vf=0.0385 wb=0.514 ev=0.695 agn=1.18 cgn=0.22 aux=0.066 sil=0.148(72962) ent=0.199 pe=0.06/0.24/0.21/0.17 kl=0.0121 | 9,737 sps (r=3.62s o=3.12s) | 98.4m
+[PPO  804/9156] step=52,690,944 | wr=0.498 ante=6.71 len=201 hs=4096(0.32) mmc=93g/38m(kl=0.0121) | pg=+0.0059 vf=0.0394 wb=0.495 ev=0.686 agn=1.43 cgn=0.22 aux=0.061 sil=0.154(73196) ent=0.213 pe=0.06/0.28/0.22/0.17 kl=0.0099 | 9,091 sps (r=4.08s o=3.13s) | 98.7m
+  >>> [DEV-512 @ 52,756,480] greedy wr=0.5215 (267/512, CI=[0.4782, 0.5644]) mean_ante=6.88 trunc=0
+[PPO  807/9156] step=52,887,552 | wr=0.469 ante=6.70 len=197 hs=4096(0.40) mmc=85g/31m(kl=0.0121) | pg=+0.0060 vf=0.0418 wb=0.514 ev=0.670 agn=1.18 cgn=0.19 aux=0.065 sil=0.150(73450) ent=0.216 pe=0.06/0.28/0.22/0.17 kl=0.0098 | 9,713 sps (r=3.63s o=3.12s) | 99.2m
+[PPO  810/9156] step=53,084,160 | wr=0.488 ante=6.73 len=199 hs=4096(0.41) mmc=81g/31m(kl=0.0110) | pg=+0.0068 vf=0.0384 wb=0.503 ev=0.693 agn=1.30 cgn=0.23 aux=0.064 sil=0.153(73706) ent=0.209 pe=0.06/0.27/0.21/0.17 kl=0.0109 | 9,726 sps (r=3.63s o=3.11s) | 99.5m
+[PPO  813/9156] step=53,280,768 | wr=0.471 ante=6.64 len=196 hs=4096(0.42) mmc=91g/37m(kl=0.0083) | pg=+0.0069 vf=0.0437 wb=0.503 ev=0.645 agn=0.96 cgn=0.20 aux=0.069 sil=0.145(73963) ent=0.215 pe=0.06/0.27/0.23/0.18 kl=0.0113 | 9,725 sps (r=3.62s o=3.12s) | 99.9m
+[PPO  816/9156] step=53,477,376 | wr=0.436 ante=6.64 len=195 hs=4096(0.39) mmc=91g/38m(kl=0.0097) | pg=+0.0064 vf=0.0344 wb=0.481 ev=0.741 agn=1.03 cgn=0.22 aux=0.064 sil=0.155(74217) ent=0.214 pe=0.06/0.27/0.23/0.18 kl=0.0114 | 9,768 sps (r=3.59s o=3.12s) | 100.2m
+[PPO  819/9156] step=53,673,984 | wr=0.502 ante=6.71 len=197 hs=4096(0.35) mmc=93g/34m(kl=0.0111) | pg=+0.0062 vf=0.0408 wb=0.477 ev=0.696 agn=1.34 cgn=0.23 aux=0.063 sil=0.157(74470) ent=0.211 pe=0.06/0.28/0.22/0.17 kl=0.0107 | 9,154 sps (r=4.04s o=3.12s) | 100.5m
+[PPO  822/9156] step=53,870,592 | wr=0.480 ante=6.79 len=203 hs=4096(0.39) mmc=88g/32m(kl=0.0183) | pg=+0.0065 vf=0.0409 wb=0.490 ev=0.676 agn=1.26 cgn=0.20 aux=0.062 sil=0.144(74735) ent=0.196 pe=0.05/0.24/0.21/0.16 kl=0.0110 | 9,765 sps (r=3.59s o=3.12s) | 100.9m
+[PPO  825/9156] step=54,067,200 | wr=0.471 ante=6.77 len=199 hs=4096(0.38) mmc=92g/33m(kl=0.0138) | pg=+0.0064 vf=0.0370 wb=0.488 ev=0.702 agn=1.34 cgn=0.21 aux=0.055 sil=0.148(74985) ent=0.190 pe=0.05/0.24/0.20/0.15 kl=0.0119 | 9,779 sps (r=3.58s o=3.12s) | 101.2m
+[PPO  828/9156] step=54,263,808 | wr=0.504 ante=6.77 len=199 hs=4096(0.43) mmc=81g/23m(kl=0.0109) | pg=+0.0065 vf=0.0414 wb=0.472 ev=0.695 agn=1.26 cgn=0.28 aux=0.067 sil=0.137(75264) ent=0.192 pe=0.06/0.25/0.20/0.15 kl=0.0118 | 9,703 sps (r=3.64s o=3.12s) | 101.6m
+  >>> [DEV-512 @ 54,263,808] greedy wr=0.5215 (267/512, CI=[0.4782, 0.5644]) mean_ante=6.85 trunc=0
+[PPO  831/9156] step=54,460,416 | wr=0.477 ante=6.64 len=195 hs=4096(0.40) mmc=98g/36m(kl=0.0098) | pg=+0.0067 vf=0.0385 wb=0.486 ev=0.701 agn=1.29 cgn=0.25 aux=0.059 sil=0.136(75499) ent=0.184 pe=0.06/0.23/0.20/0.14 kl=0.0126 | 9,682 sps (r=3.65s o=3.12s) | 102.0m
+[PPO  834/9156] step=54,657,024 | wr=0.506 ante=6.84 len=199 hs=4096(0.39) mmc=88g/32m(kl=0.0143) | pg=+0.0069 vf=0.0407 wb=0.487 ev=0.695 agn=1.36 cgn=0.24 aux=0.060 sil=0.132(75767) ent=0.179 pe=0.06/0.22/0.20/0.14 kl=0.0114 | 9,053 sps (r=4.12s o=3.12s) | 102.3m
+[PPO  837/9156] step=54,853,632 | wr=0.496 ante=6.71 len=194 hs=4096(0.34) mmc=84g/36m(kl=0.0123) | pg=+0.0060 vf=0.0384 wb=0.505 ev=0.675 agn=1.01 cgn=0.24 aux=0.058 sil=0.136(76026) ent=0.180 pe=0.06/0.22/0.19/0.15 kl=0.0116 | 9,725 sps (r=3.62s o=3.12s) | 102.7m
+[PPO  840/9156] step=55,050,240 | wr=0.502 ante=6.70 len=198 hs=4096(0.36) mmc=94g/35m(kl=0.0115) | pg=+0.0067 vf=0.0422 wb=0.473 ev=0.666 agn=1.03 cgn=0.23 aux=0.067 sil=0.140(76257) ent=0.199 pe=0.06/0.26/0.21/0.15 kl=0.0133 | 9,725 sps (r=3.61s o=3.13s) | 103.0m
+[PPO  843/9156] step=55,246,848 | wr=0.471 ante=6.76 len=198 hs=4096(0.38) mmc=80g/27m(kl=0.0183) | pg=+0.0068 vf=0.0336 wb=0.478 ev=0.732 agn=0.89 cgn=0.22 aux=0.055 sil=0.137(76503) ent=0.191 pe=0.05/0.24/0.20/0.16 kl=0.0117 | 9,731 sps (r=3.62s o=3.11s) | 103.4m
+[PPO  846/9156] step=55,443,456 | wr=0.506 ante=6.83 len=201 hs=4096(0.43) mmc=82g/26m(kl=0.0116) | pg=+0.0067 vf=0.0356 wb=0.472 ev=0.713 agn=1.39 cgn=0.22 aux=0.056 sil=0.143(76762) ent=0.190 pe=0.06/0.24/0.20/0.15 kl=0.0110 | 9,742 sps (r=3.61s o=3.11s) | 103.7m
+[PPO  849/9156] step=55,640,064 | wr=0.512 ante=6.81 len=200 hs=4096(0.38) mmc=96g/34m(kl=0.0112) | pg=+0.0068 vf=0.0357 wb=0.509 ev=0.701 agn=1.68 cgn=0.19 aux=0.061 sil=0.138(77054) ent=0.193 pe=0.06/0.25/0.20/0.15 kl=0.0116 | 9,143 sps (r=4.04s o=3.13s) | 104.1m
+  >>> [DEV-512 @ 55,771,136] greedy wr=0.5098 (261/512, CI=[0.4666, 0.5528]) mean_ante=6.87 trunc=0
+[PPO  852/9156] step=55,836,672 | wr=0.479 ante=6.71 len=196 hs=4096(0.39) mmc=92g/36m(kl=0.0101) | pg=+0.0063 vf=0.0397 wb=0.484 ev=0.690 agn=1.28 cgn=0.20 aux=0.060 sil=0.141(77322) ent=0.196 pe=0.06/0.26/0.20/0.14 kl=0.0120 | 9,767 sps (r=3.58s o=3.13s) | 104.5m
+[PPO  855/9156] step=56,033,280 | wr=0.486 ante=6.75 len=196 hs=4096(0.33) mmc=86g/38m(kl=0.0160) | pg=+0.0063 vf=0.0384 wb=0.487 ev=0.708 agn=1.31 cgn=0.27 aux=0.064 sil=0.140(77562) ent=0.196 pe=0.07/0.24/0.21/0.16 kl=0.0098 | 9,742 sps (r=3.60s o=3.13s) | 104.8m
+[PPO  858/9156] step=56,229,888 | wr=0.467 ante=6.68 len=196 hs=4096(0.38) mmc=87g/39m(kl=0.0085) | pg=+0.0058 vf=0.0406 wb=0.509 ev=0.668 agn=1.23 cgn=0.23 aux=0.061 sil=0.140(77870) ent=0.195 pe=0.06/0.24/0.21/0.16 kl=0.0107 | 9,625 sps (r=3.68s o=3.13s) | 105.2m
+[PPO  861/9156] step=56,426,496 | wr=0.498 ante=6.84 len=202 hs=4096(0.41) mmc=90g/37m(kl=0.0170) | pg=+0.0063 vf=0.0394 wb=0.496 ev=0.680 agn=1.25 cgn=0.23 aux=0.056 sil=0.143(78114) ent=0.200 pe=0.07/0.25/0.22/0.16 kl=0.0109 | 9,818 sps (r=3.56s o=3.12s) | 105.5m
+[PPO  864/9156] step=56,623,104 | wr=0.463 ante=6.66 len=194 hs=4096(0.38) mmc=92g/36m(kl=0.0153) | pg=+0.0063 vf=0.0371 wb=0.452 ev=0.735 agn=1.15 cgn=0.22 aux=0.063 sil=0.135(78406) ent=0.198 pe=0.06/0.24/0.22/0.16 kl=0.0104 | 8,960 sps (r=4.19s o=3.12s) | 105.9m
+[PPO  867/9156] step=56,819,712 | wr=0.490 ante=6.76 len=200 hs=4096(0.42) mmc=85g/32m(kl=0.0150) | pg=+0.0058 vf=0.0369 wb=0.491 ev=0.713 agn=1.36 cgn=0.23 aux=0.061 sil=0.144(78654) ent=0.194 pe=0.06/0.24/0.21/0.16 kl=0.0120 | 9,785 sps (r=3.58s o=3.12s) | 106.2m
+[PPO  870/9156] step=57,016,320 | wr=0.477 ante=6.59 len=191 hs=4096(0.34) mmc=92g/31m(kl=0.0113) | pg=+0.0060 vf=0.0395 wb=0.468 ev=0.690 agn=1.88 cgn=0.21 aux=0.060 sil=0.146(78915) ent=0.200 pe=0.06/0.25/0.21/0.17 kl=0.0098 | 9,879 sps (r=3.51s o=3.12s) | 106.5m
+[PPO  873/9156] step=57,212,928 | wr=0.436 ante=6.71 len=197 hs=4096(0.41) mmc=84g/30m(kl=0.0094) | pg=+0.0065 vf=0.0415 wb=0.497 ev=0.685 agn=1.29 cgn=0.22 aux=0.067 sil=0.154(79197) ent=0.195 pe=0.06/0.25/0.20/0.16 kl=0.0101 | 9,689 sps (r=3.64s o=3.12s) | 106.9m
+  >>> [DEV-512 @ 57,278,464] greedy wr=0.5059 (259/512, CI=[0.4627, 0.549]) mean_ante=6.86 trunc=0
+[PPO  876/9156] step=57,409,536 | wr=0.525 ante=6.88 len=200 hs=4096(0.41) mmc=86g/28m(kl=0.0108) | pg=+0.0057 vf=0.0378 wb=0.468 ev=0.705 agn=1.16 cgn=0.20 aux=0.063 sil=0.144(79476) ent=0.188 pe=0.06/0.23/0.20/0.16 kl=0.0090 | 9,697 sps (r=3.64s o=3.12s) | 107.3m
+[PPO  879/9156] step=57,606,144 | wr=0.488 ante=6.83 len=201 hs=4096(0.44) mmc=93g/37m(kl=0.0101) | pg=+0.0059 vf=0.0384 wb=0.502 ev=0.695 agn=1.34 cgn=0.22 aux=0.058 sil=0.143(79752) ent=0.193 pe=0.06/0.24/0.21/0.15 kl=0.0098 | 9,109 sps (r=4.08s o=3.12s) | 107.7m
+[PPO  882/9156] step=57,802,752 | wr=0.461 ante=6.66 len=192 hs=4096(0.47) mmc=85g/33m(kl=0.0113) | pg=+0.0063 vf=0.0379 wb=0.474 ev=0.710 agn=1.39 cgn=0.25 aux=0.062 sil=0.140(80023) ent=0.195 pe=0.06/0.25/0.20/0.16 kl=0.0110 | 9,653 sps (r=3.67s o=3.12s) | 108.0m
+[PPO  885/9156] step=57,999,360 | wr=0.463 ante=6.69 len=196 hs=4096(0.48) mmc=96g/41m(kl=0.0131) | pg=+0.0064 vf=0.0387 wb=0.454 ev=0.714 agn=1.38 cgn=0.24 aux=0.068 sil=0.140(80302) ent=0.198 pe=0.06/0.26/0.20/0.16 kl=0.0106 | 9,792 sps (r=3.57s o=3.12s) | 108.3m
+[PPO  888/9156] step=58,195,968 | wr=0.451 ante=6.71 len=193 hs=4096(0.40) mmc=83g/28m(kl=0.0122) | pg=+0.0060 vf=0.0366 wb=0.473 ev=0.726 agn=1.41 cgn=0.20 aux=0.060 sil=0.149(80548) ent=0.198 pe=0.06/0.26/0.20/0.16 kl=0.0109 | 9,702 sps (r=3.64s o=3.11s) | 108.7m
+[PPO  891/9156] step=58,392,576 | wr=0.486 ante=6.67 len=195 hs=4096(0.42) mmc=91g/31m(kl=0.0120) | pg=+0.0062 vf=0.0396 wb=0.465 ev=0.702 agn=1.57 cgn=0.26 aux=0.061 sil=0.143(80850) ent=0.199 pe=0.06/0.26/0.21/0.16 kl=0.0102 | 9,609 sps (r=3.70s o=3.12s) | 109.0m
+[PPO  894/9156] step=58,589,184 | wr=0.479 ante=6.68 len=191 hs=4096(0.41) mmc=91g/31m(kl=0.0108) | pg=+0.0067 vf=0.0420 wb=0.488 ev=0.661 agn=1.43 cgn=0.26 aux=0.059 sil=0.145(81138) ent=0.195 pe=0.06/0.25/0.21/0.16 kl=0.0117 | 9,035 sps (r=4.14s o=3.11s) | 109.4m
+[PPO  897/9156] step=58,785,792 | wr=0.455 ante=6.70 len=196 hs=4096(0.42) mmc=83g/36m(kl=0.0144) | pg=+0.0068 vf=0.0417 wb=0.494 ev=0.662 agn=1.48 cgn=0.20 aux=0.064 sil=0.152(81396) ent=0.201 pe=0.06/0.26/0.21/0.16 kl=0.0136 | 9,646 sps (r=3.68s o=3.11s) | 109.7m
+  >>> [DEV-512 @ 58,785,792] greedy wr=0.4727 (242/512, CI=[0.4298, 0.5159]) mean_ante=6.81 trunc=0
+[PPO  900/9156] step=58,982,400 | wr=0.453 ante=6.71 len=197 hs=4096(0.36) mmc=97g/34m(kl=0.0167) | pg=+0.0064 vf=0.0371 wb=0.499 ev=0.710 agn=1.23 cgn=0.23 aux=0.059 sil=0.144(81651) ent=0.197 pe=0.06/0.25/0.21/0.16 kl=0.0107 | 9,599 sps (r=3.70s o=3.12s) | 110.1m
+[PPO  903/9156] step=59,179,008 | wr=0.531 ante=6.85 len=198 hs=4096(0.41) mmc=88g/31m(kl=0.0087) | pg=+0.0056 vf=0.0409 wb=0.487 ev=0.660 agn=1.46 cgn=0.29 aux=0.063 sil=0.154(81924) ent=0.214 pe=0.06/0.28/0.22/0.18 kl=0.0101 | 9,796 sps (r=3.57s o=3.12s) | 110.5m
+[PPO  906/9156] step=59,375,616 | wr=0.461 ante=6.76 len=197 hs=4096(0.37) mmc=90g/37m(kl=0.0106) | pg=+0.0065 vf=0.0392 wb=0.493 ev=0.689 agn=1.92 cgn=0.24 aux=0.062 sil=0.160(82184) ent=0.215 pe=0.06/0.28/0.22/0.18 kl=0.0096 | 9,501 sps (r=3.77s o=3.12s) | 110.8m
+[PPO  909/9156] step=59,572,224 | wr=0.463 ante=6.71 len=195 hs=4096(0.37) mmc=92g/30m(kl=0.0119) | pg=+0.0067 vf=0.0408 wb=0.490 ev=0.687 agn=1.65 cgn=0.21 aux=0.060 sil=0.151(82454) ent=0.212 pe=0.06/0.28/0.22/0.17 kl=0.0103 | 8,914 sps (r=4.22s o=3.13s) | 111.2m
+[PPO  912/9156] step=59,768,832 | wr=0.490 ante=6.74 len=196 hs=4096(0.45) mmc=87g/27m(kl=0.0110) | pg=+0.0064 vf=0.0407 wb=0.484 ev=0.682 agn=2.04 cgn=0.25 aux=0.060 sil=0.157(82732) ent=0.201 pe=0.06/0.27/0.20/0.16 kl=0.0105 | 9,686 sps (r=3.65s o=3.12s) | 111.5m
+[PPO  915/9156] step=59,965,440 | wr=0.518 ante=6.87 len=201 hs=4096(0.39) mmc=92g/36m(kl=0.0144) | pg=+0.0068 vf=0.0390 wb=0.479 ev=0.682 agn=1.45 cgn=0.22 aux=0.062 sil=0.149(82992) ent=0.193 pe=0.05/0.26/0.20/0.16 kl=0.0126 | 9,698 sps (r=3.63s o=3.13s) | 111.9m
+[PPO  918/9156] step=60,162,048 | wr=0.486 ante=6.73 len=201 hs=4096(0.39) mmc=98g/37m(kl=0.0138) | pg=+0.0069 vf=0.0381 wb=0.486 ev=0.687 agn=1.18 cgn=0.20 aux=0.060 sil=0.130(83283) ent=0.181 pe=0.06/0.24/0.18/0.14 kl=0.0121 | 9,505 sps (r=3.76s o=3.13s) | 112.2m
+  >>> [DEV-512 @ 60,293,120] greedy wr=0.5039 (258/512, CI=[0.4607, 0.547]) mean_ante=6.96 trunc=0
+[PPO  921/9156] step=60,358,656 | wr=0.471 ante=6.73 len=198 hs=4096(0.45) mmc=90g/30m(kl=0.0129) | pg=+0.0071 vf=0.0365 wb=0.482 ev=0.701 agn=1.07 cgn=0.21 aux=0.062 sil=0.134(83553) ent=0.186 pe=0.05/0.25/0.19/0.15 kl=0.0135 | 9,704 sps (r=3.62s o=3.13s) | 112.7m
+[PPO  924/9156] step=60,555,264 | wr=0.508 ante=6.91 len=200 hs=4096(0.45) mmc=88g/29m(kl=0.0187) | pg=+0.0070 vf=0.0376 wb=0.482 ev=0.708 agn=1.68 cgn=0.20 aux=0.060 sil=0.128(83843) ent=0.186 pe=0.05/0.25/0.19/0.15 kl=0.0135 | 9,036 sps (r=4.13s o=3.12s) | 113.0m
+[PPO  927/9156] step=60,751,872 | wr=0.512 ante=6.82 len=203 hs=4096(0.44) mmc=84g/26m(kl=0.0172) | pg=+0.0066 vf=0.0361 wb=0.467 ev=0.710 agn=1.92 cgn=0.25 aux=0.057 sil=0.133(84116) ent=0.187 pe=0.05/0.26/0.18/0.14 kl=0.0121 | 9,648 sps (r=3.66s o=3.13s) | 113.3m
+[PPO  930/9156] step=60,948,480 | wr=0.490 ante=6.82 len=201 hs=4096(0.44) mmc=86g/34m(kl=0.0149) | pg=+0.0070 vf=0.0390 wb=0.518 ev=0.646 agn=1.46 cgn=0.23 aux=0.062 sil=0.136(84416) ent=0.186 pe=0.05/0.25/0.19/0.14 kl=0.0150 | 9,546 sps (r=3.74s o=3.12s) | 113.7m
+[PPO  933/9156] step=61,145,088 | wr=0.492 ante=6.82 len=200 hs=4096(0.42) mmc=85g/24m(kl=0.0150) | pg=+0.0063 vf=0.0390 wb=0.500 ev=0.681 agn=1.45 cgn=0.17 aux=0.058 sil=0.131(84672) ent=0.184 pe=0.06/0.24/0.19/0.15 kl=0.0125 | 9,631 sps (r=3.68s o=3.13s) | 114.0m
+[PPO  936/9156] step=61,341,696 | wr=0.510 ante=6.87 len=205 hs=4096(0.47) mmc=91g/36m(kl=0.0132) | pg=+0.0069 vf=0.0368 wb=0.479 ev=0.691 agn=1.59 cgn=0.21 aux=0.061 sil=0.133(84943) ent=0.172 pe=0.05/0.22/0.18/0.14 kl=0.0118 | 9,562 sps (r=3.72s o=3.13s) | 114.4m
+[PPO  939/9156] step=61,538,304 | wr=0.504 ante=6.90 len=202 hs=4096(0.44) mmc=85g/28m(kl=0.0133) | pg=+0.0061 vf=0.0342 wb=0.484 ev=0.711 agn=1.31 cgn=0.19 aux=0.061 sil=0.134(85232) ent=0.180 pe=0.05/0.23/0.19/0.15 kl=0.0105 | 8,924 sps (r=4.22s o=3.12s) | 114.7m
+[PPO  942/9156] step=61,734,912 | wr=0.479 ante=6.70 len=195 hs=4096(0.41) mmc=91g/23m(kl=0.0118) | pg=+0.0066 vf=0.0395 wb=0.478 ev=0.690 agn=1.32 cgn=0.23 aux=0.066 sil=0.133(85452) ent=0.179 pe=0.06/0.23/0.19/0.15 kl=0.0114 | 9,615 sps (r=3.68s o=3.14s) | 115.1m
+  >>> [DEV-512 @ 61,800,448] greedy wr=0.4941 (253/512, CI=[0.451, 0.5373]) mean_ante=6.83 trunc=0
+[PPO  945/9156] step=61,931,520 | wr=0.508 ante=6.91 len=203 hs=4096(0.36) mmc=89g/28m(kl=0.0097) | pg=+0.0060 vf=0.0360 wb=0.493 ev=0.713 agn=1.20 cgn=0.21 aux=0.060 sil=0.140(85728) ent=0.191 pe=0.05/0.24/0.20/0.17 kl=0.0107 | 9,627 sps (r=3.67s o=3.14s) | 115.5m
+[PPO  948/9156] step=62,128,128 | wr=0.480 ante=6.68 len=198 hs=4096(0.35) mmc=83g/27m(kl=0.0098) | pg=+0.0054 vf=0.0414 wb=0.482 ev=0.683 agn=1.31 cgn=0.23 aux=0.063 sil=0.137(85991) ent=0.191 pe=0.06/0.24/0.20/0.17 kl=0.0101 | 9,569 sps (r=3.73s o=3.12s) | 115.9m
+[PPO  951/9156] step=62,324,736 | wr=0.482 ante=6.79 len=198 hs=4096(0.38) mmc=86g/29m(kl=0.0148) | pg=+0.0065 vf=0.0372 wb=0.442 ev=0.735 agn=1.49 cgn=0.23 aux=0.059 sil=0.139(86248) ent=0.196 pe=0.05/0.25/0.20/0.17 kl=0.0113 | 9,657 sps (r=3.66s o=3.12s) | 116.2m
+[PPO  954/9156] step=62,521,344 | wr=0.475 ante=6.75 len=196 hs=4096(0.40) mmc=91g/20m(kl=0.0125) | pg=+0.0055 vf=0.0364 wb=0.508 ev=0.710 agn=0.91 cgn=0.20 aux=0.063 sil=0.146(86490) ent=0.207 pe=0.06/0.26/0.21/0.18 kl=0.0102 | 8,938 sps (r=4.19s o=3.14s) | 116.6m
+[PPO  957/9156] step=62,717,952 | wr=0.471 ante=6.69 len=195 hs=4096(0.43) mmc=86g/26m(kl=0.0093) | pg=+0.0059 vf=0.0426 wb=0.474 ev=0.673 agn=1.49 cgn=0.18 aux=0.066 sil=0.157(86735) ent=0.210 pe=0.06/0.27/0.21/0.19 kl=0.0094 | 9,642 sps (r=3.67s o=3.12s) | 116.9m
+[PPO  960/9156] step=62,914,560 | wr=0.482 ante=6.71 len=197 hs=4096(0.44) mmc=87g/26m(kl=0.0095) | pg=+0.0054 vf=0.0383 wb=0.468 ev=0.715 agn=1.94 cgn=0.23 aux=0.060 sil=0.146(86986) ent=0.211 pe=0.06/0.28/0.21/0.18 kl=0.0092 | 9,623 sps (r=3.69s o=3.12s) | 117.3m

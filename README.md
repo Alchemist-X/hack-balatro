@@ -15,6 +15,23 @@
 
 ---
 
+## Macro-RL 最新战绩与探索归档（Sim2Real `1.0.1o-FULL` · Red Deck）
+
+> 在严格对齐原版 Balatro **`1.0.1o-FULL`** 规则、零隐藏信息泄漏（`face_down` / `Amber Acorn` 全屏蔽）、**纯单次前向神经网络（零测试期搜索、零截断）**条件下，累计完成 **10 轮训练波次（`v1 → v6.1`）、约 `1.64B` 宏步** 探索，已连破 **Stake 1 White / Stake 2 Red / Stake 3 Green（`2×`）**，并在 **Stake 4 Black（`Eternal`）** 推进至距 `60%` 通关仅差 `1.11 pp`。
+
+| Stake | 难度 | 状态 | 峰值 `val-1024`（`60%` 门控） | 独立盲测 `test-1024`（`900k+`, `drag=1`） | `95%` Wilson CI | 平均 Ante | 模型规模 |
+|---:|---|---|---:|---:|---|---:|---:|
+| 1 | **White** | ✅ 已通关 | `62.11%` (`val-512`) | **`65.14%`** (`667/1024`, W1 S3 反向迁移 **`78.61%`**) | `[62.17%, 67.99%]` | `7.19` | `6.79M` (`v2.1`) |
+| 2 | **Red** | ✅ 已通关 | `61.13%` (`val-512`) | **`60.94%`** (`624/1024`, sampled `62.01%`) | `[57.91%, 63.88%]` | `7.05` | `6.79M` (`v2.1`) |
+| 3 | **Green (`2×`)** | ✅ 已通关 | **`60.45%`** (`619/1024`) | **`61.13%`** (`626/1024`, `+0.58 pp` drag) | `[58.11%, 64.07%]` | `7.14` | `10.54M` (`v4.3`) |
+| 4 | **Black (`Eternal`)** | 🔄 冲刺中 | **`58.89%`** (`audit=54.69%`, `comb=57.49%`) | **`56.35%`** (`577/1024`, `+1.37 pp` drag) | `[53.29%, 59.36%]` | `7.02` | `18.25M` (`v6.1`) |
+
+- **完整探索与实验编年史（W1–W10，含每次尸检、失败消融与系统加速）**：[`docs/rl-exploration-journal-v1-to-v6.1.md`](./docs/rl-exploration-journal-v1-to-v6.1.md)
+- **预训练模型权重下载（11 个里程碑精确 FP32 权重 + SHA-256）**：[`checkpoints/README.md`](./checkpoints/README.md) · [GitHub Release `v6.1-stake4-black`](https://github.com/Alchemist-X/hack-balatro/releases/tag/v6.1-stake4-black) · 一键下载 `bash scripts/download_checkpoints.sh`
+- **全部原始评估数据（86 条 JSONL 训练曲线、W1–W10 汇总、6 份 `test-1024` 盲测证书、512 局行为尸检与 20 份完整训练日志）**：[`results/eval/`](./results/eval/) · [`results/eval/experiment_ledger.json`](./results/eval/experiment_ledger.json)
+
+---
+
 ## 环境模拟进度
 
 ### 引擎总览
